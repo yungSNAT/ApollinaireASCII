@@ -6,7 +6,7 @@
 mod dates;
 mod draw;
 
-use super::{decode, split_statements};
+use super::{decode, entity_length};
 use crate::{Frame, MAX_HEIGHT, MAX_INPUT_BYTES, MAX_WIDTH, Result};
 use dates::{
     DAY, HOUR, Length, MAX_SPAN, MINUTE, SECOND, WEEKDAYS, add_months, format_axis, parse_date,
@@ -22,7 +22,11 @@ const DEFAULT_WIDTH: usize = 100;
 /// Draw a Mermaid Gantt chart (`gantt`) as task bars against a dated axis in printable ASCII.
 ///
 /// The source starts with `gantt` and may sit inside one Markdown code block fenced with
-/// ```` ``` ```` or `~~~`. Statements end at a line end or `;`; lines starting `%%` are comments.
+/// ```` ``` ```` or `~~~`. Each line is one statement and lines starting `%%` are comments.
+/// Keywords are read in any case, as Mermaid's lexer reads them. A `title` or `section` takes
+/// the rest of its line, `;` included; a `;` elsewhere outside an entity code such as `#59;`
+/// is refused, since Mermaid ends a value or a task's metadata there, as is a `title`,
+/// `section`, `excludes`, `includes`, `todayMarker` or `tickInterval` with no value.
 ///
 /// - `title`, `section` and tasks written `Name : metadata`, where the metadata is optional
 ///   tags (`done`, `active`, `crit`, `milestone`), then an optional id, an optional start (a date
@@ -103,6 +107,44 @@ struct Reader {
     tasks: Vec<Task>,
 }
 
+/// Keywords, in lower case, whose values Mermaid's lexer ends at a `;`.
+const SETTINGS: &[&str] = &[
+    "dateformat",
+    "axisformat",
+    "excludes",
+    "includes",
+    "inclusiveenddates",
+    "weekend",
+    "todaymarker",
+    "tickinterval",
+    "weekday",
+    "topaxis",
+    "displaymode",
+    "click",
+    "call",
+];
+
+/// Whether `text` holds a `;` outside an entity code such as `#59;`.
+fn bare_semicolon(text: &str) -> bool {
+    let mut rest = text;
+    while let Some(at) = rest.find(['#', ';']) {
+        rest = &rest[at..];
+        if rest.starts_with(';') {
+            return true;
+        }
+        rest = &rest[entity_length(rest).unwrap_or(1)..];
+    }
+    false
+}
+
+/// The refusal of a `;` where Mermaid ends a value or a task's metadata, leaving the rest of
+/// the line to be read as a task name.
+fn semicolon(number: usize) -> String {
+    format!(
+        "Line {number}: a ; is read only in a title, a section or a task name; write #59; for one"
+    )
+}
+
 /// Whether a statement is one of Mermaid's accessibility lines, which are skipped, and if so
 /// whether it opens an `accDescr {` block. As Mermaid's lexer does, in any case: `accTitle` or
 /// `accDescr` before `:`, or `accDescr` before `{`. A task named `accTitleX` is a task.
@@ -131,25 +173,23 @@ impl Reader {
         }
         // A tab inside a name, title or format is drawn as a space.
         let line = line.replace('\t', " ");
-        for raw in split_statements(&line) {
-            let stmt = raw.trim();
-            if stmt.is_empty() {
-                continue;
-            }
-            if self.in_block {
-                self.in_block = !stmt.contains('}');
-                continue;
-            }
-            if !self.started {
-                if stmt != "gantt" {
-                    return Err(format!("Line {number}: a Gantt chart starts with gantt"));
-                }
-                self.started = true;
-                continue;
-            }
-            self.statement(number, stmt)?;
+        // Mermaid's Gantt lexer reads one statement a line: `;` ends no statement.
+        let stmt = line.trim();
+        if stmt.is_empty() {
+            return Ok(());
         }
-        Ok(())
+        if self.in_block {
+            self.in_block = !stmt.contains('}');
+            return Ok(());
+        }
+        if !self.started {
+            if stmt != "gantt" {
+                return Err(format!("Line {number}: a Gantt chart starts with gantt"));
+            }
+            self.started = true;
+            return Ok(());
+        }
+        self.statement(number, stmt)
     }
 
     fn statement(&mut self, number: usize, stmt: &str) -> Result<()> {
@@ -160,23 +200,34 @@ impl Reader {
         let (word, rest) = stmt
             .split_once([' ', '\t'])
             .map_or((stmt, ""), |(w, r)| (w, r.trim()));
+        // Mermaid's lexer reads keywords in any case.
+        let keyword = word.to_ascii_lowercase();
+        if SETTINGS.contains(&keyword.as_str()) && bare_semicolon(rest) {
+            return Err(semicolon(number));
+        }
         let tokens = || {
             rest.split([',', ' ', '\t'])
                 .filter(|t| !t.is_empty())
                 .map(|t| (number, t.to_owned()))
                 .collect::<Vec<_>>()
         };
-        match word {
-            "title" => self.title = Some(decode(number, rest)?),
-            "dateFormat" | "axisFormat" if rest.is_empty() => {
+        match keyword.as_str() {
+            "dateformat" | "axisformat" if rest.is_empty() => {
                 return Err(format!("Line {number}: {word} needs a format"));
             }
-            "dateFormat" => self.date_format = (number, rest.to_owned()),
-            "axisFormat" => self.axis_format = (number, rest.to_owned()),
+            // Mermaid reads the next line as the value of one with none.
+            "title" | "section" | "excludes" | "includes" | "todaymarker" | "tickinterval"
+                if rest.is_empty() =>
+            {
+                return Err(format!("Line {number}: {word} needs a value"));
+            }
+            "title" => self.title = Some(decode(number, rest)?),
+            "dateformat" => self.date_format = (number, rest.to_owned()),
+            "axisformat" => self.axis_format = (number, rest.to_owned()),
             "excludes" => self.excludes.extend(tokens()),
             "includes" => self.includes.extend(tokens()),
-            "inclusiveEndDates" => self.inclusive_end = true,
-            "weekend" => match rest {
+            "inclusiveenddates" => self.inclusive_end = true,
+            "weekend" => match rest.to_ascii_lowercase().as_str() {
                 "friday" => self.friday_weekend = true,
                 "saturday" => self.friday_weekend = false,
                 _ => {
@@ -193,7 +244,7 @@ impl Reader {
                 }
                 self.sections.push(decode(number, rest)?);
             }
-            "todayMarker" | "tickInterval" | "weekday" | "topAxis" | "displayMode" | "click"
+            "todaymarker" | "tickinterval" | "weekday" | "topaxis" | "displaymode" | "click"
             | "call" => {}
             _ => self.task(number, stmt)?,
         }
@@ -206,6 +257,9 @@ impl Reader {
                 "Line {number}: '{stmt}' is not a Gantt statement; a task is written Name : metadata"
             ));
         };
+        if bare_semicolon(meta) {
+            return Err(semicolon(number));
+        }
         let name = decode(number, name.trim())?;
         if name.is_empty() {
             return Err(format!("Line {number}: a task needs a name before ':'"));

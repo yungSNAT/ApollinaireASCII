@@ -433,3 +433,71 @@ fn gantt_skips_accessibility_lines_in_any_case_and_draws_tasks_named_like_them()
     );
     assert_eq!(drawn[..2], ["accTitleX =", "accDescr2  ="]);
 }
+
+#[test]
+fn gantt_reads_keywords_in_any_case_and_semicolons_as_mermaid_does() {
+    // As Mermaid 12.3.0's case-insensitive Gantt lexer reads them (its `getDiagramTitle`,
+    // `getTasks`, `getDateFormat` and `getExcludes`): `Title Plan: 2026-01-01, 1d` is a title.
+    let text = |source: &str| gantt(source).unwrap().text();
+    for (written, lower) in [
+        (
+            "Title Plan: 2026-01-01, 1d\n  T :2026-01-01, 1d",
+            "title Plan#58; 2026-01-01, 1d\n  T :2026-01-01, 1d",
+        ),
+        (
+            "SECTION S\n  DATEFORMAT DD-MM-YYYY\n  AxisFormat %d\n  T :01-02-2026, 3d",
+            "section S\n  dateFormat DD-MM-YYYY\n  axisFormat %d\n  T :01-02-2026, 3d",
+        ),
+        (
+            "Excludes weekends\n  Includes 2026-01-03\n  InclusiveEndDates\n  T :2026-01-01, 2026-01-05",
+            "excludes weekends\n  includes 2026-01-03\n  inclusiveEndDates\n  T :2026-01-01, 2026-01-05",
+        ),
+        (
+            "Weekend FRIDAY\n  excludes weekends\n  T :2026-01-01, 3d",
+            "weekend friday\n  excludes weekends\n  T :2026-01-01, 3d",
+        ),
+        // Only a task's metadata and a setting end at `;`: a title, section or name keep it.
+        (
+            "title a;b\n  section c;d\n  T;U :2026-01-01, 1d",
+            "title a#59;b\n  section c#59;d\n  T#59;U :2026-01-01, 1d",
+        ),
+        // Skipped lines: an entity code or a lone `#` is no `;`.
+        (
+            "T :t, 2026-01-01, 1d\n  Click t href \"https://example.com/#35;x#top\"",
+            "T :t, 2026-01-01, 1d",
+        ),
+    ] {
+        assert_eq!(
+            text(&format!("gantt\n  {written}")),
+            text(&format!("gantt\n  {lower}")),
+            "{written}"
+        );
+    }
+    let semicolon = "a ; is read only in a title, a section or a task name; write #59; for one";
+    for (source, message) in [
+        // Mermaid ends the setting at `;` and reads `; T ` as a task's name.
+        (
+            "gantt\n  dateFormat YYYY-MM-DD; T :2026-01-01, 1d",
+            format!("Line 2: {semicolon}"),
+        ),
+        (
+            "gantt\n  A :2026-01-01, 1d; B :1d",
+            format!("Line 2: {semicolon}"),
+        ),
+        // Mermaid reads the next line as the title or section.
+        (
+            "gantt\n  title\n  A :2026-01-01, 1d",
+            "Line 2: title needs a value".to_owned(),
+        ),
+        (
+            "gantt\n  Section\n  A :2026-01-01, 1d",
+            "Line 2: Section needs a value".to_owned(),
+        ),
+        (
+            "gantt; A :2026-01-01, 1d",
+            "Line 1: a Gantt chart starts with gantt".to_owned(),
+        ),
+    ] {
+        assert_eq!(gantt(source).unwrap_err(), message, "{source}");
+    }
+}
