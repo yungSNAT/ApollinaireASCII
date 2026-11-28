@@ -10,7 +10,8 @@
 //! `e` for `é`, and so on); colours are dropped and outline fonts are drawn with `-`, `|`, `.`
 //! and `'`. The font then becomes a full-width FIGlet font, so nothing past byte 126 is ever
 //! drawn. A file that is cut short, points outside itself or claims more than it holds is
-//! refused with an error.
+//! refused with an error, except that a file cut short in a later font's header keeps the
+//! fonts before it.
 
 use crate::Result;
 
@@ -72,9 +73,14 @@ pub fn parse(bytes: &[u8]) -> Result<Vec<Font>> {
     // A zero byte, or the end of the file, ends the list.
     while bytes.get(at).is_some_and(|&byte| byte != 0) {
         let number = fonts.len() + 1;
-        let header = bytes
-            .get(at..at + FONT_HEADER)
-            .ok_or_else(|| format!("TheDraw font {number} is cut short in its header"))?;
+        // A file cut short in a later font's header, as some public files are, keeps the
+        // fonts before it.
+        let Some(header) = bytes.get(at..at + FONT_HEADER) else {
+            if fonts.is_empty() {
+                return Err(format!("TheDraw font {number} is cut short in its header"));
+            }
+            break;
+        };
         if header[..4] != FONT_MARK {
             return Err(format!(
                 "TheDraw font {number} does not start with its font mark"
@@ -153,7 +159,7 @@ fn glyph(data: &[u8], offset: usize, kind: Kind, taken: &mut usize) -> Result<Ve
         .get(offset)
         .zip(data.get(offset + 1))
         .ok_or("starts past the end of the font's glyphs")?;
-    let (width, height) = (usize::from(width), usize::from(height));
+    let (mut width, height) = (usize::from(width), usize::from(height));
     if width > MAX_GLYPH_WIDTH || height > MAX_GLYPH_HEIGHT {
         return Err(format!(
             "claims {width} x {height} cells; glyphs are at most {MAX_GLYPH_WIDTH} wide and {MAX_GLYPH_HEIGHT} high"
@@ -198,10 +204,19 @@ fn glyph(data: &[u8], offset: usize, kind: Kind, taken: &mut usize) -> Result<Ve
             charge(taken, width + ROW_BYTES)?;
             rows.push(vec![b' '; width]);
         }
-        let slot = rows[row]
-            .get_mut(column)
-            .ok_or_else(|| format!("has a row longer than its {width} columns"))?;
-        *slot = cell;
+        // Some real fonts draw a row wider than they claim: every row grows to it, each
+        // column charged as a claimed one is.
+        if column == width {
+            if width == MAX_GLYPH_WIDTH {
+                return Err(format!(
+                    "draws more than {MAX_GLYPH_WIDTH} columns; glyphs are at most {MAX_GLYPH_WIDTH} wide"
+                ));
+            }
+            charge(taken, rows.len())?;
+            rows.iter_mut().for_each(|cells| cells.push(b' '));
+            width += 1;
+        }
+        rows[row][column] = cell;
         column += 1;
     }
 }
