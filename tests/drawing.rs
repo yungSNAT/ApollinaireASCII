@@ -702,18 +702,8 @@ fn flowchart_text_reads_mermaid_entity_codes() {
         chart("graph TD\nA[#quot;#QUOT;] --> B"),
         chart("graph TD\nA[xy] --> B").replace("xy", "\"\"")
     );
-    // A code Mermaid does not decode stays as written: hexadecimal, past the last Unicode
-    // character or a surrogate, or a `#` that starts no code.
-    for kept in [
-        "#x3B;",
-        "#X3b;",
-        "#1114112;",
-        "#55296;",
-        "#99999999999;",
-        "#;",
-        "# 59;",
-        "C#",
-    ] {
+    // A `#` that starts no code stays as written.
+    for kept in ["#;", "# 59;", "C#", "Issue #1", "#xyz"] {
         assert_eq!(
             chart(&format!("graph TD\nA[\"{kept}\"] --> B")),
             chart(&format!(
@@ -740,6 +730,87 @@ fn flowchart_text_reads_mermaid_entity_codes() {
                 "{source}"
             );
         }
+    }
+}
+
+/// Node and link text Mermaid 12.3.0 draws as other than its text is refused, in brackets,
+/// quotes and both link text forms; checked with its `getVertices` and `getEdges`.
+#[test]
+fn flowchart_text_mermaid_draws_differently_is_refused() {
+    let refused = [
+        // An icon or KaTeX maths.
+        (
+            "fa:fa-user",
+            "text holding :fa- or $$ is drawn by Mermaid as an icon or maths",
+        ),
+        (
+            "fab:fa-github x",
+            "text holding :fa- or $$ is drawn by Mermaid as an icon or maths",
+        ),
+        (
+            "$$x^2$$",
+            "text holding :fa- or $$ is drawn by Mermaid as an icon or maths",
+        ),
+        // A hexadecimal code, which Mermaid shows as `&x3B;`.
+        ("x #x3B; y", "#x3B; is drawn by Mermaid as &x3B;"),
+        ("#X3b;", "#X3b; is drawn by Mermaid as &X3b;"),
+        // A decimal code naming no character, which Mermaid shows as U+FFFD.
+        (
+            "x #99999999; y",
+            "#99999999; names no character; Mermaid draws U+FFFD",
+        ),
+        (
+            "#1114112;",
+            "#1114112; names no character; Mermaid draws U+FFFD",
+        ),
+        (
+            "#55296;",
+            "#55296; names no character; Mermaid draws U+FFFD",
+        ),
+        (
+            "#99999999999;",
+            "#99999999999; names no character; Mermaid draws U+FFFD",
+        ),
+    ];
+    for (text, message) in refused {
+        for source in [
+            format!("graph TD\nA[{text}] --> B"),
+            format!("graph TD\nA[\"{text}\"] --> B"),
+            format!("graph TD\nA -->|{text}| B"),
+            format!("graph TD\nA -- {text} --> B"),
+        ] {
+            assert_eq!(
+                flowchart(&source).unwrap_err(),
+                format!("Line 2: {message}"),
+                "{source}"
+            );
+        }
+    }
+    // Mermaid's `style` and `classDef` rewrite drops the line's last `;`: `A[lifestyle:#59; b]`
+    // shows `lifestyle:#59 b`.
+    for source in [
+        "graph TD\nA[lifestyle:#59; b]",
+        "graph TD\nA[a] --> B[classDef:#59; b]",
+        "graph TD\nA[x] --> B[style:#59; z]",
+        "graph TD\nA -->|style:#59; z| B",
+    ] {
+        assert_eq!(
+            flowchart(source).unwrap_err(),
+            "Line 2: text holding ; is on a line holding style or classDef before a #",
+            "{source}"
+        );
+    }
+    // Text Mermaid shows as written is drawn: no rewrite without `:` before the `#`, and a
+    // `fa` or `$` that is no icon or maths.
+    for (source, shown) in [
+        ("graph TD\nA[style #59; b]", "style ; b"),
+        ("graph TD\nA[x fa y]", "x fa y"),
+        ("graph TD\nA[a $ b $ c]", "a $ b $ c"),
+    ] {
+        assert!(
+            flowchart(source).unwrap().text().contains(shown),
+            "{source}"
+        );
     }
 }
 

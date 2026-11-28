@@ -25,7 +25,11 @@ use std::collections::HashMap;
 ///   each extra `-`, `.` or `=` asks for one more rank. Text on a link, written
 ///   `-->|text|` or `-- text -->`, takes a rank of its own between its ends.
 /// - Entity codes in text: `#59;` for `;`, `#quot;` for `"`, and any decimal code or HTML name
-///   for a printable ASCII character; a hexadecimal code such as `#x3B;` stays as written.
+///   for a printable ASCII character. Text Mermaid 12.3.0 draws as something else is refused:
+///   `:fa-` or `$$` (an icon or maths), a hexadecimal code such as `#x3B;` (shown as `&x3B;`),
+///   a decimal code naming no character (shown as U+FFFD), and a `;` on a line holding `style`
+///   or `classDef`, then a `:` with no space before a `#` that has a `;` after it (Mermaid
+///   drops the line's last `;`).
 /// - Chains (`A --> B --> C`) and groups (`A & B --> C`, linking every pair), with a space on
 ///   each side of each `&`, as Mermaid requires.
 /// - `classDef`, `class`, `style` and `linkStyle` statements and `:::class` suffixes are
@@ -551,17 +555,7 @@ fn metadata(c: &mut Cursor) -> Result<Option<String>> {
         }
     }
     c.at = start + end + 1;
-    // Mermaid's `/style.*:\S*#.*;/g` and `/classDef.*:\S*#.*;/g` drop the line's last `;`.
-    let rewritten = |word: &str| {
-        line.find(word).is_some_and(|at| {
-            let rest = &line[at + word.len()..];
-            rest.match_indices('#').any(|(hash, _)| {
-                let run = rest[..hash].rsplit(char::is_whitespace).next();
-                run.unwrap_or_default().contains(':') && rest[hash..].contains(';')
-            })
-        })
-    };
-    if rewritten("style") || rewritten("classDef") {
+    if rewritten(line) {
         return Err(fault(
             c,
             "is on a line holding style or classDef before a #",
@@ -601,6 +595,59 @@ fn metadata(c: &mut Cursor) -> Result<Option<String>> {
         ));
     }
     super::decode(c.number, label).map(Some)
+}
+
+/// Whether Mermaid's `/style.*:\S*#.*;/g` or `/classDef.*:\S*#.*;/g` matches `line`, dropping
+/// its last `;`.
+fn rewritten(line: &str) -> bool {
+    ["style", "classDef"].into_iter().any(|word| {
+        line.find(word).is_some_and(|at| {
+            let rest = &line[at + word.len()..];
+            rest.match_indices('#').any(|(hash, _)| {
+                let run = rest[..hash].rsplit(char::is_whitespace).next();
+                run.unwrap_or_default().contains(':') && rest[hash..].contains(';')
+            })
+        })
+    })
+}
+
+/// Node or link text decoded, or refused where Mermaid 12.3.0 draws other than it: `:fa-` or
+/// `$$` (an icon or maths), a hexadecimal code such as `#x3B;` (shown as `&x3B;`), a decimal
+/// code naming no character (shown as U+FFFD), and a `;` on a line whose `style` or `classDef`
+/// rewrite drops its last `;`.
+fn drawn(c: &Cursor, text: &str) -> Result<String> {
+    if text.contains(":fa-") || text.contains("$$") {
+        return Err(c.error("text holding :fa- or $$ is drawn by Mermaid as an icon or maths"));
+    }
+    if text.contains(';') && rewritten(c.line) {
+        return Err(c.error("text holding ; is on a line holding style or classDef before a #"));
+    }
+    let mut rest = text;
+    while let Some(at) = rest.find('#') {
+        rest = &rest[at..];
+        let length = super::entity_length(rest).unwrap_or(1);
+        let name = rest.get(1..length - 1).unwrap_or("");
+        if name.len() > 1
+            && name.starts_with(['x', 'X'])
+            && name[1..].bytes().all(|b| b.is_ascii_hexdigit())
+        {
+            return Err(c.error(&format!(
+                "{} is drawn by Mermaid as &{name};",
+                &rest[..length]
+            )));
+        }
+        if !name.is_empty()
+            && name.bytes().all(|b| b.is_ascii_digit())
+            && name.parse::<u32>().ok().and_then(char::from_u32).is_none()
+        {
+            return Err(c.error(&format!(
+                "{} names no character; Mermaid draws U+FFFD",
+                &rest[..length]
+            )));
+        }
+        rest = &rest[length..];
+    }
+    super::decode(c.number, text)
 }
 
 /// The entries of a flow mapping's text, split at each `,` outside quotes.
@@ -696,7 +743,7 @@ fn text(c: &mut Cursor, closes: &[&str], column: usize) -> Result<String> {
     if found.contains('\t') {
         return Err(c.error("text holds a tab"));
     }
-    super::decode(c.number, &found)
+    drawn(c, &found)
 }
 
 /// A link at the cursor: its text, arrowheads at its end and start, and length in ranks.
@@ -773,7 +820,7 @@ fn link(c: &mut Cursor) -> Result<(Option<String>, bool, bool, usize)> {
     if tail && !head {
         return Err(start_only(c));
     }
-    let text = text.map(|t| super::decode(c.number, &t)).transpose()?;
+    let text = text.map(|t| drawn(c, &t)).transpose()?;
     Ok((text, head, tail, length))
 }
 
