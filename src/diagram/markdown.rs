@@ -76,23 +76,37 @@ fn max_marker_run(text: &str, marker: char) -> usize {
 }
 
 fn split_line(raw_line: &str) -> (&str, &'static str) {
-    match raw_line.strip_suffix("\r\n") {
-        Some(body) => (body, "\r\n"),
-        None => match raw_line.strip_suffix('\n') {
-            Some(body) => (body, "\n"),
-            None => (raw_line, ""),
-        },
-    }
+    ["\r\n", "\n", "\r"]
+        .into_iter()
+        .find_map(|eol| Some((raw_line.strip_suffix(eol)?, eol)))
+        .unwrap_or((raw_line, ""))
 }
 
-/// Collect `(is_mermaid, raw_fenced_block)` for each top-level CommonMark fence using `\n`
-/// line splitting to match [`render_markdown`].
+/// Each line of `markdown` with its ending: `\n`, `\r\n` or a lone `\r`, as CommonMark reads
+/// them.
+fn raw_lines(markdown: &str) -> impl Iterator<Item = &str> {
+    let mut rest = markdown;
+    std::iter::from_fn(move || {
+        if rest.is_empty() {
+            return None;
+        }
+        let end = rest.find(['\n', '\r']).map_or(rest.len(), |at| {
+            at + if rest[at..].starts_with("\r\n") { 2 } else { 1 }
+        });
+        let (line, after) = rest.split_at(end);
+        rest = after;
+        Some(line)
+    })
+}
+
+/// Collect `(is_mermaid, raw_fenced_block)` for each top-level CommonMark fence, with lines
+/// split as [`render_markdown`] splits them.
 #[doc(hidden)]
 pub fn fenced_blocks(markdown: &str) -> Vec<(bool, &str)> {
     let mut blocks = Vec::new();
     let mut active: Option<(Fence, bool, usize)> = None;
     let mut offset = 0usize;
-    for raw_line in markdown.split_inclusive('\n') {
+    for raw_line in raw_lines(markdown) {
         let end = offset + raw_line.len();
         let (body, _) = split_line(raw_line);
         if let Some((fence, is_mermaid, start)) = active.take() {
@@ -138,7 +152,7 @@ pub fn render_markdown(markdown: &str, max_width: Option<usize>) -> Result<Strin
     }
     let mut output = String::with_capacity(markdown.len());
     let mut active: Option<(Fence, bool, usize, &'static str, String)> = None;
-    for (index, raw_line) in markdown.split_inclusive('\n').enumerate() {
+    for (index, raw_line) in raw_lines(markdown).enumerate() {
         let number = index + 1;
         let (body, eol) = split_line(raw_line);
         if let Some((fence, is_mermaid, open_line, open_eol, mut buffer)) = active.take() {
@@ -180,7 +194,7 @@ pub fn render_markdown(markdown: &str, max_width: Option<usize>) -> Result<Strin
             if !is_mermaid {
                 output.push_str(raw_line);
             }
-            let open_eol = if eol == "\r\n" { "\r\n" } else { "\n" };
+            let open_eol = if eol.is_empty() { "\n" } else { eol };
             active = Some((fence, is_mermaid, number, open_eol, String::new()));
         } else {
             output.push_str(raw_line);
