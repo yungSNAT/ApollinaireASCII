@@ -7,7 +7,7 @@ updates:
     cooldown:
       default-days: 7
     groups:
-      # One pull request bumps every crate across the lockfiles, so the notice bundle is refreshed once a month, not once per crate.
+      # This group is meant to put every crate across the lockfiles in one pull request, so the notice bundle is refreshed once a month, not once per crate.
       cargo:
         patterns: ["*"]
         group-by: dependency-name
