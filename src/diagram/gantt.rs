@@ -24,8 +24,8 @@ const DEFAULT_WIDTH: usize = 100;
 /// The source starts with `gantt` and may sit inside one Markdown code block fenced with
 /// ```` ``` ```` or `~~~`. Each line is one statement and lines starting `%%` are comments.
 /// Keywords are read in any case, as Mermaid's lexer reads them. A `title` or `section` takes
-/// the rest of its line, `;` included; a `;` elsewhere outside an entity code such as `#59;`
-/// is refused, since Mermaid ends a value or a task's metadata there, as is a `title`,
+/// the rest of its line, `;` included; a `;` in a setting's value or a task's metadata outside
+/// an entity code such as `#59;` is refused, since Mermaid ends either there, as is a `title`,
 /// `section`, `excludes`, `includes`, `todayMarker` or `tickInterval` with no value.
 ///
 /// - `title`, `section` and tasks written `Name : metadata`, where the metadata is optional
@@ -39,7 +39,10 @@ const DEFAULT_WIDTH: usize = 100;
 ///   `inclusiveEndDates` change task ends as Mermaid does; excluded days are not drawn.
 /// - Bars are drawn `=` for a task, `#` done, `>` active, `!` critical and `*` for a milestone,
 ///   with a legend for the kinds used. Display settings (`todayMarker`, `tickInterval`,
-///   `weekday`, `topAxis`, `displayMode`), `click`, `call`, `accTitle` and `accDescr` are skipped.
+///   `weekday` before a day name, `topAxis`), `click <id>` with `href "link"` or `call name()`,
+///   `accTitle` and `accDescr` are skipped. A line starting `weekday` or `weekend` before
+///   anything but a day name is a task, and a `call` outside a `click` line is refused, as
+///   Mermaid's lexer reads them.
 ///
 /// ```
 /// use apollinaire_ascii::diagram::gantt;
@@ -114,14 +117,9 @@ const SETTINGS: &[&str] = &[
     "excludes",
     "includes",
     "inclusiveenddates",
-    "weekend",
     "todaymarker",
     "tickinterval",
-    "weekday",
     "topaxis",
-    "displaymode",
-    "click",
-    "call",
 ];
 
 /// Whether `text` holds a `;` outside an entity code such as `#59;`.
@@ -141,7 +139,7 @@ fn bare_semicolon(text: &str) -> bool {
 /// the line to be read as a task name.
 fn semicolon(number: usize) -> String {
     format!(
-        "Line {number}: a ; is read only in a title, a section or a task name; write #59; for one"
+        "Line {number}: Mermaid ends a value or a task's metadata at a ;, so put each statement on its own line, or write #59; for a ; in text"
     )
 }
 
@@ -202,7 +200,18 @@ impl Reader {
             .map_or((stmt, ""), |(w, r)| (w, r.trim()));
         // Mermaid's lexer reads keywords in any case.
         let keyword = word.to_ascii_lowercase();
-        if SETTINGS.contains(&keyword.as_str()) && bare_semicolon(rest) {
+        // `weekday` and `weekend` are settings only before a day name, as gantt.jison's
+        // `weekday\s+monday` and `weekend\s+friday` read them.
+        let days: &[&str] = match keyword.as_str() {
+            "weekday" => &WEEKDAYS,
+            "weekend" => &["friday", "saturday"],
+            _ => &[],
+        };
+        let day = days.iter().copied().find(|day| {
+            rest.get(..day.len())
+                .is_some_and(|r| r.eq_ignore_ascii_case(day))
+        });
+        if (SETTINGS.contains(&keyword.as_str()) || day.is_some()) && bare_semicolon(rest) {
             return Err(semicolon(number));
         }
         let tokens = || {
@@ -227,15 +236,39 @@ impl Reader {
             "excludes" => self.excludes.extend(tokens()),
             "includes" => self.includes.extend(tokens()),
             "inclusiveenddates" => self.inclusive_end = true,
-            "weekend" => match rest.to_ascii_lowercase().as_str() {
-                "friday" => self.friday_weekend = true,
-                "saturday" => self.friday_weekend = false,
-                _ => {
+            "weekday" | "weekend" if day.is_some_and(|day| rest.len() > day.len()) => {
+                return Err(format!(
+                    "Line {number}: Mermaid reads {word} {} as a setting; put the rest on its own line",
+                    &rest[..day.map_or(0, str::len)]
+                ));
+            }
+            "weekend" if day.is_some() => self.friday_weekend = day == Some("friday"),
+            "weekend" if !rest.contains(':') => {
+                return Err(format!(
+                    "Line {number}: weekend is friday or saturday, not '{rest}'"
+                ));
+            }
+            "call" => {
+                return Err(format!(
+                    "Line {number}: Mermaid reads call only after click and a task id; start a task's name with another word"
+                ));
+            }
+            // gantt.jison's `clickStatement` needs `href "link"` or `call name` after the id.
+            "click" => {
+                let words: Vec<String> = rest
+                    .split_whitespace()
+                    .skip(1)
+                    .map(str::to_ascii_lowercase)
+                    .collect();
+                if !words
+                    .windows(2)
+                    .any(|w| w[0] == "call" || (w[0] == "href" && w[1].starts_with('"')))
+                {
                     return Err(format!(
-                        "Line {number}: weekend is friday or saturday, not '{rest}'"
+                        "Line {number}: click needs a task id, then href \"link\" or call name(); start a task's name with another word"
                     ));
                 }
-            },
+            }
             "section" => {
                 if self.sections.len() == MAX_TASKS {
                     return Err(format!(
@@ -244,8 +277,8 @@ impl Reader {
                 }
                 self.sections.push(decode(number, rest)?);
             }
-            "todaymarker" | "tickinterval" | "weekday" | "topaxis" | "displaymode" | "click"
-            | "call" => {}
+            "weekday" if day.is_some() => {}
+            "todaymarker" | "tickinterval" | "topaxis" => {}
             _ => self.task(number, stmt)?,
         }
         Ok(())
