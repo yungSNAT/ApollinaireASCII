@@ -80,6 +80,15 @@ fn block() -> Vec<u8> {
     )
 }
 
+/// `block()` with `extra` bytes after its glyphs, counted in its data size.
+fn block_with(extra: &[u8]) -> Vec<u8> {
+    let mut bytes = block();
+    let size = u16::from_le_bytes([bytes[23], bytes[24]]) + extra.len() as u16;
+    bytes[23..25].copy_from_slice(&size.to_le_bytes());
+    bytes.extend(extra);
+    bytes
+}
+
 #[test]
 fn a_block_font_letters_text_in_ascii_by_shape() {
     let fonts = thedraw::parse(&file(&[block()])).unwrap();
@@ -265,6 +274,15 @@ fn malformed_files_are_refused_with_a_reason_and_never_panic() {
     signed.extend(b"SAUCE00");
     signed.resize(signed.len() + 121, 0);
     let fonts = thedraw::parse(&signed).unwrap();
+    assert_eq!((fonts.len(), fonts[0].name.as_str()), (1, "Blocky"));
+    // Only the end-of-file byte before the record goes: a font whose counted data ends in the
+    // same byte keeps it.
+    let mut padded = file(&[block_with(b"\x1a")]);
+    padded.pop();
+    padded.push(0x1a);
+    padded.extend(b"SAUCE00");
+    padded.resize(padded.len() + 121, 0);
+    let fonts = thedraw::parse(&padded).unwrap();
     assert_eq!((fonts.len(), fonts[0].name.as_str()), (1, "Blocky"));
     // A glyph without its closing zero runs into the end of the data.
     let mut open = file(&[block()]);
