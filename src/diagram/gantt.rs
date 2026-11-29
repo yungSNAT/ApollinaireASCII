@@ -39,10 +39,10 @@ const DEFAULT_WIDTH: usize = 100;
 ///   `inclusiveEndDates` change task ends as Mermaid does; excluded days are not drawn.
 /// - Bars are drawn `=` for a task, `#` done, `>` active, `!` critical and `*` for a milestone,
 ///   with a legend for the kinds used. Display settings (`todayMarker`, `tickInterval`,
-///   `weekday` before a day name, `topAxis`), `click <id>` with `href "link"` or `call name()`,
-///   `accTitle` and `accDescr` are skipped. A line starting `weekday` or `weekend` before
-///   anything but a day name is a task, and a `call` outside a `click` line is refused, as
-///   Mermaid's lexer reads them.
+///   `weekday` before a day name, `topAxis`), `click <id>` with `href "link"`, `call name()` or
+///   one of each, `accTitle` and `accDescr` are skipped. A line starting `weekday` or `weekend`
+///   before anything but a whole day name is a task, and a `call` or `href "` outside a `click`
+///   line and a date at a statement's start are refused, as Mermaid's lexer reads them.
 ///
 /// ```
 /// use apollinaire_ascii::diagram::gantt;
