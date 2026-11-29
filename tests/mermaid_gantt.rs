@@ -476,7 +476,7 @@ fn gantt_reads_keywords_in_any_case_and_semicolons_as_mermaid_does() {
             "T :t, 2026-01-01, 1d",
         ),
         (
-            "T :t, 2026-01-01, 1d\n  click t call f(\"a;b\")\n  CLICK t CALL f() HREF \"x\"",
+            "T :t, 2026-01-01, 1d\n  click t call f(\"a;b\")\n  CLICK t CALL f() HREF \"x\"\n  click t href \"x\" call f(a)",
             "T :t, 2026-01-01, 1d",
         ),
         // `weekday` is a setting only before a day name; otherwise the line is a task, as is one
@@ -577,6 +577,29 @@ fn gantt_reads_keywords_in_any_case_and_semicolons_as_mermaid_does() {
         (
             "gantt\n  T :t, 2026-01-01, 1d\n  click t href \"https://example.com\n  U :2026-01-02, 1d",
             format!("Line 3: {unclosed_href}"),
+        ),
+        // Each clause is checked, not only the first.
+        (
+            "gantt\n  T :t, 2026-01-01, 1d\n  click t call f() href \"https://example.com\n  U :2026-01-02, 1d",
+            format!("Line 3: {unclosed_href}"),
+        ),
+        (
+            "gantt\n  T :t, 2026-01-01, 1d\n  click t href \"x\" call f\n  U :2026-01-02, 1d",
+            format!("Line 3: {unclosed_call}"),
+        ),
+        // gantt.jison's `clickStatement` takes `call` or `href` straight after the id, at most
+        // one of each; the lexer reads other words there as a task's name, and the parse fails.
+        (
+            "gantt\n  T :t, 2026-01-01, 1d\n  click t foo call f()",
+            format!("Line 3: {click}"),
+        ),
+        (
+            "gantt\n  T :t, 2026-01-01, 1d\n  click t call f() call g()",
+            format!("Line 3: {click}"),
+        ),
+        (
+            "gantt\n  T :t, 2026-01-01, 1d\n  click t href \"x\" more",
+            format!("Line 3: {click}"),
         ),
         (
             "gantt\n  displayMode compact",
