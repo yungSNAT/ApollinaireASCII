@@ -11,7 +11,7 @@
 //! and `'`. The font then becomes a full-width FIGlet font, so nothing past byte 126 is ever
 //! drawn. A file that is cut short, points outside itself or claims more than it holds is
 //! refused with an error, except that a file cut short in a later font's header keeps the
-//! fonts before it.
+//! fonts before it. A SAUCE record at the end is no font.
 
 use crate::Result;
 
@@ -67,25 +67,29 @@ pub fn parse(bytes: &[u8]) -> Result<Vec<Font>> {
             "Not a TheDraw font file: it does not start with \"TheDraw FONTS file\"".into(),
         );
     }
+    let bytes = match crate::ansi::Sauce::split(bytes) {
+        (data, Some(_)) => data.strip_suffix(b"\x1a").unwrap_or(data),
+        _ => bytes,
+    };
     let mut fonts = Vec::new();
     let mut at = MAGIC.len();
     let mut taken = 0;
     // A zero byte, or the end of the file, ends the list.
     while bytes.get(at).is_some_and(|&byte| byte != 0) {
         let number = fonts.len() + 1;
-        // A file cut short in a later font's header, as some public files are, keeps the
-        // fonts before it.
-        let Some(header) = bytes.get(at..at + FONT_HEADER) else {
+        let rest = &bytes[at..];
+        if rest.iter().zip(FONT_MARK).any(|(&byte, mark)| byte != mark) {
+            return Err(format!(
+                "TheDraw font {number} does not start with its font mark"
+            ));
+        }
+        // A file cut short in a later font's header keeps the fonts before it.
+        let Some(header) = rest.get(..FONT_HEADER) else {
             if fonts.is_empty() {
                 return Err(format!("TheDraw font {number} is cut short in its header"));
             }
             break;
         };
-        if header[..4] != FONT_MARK {
-            return Err(format!(
-                "TheDraw font {number} does not start with its font mark"
-            ));
-        }
         let name_len = usize::from(header[4]);
         if name_len > 12 {
             return Err(format!(

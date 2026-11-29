@@ -243,11 +243,28 @@ fn malformed_files_are_refused_with_a_reason_and_never_panic() {
         ],
     )]);
     assert_eq!(letter(&descends, "gAB"), ["acd", "b"]);
-    // A file cut short in a later font's header (as the public guardf2.tdf is) keeps the fonts
-    // before it.
-    let mut cut = file(&[block(), block()]);
-    cut.truncate(MAGIC.len() + block().len() + 10);
-    let fonts = thedraw::parse(&cut).unwrap();
+    // A file cut short in a later font's header keeps the fonts before it, however little of
+    // the font mark is left; other bytes after the last font are refused.
+    for kept in [3, 10] {
+        let mut cut = file(&[block(), block()]);
+        cut.truncate(MAGIC.len() + block().len() + kept);
+        let fonts = thedraw::parse(&cut).unwrap();
+        assert_eq!((fonts.len(), fonts[0].name.as_str()), (1, "Blocky"));
+    }
+    let mut trailing = file(&[block()]);
+    trailing.pop();
+    trailing.extend(b"\x01abc");
+    assert_eq!(
+        thedraw::parse(&trailing).unwrap_err(),
+        "TheDraw font 2 does not start with its font mark"
+    );
+    // A SAUCE record after the fonts, as the public guardf2.tdf ends with, is no font.
+    let mut signed = file(&[block()]);
+    signed.pop();
+    signed.push(0x1a);
+    signed.extend(b"SAUCE00");
+    signed.resize(signed.len() + 121, 0);
+    let fonts = thedraw::parse(&signed).unwrap();
     assert_eq!((fonts.len(), fonts[0].name.as_str()), (1, "Blocky"));
     // A glyph without its closing zero runs into the end of the data.
     let mut open = file(&[block()]);
