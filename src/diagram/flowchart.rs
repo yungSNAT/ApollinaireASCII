@@ -618,8 +618,13 @@ fn dropped(line: &str) -> Vec<usize> {
         let matched = line.find(word).is_some_and(|at| {
             let from = (at + word.len()).min(last);
             line[from..last].match_indices('#').any(|(hash, _)| {
-                let run = line[from..from + hash].rsplit(char::is_whitespace).next();
-                run.unwrap_or_default().contains(':')
+                let run = line[from..from + hash]
+                    .rsplit(char::is_whitespace)
+                    .next()
+                    .unwrap_or_default();
+                #[cfg(test)]
+                tests::SCAN_STEPS.set(tests::SCAN_STEPS.get() + run.len() + 1);
+                run.contains(':')
             })
         });
         if matched {
@@ -902,6 +907,22 @@ mod tests {
 
     thread_local! {
         pub(super) static DROPPED_CALLS: Cell<usize> = const { Cell::new(0) };
+        pub(super) static SCAN_STEPS: Cell<usize> = const { Cell::new(0) };
+    }
+
+    #[test]
+    fn finding_dropped_semicolons_is_linear_in_the_line() {
+        // A `#` with no `:` before it and no white space between makes every rewrite pattern
+        // try the whole run back to the start, once a `#`.
+        let line = format!("style {};", "#".repeat(4000));
+        SCAN_STEPS.set(0);
+        assert!(dropped(&line).is_empty());
+        assert!(
+            SCAN_STEPS.get() <= 4 * line.len(),
+            "{} steps for {} bytes",
+            SCAN_STEPS.get(),
+            line.len()
+        );
     }
 
     #[test]
