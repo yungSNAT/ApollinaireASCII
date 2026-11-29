@@ -10,7 +10,7 @@
 //! `e` for `é`, and so on); colours are dropped and outline fonts are drawn with `-`, `|`, `.`
 //! and `'`. The font then becomes a full-width FIGlet font, so nothing past byte 126 is ever
 //! drawn. A file that is cut short, points outside itself or claims more than it holds is
-//! refused with an error.
+//! refused with an error. A SAUCE record after the last font is no font.
 
 use crate::Result;
 
@@ -72,14 +72,21 @@ pub fn parse(bytes: &[u8]) -> Result<Vec<Font>> {
     // A zero byte, or the end of the file, ends the list.
     while bytes.get(at).is_some_and(|&byte| byte != 0) {
         let number = fonts.len() + 1;
-        let header = bytes
-            .get(at..at + FONT_HEADER)
-            .ok_or_else(|| format!("TheDraw font {number} is cut short in its header"))?;
-        if header[..4] != FONT_MARK {
+        let rest = &bytes[at..];
+        // A SAUCE record after the fonts, with nothing before it but an end-of-file byte, ends
+        // the list. Only the bytes after the last font are looked at, so font data that looks
+        // like a record stays font data.
+        if matches!(crate::ansi::Sauce::split(rest), ([], Some(_))) {
+            break;
+        }
+        if rest.iter().zip(FONT_MARK).any(|(&byte, mark)| byte != mark) {
             return Err(format!(
                 "TheDraw font {number} does not start with its font mark"
             ));
         }
+        let header = rest
+            .get(..FONT_HEADER)
+            .ok_or_else(|| format!("TheDraw font {number} is cut short in its header"))?;
         let name_len = usize::from(header[4]);
         if name_len > 12 {
             return Err(format!(

@@ -55,3 +55,5 @@ Compared projects and their artwork are not bundled. The 161 catalogue pieces in
 
    Include every file whose name starts with `LICENSE`, `COPYING` or `COPYRIGHT`, in any case, from the directory containing `manifest_path`, in name order.
 4. Update the date on the bundle's second line and run `cargo test --locked --test notices`.
+
+Dependabot's Cargo pull request fails this test until the bundle is refreshed, because Dependabot edits `Cargo.lock` and nothing else. The `cargo` group in `.github/dependabot.yml` matches every crate and has no `group-by`, which GitHub's Dependabot options reference says combines the matching updates in one pull request, so the refresh should run once a month. As a maintainer, push it to that pull request's branch.
