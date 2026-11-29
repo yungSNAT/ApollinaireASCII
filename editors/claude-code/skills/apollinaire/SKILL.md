@@ -63,14 +63,14 @@ apollinaire image logo.png --width 72 --edges --edge-glyphs
 
 | Outcome | Exit | stdout | stderr |
 | --- | --- | --- | --- |
-| Success | 0 | The result (art, a report or JSON-RPC) | Nothing |
+| Success | 0 | The result (art, a report or JSON-RPC); nothing with `--output FILE` or once the reader closes the pipe | Nothing |
 | Refused input or a failed command | 1 | Nothing | One message starting `apollinaire: ` |
-| An unknown command or option | 2 | Nothing | The usage error |
-| `claude-hook` refuses its input | 2 | | One message starting `apollinaire-mermaid:` |
+| A usage error: an unknown command or option, a missing argument, or an option value outside its choices or range | 2 | Nothing | A message starting `error:` |
+| `claude-hook` refuses its input | 2 | Nothing | One message starting `apollinaire-mermaid:` |
 
 `apollinaire image a.png b.png --output-dir out` prints `<input> -> <file>` for each file it writes and an `apollinaire: <input>: <reason>` line for each it cannot, then exits 1 with `<n> of <total> inputs failed` if any failed.
 
-`apollinaire check art.txt` prints `Valid ASCII: <width> x <height>, <frames> frame(s), ...` on success; otherwise it exits 1 and lists each problem by line and column (the first 200, then `... and <n> more`).
+`apollinaire check art.txt` prints `Valid ASCII: <width> x <height>, <frames> frame(s), <n> ms` on success; otherwise it exits 1 and, for text art, lists each problem by line and column (the first 200, then `... and <n> more`). A JSON project, ANSI art (such as `.ans`) or REXPaint `.xp` file that does not parse fails with one message.
 
 ## Limits
 

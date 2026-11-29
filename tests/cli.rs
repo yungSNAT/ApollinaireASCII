@@ -656,7 +656,17 @@ fn image_batches_create_one_file_per_input_and_never_overwrite() {
         partial.to_str().unwrap(),
     ]);
     assert!(!mixed.status.success());
-    assert!(text(&mixed.stderr).contains("notes.png"));
+    assert_eq!(mixed.status.code(), Some(1));
+    assert_eq!(
+        text(&mixed.stdout),
+        format!("{a} -> {}\n", partial.join("a.png.txt").display())
+    );
+    let stderr = text(&mixed.stderr);
+    assert!(
+        stderr.contains(&format!("apollinaire: {bad}: ")),
+        "{stderr}"
+    );
+    assert!(stderr.contains("1 of 2 inputs failed"), "{stderr}");
     assert!(partial.join("a.png.txt").exists() && !partial.join("notes.png.txt").exists());
 
     let clash = dir.join("clash");
@@ -2080,8 +2090,14 @@ fn exit_codes_match_the_skill() {
     assert_eq!(refused.status.code(), Some(1));
     assert!(refused.stdout.is_empty());
     assert!(text(&refused.stderr).starts_with("apollinaire: "));
-    let unknown = cli(&["no-such-command"]);
-    assert_eq!(unknown.status.code(), Some(2));
-    assert!(unknown.stdout.is_empty());
-    assert_eq!(cli(&["art", "ghost"]).status.code(), Some(0));
+    // An unknown command, and a value outside an argument's choices, are both usage errors.
+    for usage in [&["no-such-command"][..], &["effect", "sparkle", "cat.txt"]] {
+        let failed = cli(usage);
+        assert_eq!(failed.status.code(), Some(2), "{usage:?}");
+        assert!(failed.stdout.is_empty(), "{usage:?}");
+        assert!(text(&failed.stderr).starts_with("error:"), "{usage:?}");
+    }
+    let drawn = cli(&["art", "ghost"]);
+    assert_eq!(drawn.status.code(), Some(0));
+    assert!(!drawn.stdout.is_empty() && drawn.stderr.is_empty());
 }

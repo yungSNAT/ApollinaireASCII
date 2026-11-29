@@ -1590,14 +1590,19 @@ fn heavy_batch_input_checks_decoded_dimensions_and_gif_magic() {
 #[cfg(test)]
 #[test]
 fn the_skills_name_only_real_commands() {
-    // `apollinaire <command>` where the skill shows a command: in code, at a line's start or
-    // after a pipe, not in prose.
+    // `apollinaire <command>` where the skill shows a command: in code, at a line's start
+    // (indented or not), or after a pipe, prompt, `&&` or `$(`; not in prose.
     fn named(skill: &str) -> Vec<&str> {
         skill
             .match_indices("apollinaire ")
             .filter(|&(at, _)| {
                 let before = &skill[..at];
-                before.is_empty() || before.ends_with(['`', '\n']) || before.ends_with("| ")
+                let line = before.trim_end_matches(' ');
+                line.is_empty()
+                    || line.ends_with('\n')
+                    || ["`", "| ", "$ ", "&& ", "$("]
+                        .iter()
+                        .any(|shown| before.ends_with(shown))
             })
             .map(|(at, found)| {
                 let rest = &skill[at + found.len()..];
@@ -1627,8 +1632,8 @@ fn the_skills_name_only_real_commands() {
     }
     assert_eq!(
         named(
-            "`apollinaire tomb --help`, x | apollinaire raider -\napollinaire --version; with apollinaire alone"
+            "`apollinaire tomb --help`, x | apollinaire raider -\napollinaire --version; with apollinaire alone\n  apollinaire lara\n$ apollinaire croft && apollinaire relic $(apollinaire idol)"
         ),
-        ["tomb", "raider"]
+        ["tomb", "raider", "lara", "croft", "relic", "idol"]
     );
 }
