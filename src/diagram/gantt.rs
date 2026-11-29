@@ -210,28 +210,11 @@ fn click(number: usize, rest: &str) -> Result<()> {
             && !word.eq_ignore_ascii_case("call")
             && !word.eq_ignore_ascii_case("href")
         {
-            // Mermaid deletes each directive (`%%{`, a word, up to `}%%` or the end of the text)
-            // before lexing; the lexer then skips a `%` comment, but reads `%%{` straight after a
-            // clause as a directive's opening. Anything else starts the next statement.
-            while let Some(body) = clauses.strip_prefix("%%{").filter(|body| {
-                body.trim_start()
-                    .starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_')
-            }) {
-                let Some(end) = body.find("}%%") else {
-                    return refuse(
-                        "Mermaid reads every later line into a directive with no closing }%%; end the directive with }%%",
-                    );
-                };
-                spaced |= body[end + 3..].starts_with(' ');
-                clauses = body[end + 3..].trim_start();
-            }
-            if clauses.is_empty()
-                || (clauses.starts_with('%') && (spaced || !clauses.starts_with("%%{")))
-            {
+            if only_comment(number, clauses, spaced)? {
                 break;
             }
             return refuse(
-                "Mermaid reads the text after a click's call or href as the next statement; put the next statement on its own line",
+                "this tool reads only a directive or a % comment after a click's last clause; put the rest on its own line",
             );
         } else {
             return refuse(
@@ -243,6 +226,38 @@ fn click(number: usize, rest: &str) -> Result<()> {
         }
     }
     if token { Ok(()) } else { refuse(EMPTY_CLICK) }
+}
+
+/// Whether `text`, the trimmed rest of a line after a token (`spaced` if a space came before
+/// it), is nothing Mermaid reads. Mermaid deletes each directive before lexing: `%%{`, a word,
+/// then arguments up to `}%%` or the end of the text, over later lines; arguments starting with
+/// a word end after that word. The lexer then skips a `%` comment, but reads `%%{` straight
+/// after a token as a directive's opening.
+fn only_comment(number: usize, mut text: &str, mut spaced: bool) -> Result<bool> {
+    let word = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    while let Some(body) = text
+        .strip_prefix("%%{")
+        .filter(|body| body.trim_start().starts_with(word))
+    {
+        let args = body.trim_start().trim_start_matches(word).trim_start();
+        if args
+            .strip_prefix(':')
+            .map_or(args, str::trim_start)
+            .starts_with(word)
+        {
+            return Err(format!(
+                "Line {number}: Mermaid ends a directive whose arguments start with a word after that word, leaving the rest of the arguments in the line; write the arguments in braces, as in %%{{init: {{}}}}%%"
+            ));
+        }
+        let Some(end) = body.find("}%%") else {
+            return Err(format!(
+                "Line {number}: Mermaid deletes a directive up to its first }}%% or the end of the text, later lines included; end the directive with }}%% on the same line"
+            ));
+        };
+        spaced |= body[end + 3..].starts_with(' ');
+        text = body[end + 3..].trim_start();
+    }
+    Ok(text.is_empty() || (text.starts_with('%') && (spaced || !text.starts_with("%%{"))))
 }
 
 /// `<callbackname>\([\s]*\)` and `<href>["]` return no token for an empty name or link.
@@ -274,7 +289,7 @@ impl Reader {
         self.statement(number, stmt)
     }
 
-    fn statement(&mut self, number: usize, stmt: &str) -> Result<()> {
+    fn statement(&mut self, number: usize, mut stmt: &str) -> Result<()> {
         if let Some(open) = accessibility(stmt) {
             self.in_block = open;
             return Ok(());
@@ -298,7 +313,7 @@ impl Reader {
             ));
         }
         // gantt.jison's `"topAxis"` and `"inclusiveEndDates"` end at a word boundary, and the
-        // rest of the line is the next statement.
+        // rest of the line is the next statement unless it is a comment.
         if let Some(setting) = ["topAxis", "inclusiveEndDates"]
             .into_iter()
             .find(|setting| {
@@ -308,12 +323,16 @@ impl Reader {
                         .starts_with(|c: char| !c.is_ascii_alphanumeric() && c != '_')
             })
         {
-            return Err(format!(
-                "Line {number}: Mermaid reads {} as a setting; put the rest on its own line",
-                &stmt[..setting.len()]
-            ));
+            let after = &stmt[setting.len()..];
+            if !only_comment(number, after.trim_start(), after.starts_with(' '))? {
+                return Err(format!(
+                    "Line {number}: Mermaid reads {} as a setting; put the rest on its own line",
+                    &stmt[..setting.len()]
+                ));
+            }
+            stmt = &stmt[..setting.len()];
         }
-        let (word, rest) = stmt
+        let (word, mut rest) = stmt
             .split_once([' ', '\t'])
             .map_or((stmt, ""), |(w, r)| (w, r.trim()));
         // Mermaid's lexer reads keywords in any case.
@@ -330,7 +349,17 @@ impl Reader {
                 .is_some_and(|r| r.eq_ignore_ascii_case(day))
                 && !rest[day.len()..].starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_')
         });
-        if (SETTINGS.contains(&keyword.as_str()) || day.is_some()) && bare_semicolon(rest) {
+        if let Some(day) = day {
+            let after = &rest[day.len()..];
+            if !only_comment(number, after.trim_start(), after.starts_with(' '))? {
+                return Err(format!(
+                    "Line {number}: Mermaid reads {word} {} as a setting; put the rest on its own line",
+                    &rest[..day.len()]
+                ));
+            }
+            rest = &rest[..day.len()];
+        }
+        if SETTINGS.contains(&keyword.as_str()) && bare_semicolon(rest) {
             return Err(semicolon(number));
         }
         let tokens = || {
@@ -355,12 +384,6 @@ impl Reader {
             "excludes" => self.excludes.extend(tokens()),
             "includes" => self.includes.extend(tokens()),
             "inclusiveenddates" => self.inclusive_end = true,
-            "weekday" | "weekend" if day.is_some_and(|day| rest.len() > day.len()) => {
-                return Err(format!(
-                    "Line {number}: Mermaid reads {word} {} as a setting; put the rest on its own line",
-                    &rest[..day.map_or(0, str::len)]
-                ));
-            }
             "weekend" if day.is_some() => self.friday_weekend = day == Some("friday"),
             "weekend" if !rest.contains(':') => {
                 return Err(format!(
