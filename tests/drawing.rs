@@ -627,8 +627,27 @@ fn flowcharts_read_every_shape_and_link_form_alike() {
     assert_eq!(chart("graph TD\nA --> B\nA[x]"), boxed);
     // Styling is skipped to the end of its statement, not its line.
     assert_eq!(
-        chart("graph TD; A --> B; style A fill:#f00; B --> C"),
+        chart("graph TD; A --> B; style A fill:#f00; B --> C;"),
         chart("graph TD; A --> B; B --> C")
+    );
+    // Mermaid's `style.*:\S*#.*;` rewrite drops the line's last `;`, so it joins the statements
+    // either side, and Mermaid reads `style A fill:#f00 B --> C`.
+    for source in [
+        "graph TD; A --> B; style A fill:#f00; B --> C",
+        "graph TD\nA[style:#1] --> B; C --> D",
+    ] {
+        assert_eq!(
+            flowchart(source).unwrap_err(),
+            format!(
+                "Line {}: Mermaid's style or classDef rewrite drops this ;, joining the statements either side; put the next statement on its own line",
+                source.lines().count()
+            ),
+            "{source}"
+        );
+    }
+    assert_eq!(
+        chart("graph TD; A --> B; style A fill:#f00;  "),
+        chart("graph TD; A --> B")
     );
     assert_eq!(
         chart("graph TD; A --> B; classDef warm fill:#f96;class A warm; B --> C;"),

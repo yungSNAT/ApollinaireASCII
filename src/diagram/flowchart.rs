@@ -599,6 +599,8 @@ fn metadata(c: &mut Cursor) -> Result<Option<String>> {
 /// The offsets of the `;`s Mermaid 12.3.0's `/style.*:\S*#.*;/g` and `/classDef.*:\S*#.*;/g`
 /// drop from `line`, in turn: each that matches drops the last `;` left.
 fn dropped(line: &str) -> Vec<usize> {
+    #[cfg(test)]
+    tests::DROPPED_CALLS.set(tests::DROPPED_CALLS.get() + 1);
     let mut gone = Vec::new();
     for word in ["style", "classDef"] {
         let mut left = line.rmatch_indices(';').map(|(at, _)| at);
@@ -883,4 +885,22 @@ fn text_link(c: &mut Cursor, kind: u8, column: usize) -> Result<(Option<String>,
         (head, if head { run - 1 } else { run - 2 })
     };
     Ok((Some(text), head, length))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::Cell;
+
+    thread_local! {
+        pub(super) static DROPPED_CALLS: Cell<usize> = const { Cell::new(0) };
+    }
+
+    #[test]
+    fn a_line_of_many_texts_reads_its_dropped_semicolons_once() {
+        DROPPED_CALLS.set(0);
+        parse(&format!("graph TD\n{}", "A[x];".repeat(1000))).unwrap();
+        // Once for the header line's rest and once for the long line, not once a text.
+        assert_eq!(DROPPED_CALLS.get(), 2);
+    }
 }
