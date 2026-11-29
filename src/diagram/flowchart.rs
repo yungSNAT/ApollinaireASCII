@@ -25,7 +25,11 @@ use std::collections::HashMap;
 ///   each extra `-`, `.` or `=` asks for one more rank. Text on a link, written
 ///   `-->|text|` or `-- text -->`, takes a rank of its own between its ends.
 /// - Entity codes in text: `#59;` for `;`, `#quot;` for `"`, and any decimal code or HTML name
-///   for a printable ASCII character; a hexadecimal code such as `#x3B;` stays as written.
+///   for a printable ASCII character. Text Mermaid 12.3.0 draws as something else is refused:
+///   an icon such as `fa:fa-user`, maths between 2 `$$`, a hexadecimal code such as `#x3B;`
+///   (shown as `&x3B;`), a decimal code naming no character (shown as U+FFFD), and the `;` a
+///   `style` or `classDef` rewrite drops (the line's last, on a line holding `style` or
+///   `classDef`, then a `:` with no space before a `#` that has a `;` after it).
 /// - Chains (`A --> B --> C`) and groups (`A & B --> C`, linking every pair), with a space on
 ///   each side of each `&`, as Mermaid requires.
 /// - `classDef`, `class`, `style` and `linkStyle` statements and `:::class` suffixes are
@@ -80,6 +84,8 @@ struct Cursor<'a> {
     line: &'a str,
     at: usize,
     number: usize,
+    /// The line's `;`s that [`dropped`] finds, found once a line.
+    dropped: Vec<usize>,
 }
 impl Cursor<'_> {
     fn rest(&self) -> &str {
@@ -170,6 +176,7 @@ impl Reader {
             line,
             at: 0,
             number,
+            dropped: dropped(line),
         })
     }
     fn finish(self) -> Result<Graph> {
@@ -212,6 +219,16 @@ impl Parser {
                 None => return Ok(()),
                 Some(b';') => {
                     c.at += 1;
+                    if c.dropped.contains(&(c.at - 1))
+                        && !c
+                            .rest()
+                            .trim_matches(|ch: char| ch.is_whitespace() || ch == ';')
+                            .is_empty()
+                    {
+                        return Err(c.error(
+                            "Mermaid's style or classDef rewrite drops this ;, joining the statements either side; put the next statement on its own line",
+                        ));
+                    }
                     continue;
                 }
                 _ => {}
@@ -551,17 +568,7 @@ fn metadata(c: &mut Cursor) -> Result<Option<String>> {
         }
     }
     c.at = start + end + 1;
-    // Mermaid's `/style.*:\S*#.*;/g` and `/classDef.*:\S*#.*;/g` drop the line's last `;`.
-    let rewritten = |word: &str| {
-        line.find(word).is_some_and(|at| {
-            let rest = &line[at + word.len()..];
-            rest.match_indices('#').any(|(hash, _)| {
-                let run = rest[..hash].rsplit(char::is_whitespace).next();
-                run.unwrap_or_default().contains(':') && rest[hash..].contains(';')
-            })
-        })
-    };
-    if rewritten("style") || rewritten("classDef") {
+    if !c.dropped.is_empty() {
         return Err(fault(
             c,
             "is on a line holding style or classDef before a #",
@@ -574,8 +581,7 @@ fn metadata(c: &mut Cursor) -> Result<Option<String>> {
     if label.contains(['*', '_', '`', '~', '\\', '<', '>', '&', '[', ']', '@'])
         || lower.contains("://")
         || lower.contains("www.")
-        || label.contains(":fa-")
-        || label.contains("$$")
+        || markup(label).is_some()
     {
         return Err(fault(c, "has a label Mermaid draws as other than text"));
     }
@@ -601,6 +607,102 @@ fn metadata(c: &mut Cursor) -> Result<Option<String>> {
         ));
     }
     super::decode(c.number, label).map(Some)
+}
+
+/// The offsets of the `;`s Mermaid 12.3.0's `/style.*:\S*#.*;/g` and `/classDef.*:\S*#.*;/g`
+/// drop from `line`, in turn: each that matches drops the last `;` left.
+fn dropped(line: &str) -> Vec<usize> {
+    #[cfg(test)]
+    tests::DROPPED_CALLS.set(tests::DROPPED_CALLS.get() + 1);
+    let mut gone = Vec::new();
+    for word in ["style", "classDef"] {
+        let mut left = line.rmatch_indices(';').map(|(at, _)| at);
+        let Some(last) = left.find(|at| !gone.contains(at)) else {
+            break;
+        };
+        let matched = line.find(word).is_some_and(|at| {
+            let from = (at + word.len()).min(last);
+            // `:\S*#` in one pass: a `#` after a `:` with no white space between.
+            let mut colon = false;
+            line[from..last].chars().any(|c| {
+                #[cfg(test)]
+                tests::SCAN_STEPS.set(tests::SCAN_STEPS.get() + 1);
+                match c {
+                    ':' => colon = true,
+                    '#' => return colon,
+                    c if c.is_whitespace() => colon = false,
+                    _ => {}
+                }
+                false
+            })
+        });
+        if matched {
+            gone.push(last);
+        }
+    }
+    gone
+}
+
+/// Why Mermaid 12.3.0 draws `text` as an icon (`/(fa[bklrs]?):fa-([\w-]+)/g`) or maths
+/// (`/\$\$(.*?)\$\$/g`), if it does.
+fn markup(text: &str) -> Option<&'static str> {
+    let icon = text.match_indices(":fa-").any(|(at, _)| {
+        let before = text[..at].trim_end_matches(['b', 'k', 'l', 'r', 's']);
+        before.ends_with("fa")
+            && at - before.len() <= 1
+            && text[at + 4..].starts_with(|c: char| c.is_ascii_alphanumeric() || "_-".contains(c))
+    });
+    if icon {
+        return Some(
+            "text holding fa:fa- before a word character is drawn by Mermaid as an icon; put a space before the :",
+        );
+    }
+    text.find("$$")
+        .is_some_and(|at| text[at + 2..].contains("$$"))
+        .then_some(
+            "text holding $$ twice is drawn by Mermaid as maths; put a space between 2 of the $",
+        )
+}
+
+/// Node or link text decoded, or refused where Mermaid 12.3.0 draws other than it: an icon or
+/// maths ([`markup`]), a hexadecimal code such as `#x3B;` (shown as `&x3B;`), a decimal code
+/// naming no character (shown as U+FFFD), and a `;` that the line's `style` or `classDef`
+/// rewrite drops. The text ran from `from` to the cursor.
+fn drawn(c: &Cursor, text: &str, from: usize) -> Result<String> {
+    if let Some(why) = markup(text) {
+        return Err(c.error(why));
+    }
+    if c.dropped.iter().any(|at| (from..c.at).contains(at)) {
+        return Err(c.error(
+            "Mermaid's style or classDef rewrite drops the ; in this text; end the line with ;",
+        ));
+    }
+    let mut rest = text;
+    while let Some(at) = rest.find('#') {
+        rest = &rest[at..];
+        let length = super::entity_length(rest).unwrap_or(1);
+        let name = rest.get(1..length - 1).unwrap_or("");
+        if name.len() > 1
+            && name.starts_with(['x', 'X'])
+            && name[1..].bytes().all(|b| b.is_ascii_hexdigit())
+        {
+            return Err(c.error(&format!(
+                "write {} in decimal, as Mermaid draws it as &{name};",
+                &rest[..length]
+            )));
+        }
+        if !name.is_empty()
+            && name.bytes().all(|b| b.is_ascii_digit())
+            && name.parse::<u32>().ok().and_then(char::from_u32).is_none()
+        {
+            return Err(c.error(&format!(
+                "remove {}, which names no character (Mermaid draws U+FFFD)",
+                &rest[..length]
+            )));
+        }
+        rest = &rest[length..];
+    }
+    super::decode(c.number, text)
 }
 
 /// The entries of a flow mapping's text, split at each `,` outside quotes.
@@ -669,6 +771,7 @@ fn scalar(value: &str) -> std::result::Result<&str, String> {
 /// Text up to the first of `closes`, which is consumed; quotes around it are dropped.
 fn text(c: &mut Cursor, closes: &[&str], column: usize) -> Result<String> {
     let unclosed = |c: &Cursor| c.error(&format!("the shape at column {column} is not closed"));
+    let from = c.at;
     let found = if c.eat("\"") {
         let end = c.rest().find('"').ok_or_else(|| unclosed(c))?;
         let quoted = c.rest()[..end].to_string();
@@ -696,7 +799,7 @@ fn text(c: &mut Cursor, closes: &[&str], column: usize) -> Result<String> {
     if found.contains('\t') {
         return Err(c.error("text holds a tab"));
     }
-    super::decode(c.number, &found)
+    drawn(c, &found, from)
 }
 
 /// A link at the cursor: its text, arrowheads at its end and start, and length in ranks.
@@ -773,7 +876,7 @@ fn link(c: &mut Cursor) -> Result<(Option<String>, bool, bool, usize)> {
     if tail && !head {
         return Err(start_only(c));
     }
-    let text = text.map(|t| super::decode(c.number, &t)).transpose()?;
+    let text = text.map(|t| drawn(c, &t, column - 1)).transpose()?;
     Ok((text, head, tail, length))
 }
 
@@ -804,4 +907,34 @@ fn text_link(c: &mut Cursor, kind: u8, column: usize) -> Result<(Option<String>,
         (head, if head { run - 1 } else { run - 2 })
     };
     Ok((Some(text), head, length))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::Cell;
+
+    thread_local! {
+        pub(super) static DROPPED_CALLS: Cell<usize> = const { Cell::new(0) };
+        pub(super) static SCAN_STEPS: Cell<usize> = const { Cell::new(0) };
+    }
+
+    #[test]
+    fn finding_dropped_semicolons_is_linear_in_the_line() {
+        // A `#` with no `:` before it and no white space between makes every rewrite pattern
+        // try the whole run back to the start, once a `#`.
+        let line = format!("style {};", "#".repeat(4000));
+        SCAN_STEPS.set(0);
+        assert!(dropped(&line).is_empty());
+        let (steps, bytes) = (SCAN_STEPS.get(), line.len());
+        assert!(steps <= 4 * bytes, "{steps} steps for {bytes} bytes");
+    }
+
+    #[test]
+    fn a_line_of_many_texts_reads_its_dropped_semicolons_once() {
+        DROPPED_CALLS.set(0);
+        parse(&format!("graph TD\n{}", "A[x];".repeat(1000))).unwrap();
+        // Once for the header line's rest and once for the long line, not once a text.
+        assert_eq!(DROPPED_CALLS.get(), 2);
+    }
 }
