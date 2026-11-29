@@ -493,6 +493,15 @@ fn gantt_reads_keywords_in_any_case_and_semicolons_as_mermaid_does() {
             "Weekend plans :2026-01-01, 1d",
             "Weekend#32;plans :2026-01-01, 1d",
         ),
+        // The lexer's `weekday\s+monday\b` needs the day name to end at a word boundary.
+        (
+            "Weekday Mondays meeting :2026-01-01, 1d",
+            "Weekday#32;Mondays#32;meeting :2026-01-01, 1d",
+        ),
+        (
+            "weekend friday_x :2026-01-01, 1d",
+            "weekend#32;friday_x :2026-01-01, 1d",
+        ),
         (
             "Displaymode check :2026-01-01, 1d",
             "Displaymode#32;check :2026-01-01, 1d",
@@ -574,7 +583,7 @@ fn gantt_reads_keywords_in_any_case_and_semicolons_as_mermaid_does() {
             "Line 2: 'displayMode compact' is not a Gantt statement; a task is written Name : metadata".to_owned(),
         ),
         (
-            "gantt\n  Weekday Mondays meeting :2026-01-01, 1d",
+            "gantt\n  Weekday Monday meeting :2026-01-01, 1d",
             "Line 2: Mermaid reads Weekday Monday as a setting; put the rest on its own line".to_owned(),
         ),
         (
