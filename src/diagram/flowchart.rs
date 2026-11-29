@@ -926,12 +926,8 @@ mod tests {
         let line = format!("style {};", "#".repeat(4000));
         SCAN_STEPS.set(0);
         assert!(dropped(&line).is_empty());
-        assert!(
-            SCAN_STEPS.get() <= 4 * line.len(),
-            "{} steps for {} bytes",
-            SCAN_STEPS.get(),
-            line.len()
-        );
+        let (steps, bytes) = (SCAN_STEPS.get(), line.len());
+        assert!(steps <= 4 * bytes, "{steps} steps for {bytes} bytes");
     }
 
     #[test]
