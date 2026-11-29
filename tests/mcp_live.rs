@@ -625,3 +625,83 @@ fn element_tools_check_their_arguments_need_an_editor_that_keeps_elements_and_fo
     assert_eq!(refused["op"], "element_delete");
     assert_eq!(refused["element"], "e1");
 }
+
+#[test]
+fn element_adds_ask_for_ids_above_the_highest_this_session_has_seen() {
+    let mut session = Session::start(&["mcp", "--live"]);
+    let (port, token) = session.connect();
+    let mut current = current_editor(port, &token);
+    let browser = thread::spawn(move || {
+        let requests = [
+            json!({"result": {"element": "e5"}}),
+            json!({"result": {"element": "e9", "dry_run": true}}),
+            json!({"result": {"elements": [], "next_element": "e3"}}),
+            json!({"result": {"element": "e6"}}),
+            json!({"result": {"elements": [], "next_element": "e12"}}),
+            json!({"result": {"element": "e12"}}),
+            json!({"result": {"element": "e15", "dry_run": true}}),
+            json!({"result": {"element": "e16"}}),
+            json!({"result": {"element": "e20"}}),
+        ]
+        .map(|reply| answer(&mut current, reply));
+        (requests, current)
+    });
+    let add = json!({"kind": "text", "x": 0, "y": 0, "text": "a"});
+    let mut dry_run = add.clone();
+    dry_run["dry_run"] = json!(true);
+    let mut texts = Vec::new();
+    for (tool, args) in [
+        ("live_element_add", &add),
+        ("live_element_add", &dry_run),
+        ("live_elements", &json!({})),
+        ("live_element_add", &add),
+        ("live_elements", &json!({})),
+        ("live_element_add", &add),
+        (
+            "live_element_edit",
+            &json!({"element": "e15", "x": 1, "dry_run": true}),
+        ),
+        ("live_element_add", &add),
+        ("live_element_delete", &json!({"element": "e20"})),
+    ] {
+        let (text, failed) = session.call(tool, args.clone());
+        assert!(!failed, "{tool}: {text}");
+        texts.push(text);
+    }
+    // A list from an older save shows the id the next add gets, not the save's own next one.
+    assert!(texts[2].contains("\"next_element\":\"e6\""), "{}", texts[2]);
+    assert!(
+        texts[4].contains("\"next_element\":\"e12\""),
+        "{}",
+        texts[4]
+    );
+    let (requests, mut first) = browser.join().unwrap();
+
+    // A reloaded or second editor tab replaces the connection; the mark stays with the session.
+    let mut second = current_editor(port, &token);
+    assert!(closed(&mut first));
+    let browser = thread::spawn(move || answer(&mut second, json!({"result": {"element": "e21"}})));
+    let (text, failed) = session.call("live_element_add", add);
+    assert!(!failed, "{text}");
+    let after_reload = browser.join().unwrap();
+
+    // An add's dry run gives out no id, an edit's or delete's names a real one, and a list from
+    // an older save lowers nothing.
+    let above: Vec<Value> = requests
+        .iter()
+        .chain([&after_reload])
+        .filter(|request| request["op"] == "element_add")
+        .map(|request| request["above"].clone())
+        .collect();
+    assert_eq!(
+        above,
+        [
+            Value::Null,
+            json!(5),
+            json!(5),
+            json!(11),
+            json!(15),
+            json!(20)
+        ]
+    );
+}

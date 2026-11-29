@@ -6,7 +6,7 @@
 mod dates;
 mod draw;
 
-use super::{decode, split_statements};
+use super::{decode, entity_length};
 use crate::{Frame, MAX_HEIGHT, MAX_INPUT_BYTES, MAX_WIDTH, Result};
 use dates::{
     DAY, HOUR, Length, MAX_SPAN, MINUTE, SECOND, WEEKDAYS, add_months, format_axis, parse_date,
@@ -22,7 +22,11 @@ const DEFAULT_WIDTH: usize = 100;
 /// Draw a Mermaid Gantt chart (`gantt`) as task bars against a dated axis in printable ASCII.
 ///
 /// The source starts with `gantt` and may sit inside one Markdown code block fenced with
-/// ```` ``` ```` or `~~~`. Statements end at a line end or `;`; lines starting `%%` are comments.
+/// ```` ``` ```` or `~~~`. Each line is one statement and lines starting `%%` are comments.
+/// Keywords are read in any case, as Mermaid's lexer reads them. A `title` or `section` takes
+/// the rest of its line, `;` included; a `;` in a setting's value or a task's metadata outside
+/// an entity code such as `#59;` is refused, since Mermaid ends either there, as is a `title`,
+/// `section`, `excludes`, `includes`, `todayMarker` or `tickInterval` with no value.
 ///
 /// - `title`, `section` and tasks written `Name : metadata`, where the metadata is optional
 ///   tags (`done`, `active`, `crit`, `milestone`), then an optional id, an optional start (a date
@@ -35,7 +39,10 @@ const DEFAULT_WIDTH: usize = 100;
 ///   `inclusiveEndDates` change task ends as Mermaid does; excluded days are not drawn.
 /// - Bars are drawn `=` for a task, `#` done, `>` active, `!` critical and `*` for a milestone,
 ///   with a legend for the kinds used. Display settings (`todayMarker`, `tickInterval`,
-///   `weekday`, `topAxis`, `displayMode`), `click`, `call`, `accTitle` and `accDescr` are skipped.
+///   `weekday` before a day name, `topAxis`), `click <id>` with `href "link"`, `call name()` or
+///   one of each, `accTitle` and `accDescr` are skipped. A line starting `weekday` or `weekend`
+///   before anything but a whole day name is a task, and a `call` or `href "` outside a `click`
+///   line and a date at a statement's start are refused, as Mermaid's lexer reads them.
 ///
 /// ```
 /// use apollinaire_ascii::diagram::gantt;
@@ -103,6 +110,39 @@ struct Reader {
     tasks: Vec<Task>,
 }
 
+/// Keywords, in lower case, whose values Mermaid's lexer ends at a `;`.
+const SETTINGS: &[&str] = &[
+    "dateformat",
+    "axisformat",
+    "excludes",
+    "includes",
+    "inclusiveenddates",
+    "todaymarker",
+    "tickinterval",
+    "topaxis",
+];
+
+/// Whether `text` holds a `;` outside an entity code such as `#59;`.
+fn bare_semicolon(text: &str) -> bool {
+    let mut rest = text;
+    while let Some(at) = rest.find(['#', ';']) {
+        rest = &rest[at..];
+        if rest.starts_with(';') {
+            return true;
+        }
+        rest = &rest[entity_length(rest).unwrap_or(1)..];
+    }
+    false
+}
+
+/// The refusal of a `;` where Mermaid ends a value or a task's metadata, leaving the rest of
+/// the line to be read as a task name.
+fn semicolon(number: usize) -> String {
+    format!(
+        "Line {number}: Mermaid ends a value or a task's metadata at a ;, so put each statement on its own line, or write #59; for a ; in text"
+    )
+}
+
 /// Whether a statement is one of Mermaid's accessibility lines, which are skipped, and if so
 /// whether it opens an `accDescr {` block. As Mermaid's lexer does, in any case: `accTitle` or
 /// `accDescr` before `:`, or `accDescr` before `{`. A task named `accTitleX` is a task.
@@ -124,6 +164,72 @@ fn accessibility(stmt: &str) -> Option<bool> {
         .map(|rest| !rest.contains('}'))
 }
 
+/// Checks the clauses after `click`'s task id as gantt.jison's `clickStatement` reads them:
+/// `call name(args)` or `href "link"` straight after the id, at most one of each, then
+/// nothing but a `%` comment. Its
+/// `<callbackname>[^(]*`, `<callbackargs>[^)]*` and `<href>[^"]*` run over later lines until
+/// the `(`, `)` or `"` comes.
+fn click(number: usize, rest: &str) -> Result<()> {
+    let refuse = |message: &str| Err(format!("Line {number}: {message}"));
+    let mut clauses = rest.split_once(' ').map_or("", |(_, r)| r.trim_start());
+    let (mut called, mut linked) = (false, false);
+    // Whether a clause gave the parser a name or link token.
+    let mut token = false;
+    loop {
+        let (word, after) = clauses
+            .split_once(' ')
+            .map_or((clauses, ""), |(w, a)| (w, a.trim_start()));
+        if word.eq_ignore_ascii_case("call") && !called && !after.is_empty() {
+            called = true;
+            let Some((open, close)) = after
+                .find('(')
+                .and_then(|open| after[open..].find(')').map(|close| (open, open + close)))
+            else {
+                return refuse(
+                    "Mermaid reads every later line into a call with no ( and ) after its name; add (), as in call name()",
+                );
+            };
+            if open == 0 && !after[1..close].trim().is_empty() {
+                return refuse(EMPTY_CLICK);
+            }
+            token |= open > 0;
+            clauses = after[close + 1..].trim_start();
+        } else if word.eq_ignore_ascii_case("href") && !linked && after.starts_with('"') {
+            linked = true;
+            let Some(close) = after[1..].find('"') else {
+                return refuse(
+                    "Mermaid reads every later line into a link with no closing \"; end the link with \"",
+                );
+            };
+            token |= close > 0;
+            clauses = after[close + 2..].trim_start();
+        } else if (called || linked)
+            && !word.eq_ignore_ascii_case("call")
+            && !word.eq_ignore_ascii_case("href")
+        {
+            // The lexer skips a `%` comment (`%%{` opens a directive instead); anything else
+            // starts the next statement.
+            if clauses.starts_with('%') && !clauses.starts_with("%%{") {
+                break;
+            }
+            return refuse(
+                "Mermaid reads the text after a click's call or href as the next statement; put the next statement on its own line",
+            );
+        } else {
+            return refuse(
+                "click needs a task id, then href \"link\" or call name(); start a task's name with another word",
+            );
+        }
+        if clauses.is_empty() {
+            break;
+        }
+    }
+    if token { Ok(()) } else { refuse(EMPTY_CLICK) }
+}
+
+/// `<callbackname>\([\s]*\)` and `<href>["]` return no token for an empty name or link.
+const EMPTY_CLICK: &str = "Mermaid reads no token for an empty call name or link; name the function, as in call name(), or write the link";
+
 impl Reader {
     fn line(&mut self, number: usize, line: &str) -> Result<()> {
         if line.trim_start().starts_with("%%") {
@@ -131,25 +237,23 @@ impl Reader {
         }
         // A tab inside a name, title or format is drawn as a space.
         let line = line.replace('\t', " ");
-        for raw in split_statements(&line) {
-            let stmt = raw.trim();
-            if stmt.is_empty() {
-                continue;
-            }
-            if self.in_block {
-                self.in_block = !stmt.contains('}');
-                continue;
-            }
-            if !self.started {
-                if stmt != "gantt" {
-                    return Err(format!("Line {number}: a Gantt chart starts with gantt"));
-                }
-                self.started = true;
-                continue;
-            }
-            self.statement(number, stmt)?;
+        // Mermaid's Gantt lexer reads one statement a line: `;` ends no statement.
+        let stmt = line.trim();
+        if stmt.is_empty() {
+            return Ok(());
         }
-        Ok(())
+        if self.in_block {
+            self.in_block = !stmt.contains('}');
+            return Ok(());
+        }
+        if !self.started {
+            if stmt != "gantt" {
+                return Err(format!("Line {number}: a Gantt chart starts with gantt"));
+            }
+            self.started = true;
+            return Ok(());
+        }
+        self.statement(number, stmt)
     }
 
     fn statement(&mut self, number: usize, stmt: &str) -> Result<()> {
@@ -157,34 +261,89 @@ impl Reader {
             self.in_block = open;
             return Ok(());
         }
+        // The lexer's `\d\d\d\d-\d\d-\d\d\b` returns a token no grammar rule takes.
+        let bytes = stmt.as_bytes();
+        if bytes.len() >= 10
+            && bytes[..10]
+                .iter()
+                .enumerate()
+                .all(|(index, &byte)| match index {
+                    4 | 7 => byte == b'-',
+                    _ => byte.is_ascii_digit(),
+                })
+            && !bytes
+                .get(10)
+                .is_some_and(|byte| byte.is_ascii_alphanumeric() || *byte == b'_')
+        {
+            return Err(format!(
+                "Line {number}: Mermaid reads a date at a statement's start as no statement; start a task's name with another word"
+            ));
+        }
         let (word, rest) = stmt
             .split_once([' ', '\t'])
             .map_or((stmt, ""), |(w, r)| (w, r.trim()));
+        // Mermaid's lexer reads keywords in any case.
+        let keyword = word.to_ascii_lowercase();
+        // `weekday` and `weekend` are settings only before a whole day name, as Mermaid's
+        // compiled lexer reads them (`weekday\s+monday\b`, `weekend\s+friday\b`).
+        let days: &[&str] = match keyword.as_str() {
+            "weekday" => &WEEKDAYS,
+            "weekend" => &["friday", "saturday"],
+            _ => &[],
+        };
+        let day = days.iter().copied().find(|day| {
+            rest.get(..day.len())
+                .is_some_and(|r| r.eq_ignore_ascii_case(day))
+                && !rest[day.len()..].starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_')
+        });
+        if (SETTINGS.contains(&keyword.as_str()) || day.is_some()) && bare_semicolon(rest) {
+            return Err(semicolon(number));
+        }
         let tokens = || {
             rest.split([',', ' ', '\t'])
                 .filter(|t| !t.is_empty())
                 .map(|t| (number, t.to_owned()))
                 .collect::<Vec<_>>()
         };
-        match word {
-            "title" => self.title = Some(decode(number, rest)?),
-            "dateFormat" | "axisFormat" if rest.is_empty() => {
+        match keyword.as_str() {
+            "dateformat" | "axisformat" if rest.is_empty() => {
                 return Err(format!("Line {number}: {word} needs a format"));
             }
-            "dateFormat" => self.date_format = (number, rest.to_owned()),
-            "axisFormat" => self.axis_format = (number, rest.to_owned()),
+            // Mermaid reads the next line as the value of one with none.
+            "title" | "section" | "excludes" | "includes" | "todaymarker" | "tickinterval"
+                if rest.is_empty() =>
+            {
+                return Err(format!("Line {number}: {word} needs a value"));
+            }
+            "title" => self.title = Some(decode(number, rest)?),
+            "dateformat" => self.date_format = (number, rest.to_owned()),
+            "axisformat" => self.axis_format = (number, rest.to_owned()),
             "excludes" => self.excludes.extend(tokens()),
             "includes" => self.includes.extend(tokens()),
-            "inclusiveEndDates" => self.inclusive_end = true,
-            "weekend" => match rest {
-                "friday" => self.friday_weekend = true,
-                "saturday" => self.friday_weekend = false,
-                _ => {
-                    return Err(format!(
-                        "Line {number}: weekend is friday or saturday, not '{rest}'"
-                    ));
-                }
-            },
+            "inclusiveenddates" => self.inclusive_end = true,
+            "weekday" | "weekend" if day.is_some_and(|day| rest.len() > day.len()) => {
+                return Err(format!(
+                    "Line {number}: Mermaid reads {word} {} as a setting; put the rest on its own line",
+                    &rest[..day.map_or(0, str::len)]
+                ));
+            }
+            "weekend" if day.is_some() => self.friday_weekend = day == Some("friday"),
+            "weekend" if !rest.contains(':') => {
+                return Err(format!(
+                    "Line {number}: weekend is friday or saturday, not '{rest}'"
+                ));
+            }
+            "call" => {
+                return Err(format!(
+                    "Line {number}: Mermaid reads call only after click and a task id; start a task's name with another word"
+                ));
+            }
+            "href" if rest.starts_with('"') => {
+                return Err(format!(
+                    "Line {number}: Mermaid reads href \" only after click and a task id; start a task's name with another word"
+                ));
+            }
+            "click" => click(number, rest)?,
             "section" => {
                 if self.sections.len() == MAX_TASKS {
                     return Err(format!(
@@ -193,8 +352,8 @@ impl Reader {
                 }
                 self.sections.push(decode(number, rest)?);
             }
-            "todayMarker" | "tickInterval" | "weekday" | "topAxis" | "displayMode" | "click"
-            | "call" => {}
+            "weekday" if day.is_some() => {}
+            "todaymarker" | "tickinterval" | "topaxis" => {}
             _ => self.task(number, stmt)?,
         }
         Ok(())
@@ -206,6 +365,9 @@ impl Reader {
                 "Line {number}: '{stmt}' is not a Gantt statement; a task is written Name : metadata"
             ));
         };
+        if bare_semicolon(meta) {
+            return Err(semicolon(number));
+        }
         let name = decode(number, name.trim())?;
         if name.is_empty() {
             return Err(format!("Line {number}: a task needs a name before ':'"));
