@@ -84,6 +84,8 @@ struct Cursor<'a> {
     line: &'a str,
     at: usize,
     number: usize,
+    /// The line's `;`s that [`dropped`] finds, found once a line.
+    dropped: Vec<usize>,
 }
 impl Cursor<'_> {
     fn rest(&self) -> &str {
@@ -174,6 +176,7 @@ impl Reader {
             line,
             at: 0,
             number,
+            dropped: dropped(line),
         })
     }
     fn finish(self) -> Result<Graph> {
@@ -555,7 +558,7 @@ fn metadata(c: &mut Cursor) -> Result<Option<String>> {
         }
     }
     c.at = start + end + 1;
-    if !dropped(line).is_empty() {
+    if !c.dropped.is_empty() {
         return Err(fault(
             c,
             "is on a line holding style or classDef before a #",
@@ -650,7 +653,7 @@ fn drawn(c: &Cursor, text: &str, from: usize) -> Result<String> {
     if let Some(why) = markup(text) {
         return Err(c.error(why));
     }
-    if dropped(c.line).iter().any(|at| (from..c.at).contains(at)) {
+    if c.dropped.iter().any(|at| (from..c.at).contains(at)) {
         return Err(c.error(
             "Mermaid's style or classDef rewrite drops the ; in this text; end the line with ;",
         ));
