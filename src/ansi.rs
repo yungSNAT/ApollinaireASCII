@@ -139,7 +139,7 @@ pub(crate) struct Sauce {
 
 impl Sauce {
     /// Split off a SAUCE record and its comment block, returning the art and the record. The
-    /// end-of-file byte that precedes a record stays with the art.
+    /// end-of-file byte that precedes a record is dropped with it.
     pub(crate) fn split(bytes: &[u8]) -> (&[u8], Option<Self>) {
         let Some(start) = bytes.len().checked_sub(128) else {
             return (bytes, None);
