@@ -192,7 +192,8 @@ fn render_post_tool_reply(
     markdown: &str,
     max_width: usize,
 ) -> Result<Option<String>> {
-    // Diverges from Python `splitlines()`: splits on `\n` only, matching `diagram::render_markdown`.
+    // Diverges from Python `splitlines()`: splits only on `\n`, `\r\n` or a lone `\r`, matching
+    // `diagram::render_markdown`.
     let source_blocks = diagram::fenced_blocks(markdown);
     let mermaid_indices: Vec<usize> = source_blocks
         .iter()
