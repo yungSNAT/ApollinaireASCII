@@ -68,7 +68,7 @@ pub fn parse(bytes: &[u8]) -> Result<Vec<Font>> {
         );
     }
     let bytes = match crate::ansi::Sauce::split(bytes) {
-        (data, Some(_)) => data.strip_suffix(b"\x1a").unwrap_or(data),
+        (data, Some(_)) => data,
         _ => bytes,
     };
     let mut fonts = Vec::new();
