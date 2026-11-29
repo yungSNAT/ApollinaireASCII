@@ -187,6 +187,11 @@ fn render_markdown_reads_lone_carriage_returns_as_line_ends() {
         fenced_blocks(doc),
         [(true, "```mermaid\rgraph LR\r  A --> B\r```")]
     );
+    // Mixed endings: drawn lines take the opening fence's, and a closing fence at the end of
+    // the file keeps having none.
+    let mixed = render_markdown("```mermaid\rgraph LR\n  A --> B\r\n```", None).unwrap();
+    assert!(mixed.starts_with("```text\r"), "{mixed:?}");
+    assert!(mixed.ends_with("```") && !mixed.contains('\n'), "{mixed:?}");
 }
 
 #[test]
