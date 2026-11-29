@@ -476,7 +476,7 @@ fn gantt_reads_keywords_in_any_case_and_semicolons_as_mermaid_does() {
             "T :t, 2026-01-01, 1d",
         ),
         (
-            "T :t, 2026-01-01, 1d\n  click t call f(\"a;b\")\n  CLICK t CALL f() HREF \"x\"\n  click t href \"x\" call f(a)",
+            "T :t, 2026-01-01, 1d\n  click t call f(\"a;b\")\n  CLICK t CALL f() HREF \"x\"\n  click t href \"x\" call f(a)\n  click t href \"https://example.com\" %% docs\n  click t call f() % note",
             "T :t, 2026-01-01, 1d",
         ),
         // `weekday` is a setting only before a day name; otherwise the line is a task, as is one
@@ -525,6 +525,7 @@ fn gantt_reads_keywords_in_any_case_and_semicolons_as_mermaid_does() {
     let unclosed_call = "Mermaid reads every later line into a call with no ( and ) after its name; add (), as in call name()";
     let unclosed_href =
         "Mermaid reads every later line into a link with no closing \"; end the link with \"";
+    let next = "Mermaid reads the text after a click's call or href as the next statement; put the next statement on its own line";
     let semicolon = "Mermaid ends a value or a task's metadata at a ;, so put each statement on its own line, or write #59; for a ; in text";
     for (source, message) in [
         // Mermaid ends the setting at `;` and reads `; T ` as a task's name.
@@ -603,9 +604,18 @@ fn gantt_reads_keywords_in_any_case_and_semicolons_as_mermaid_does() {
             "gantt\n  T :t, 2026-01-01, 1d\n  click t call f() call g()",
             format!("Line 3: {click}"),
         ),
+        // Text after the clauses is the lexer's next statement, unless a comment skips it.
         (
             "gantt\n  T :t, 2026-01-01, 1d\n  click t href \"x\" more",
-            format!("Line 3: {click}"),
+            format!("Line 3: {next}"),
+        ),
+        (
+            "gantt\n  T :t, 2026-01-01, 1d\n  click t call f() U :2026-01-02, 1d",
+            format!("Line 3: {next}"),
+        ),
+        (
+            "gantt\n  T :t, 2026-01-01, 1d\n  click t call f() %%{init: {}}%%",
+            format!("Line 3: {next}"),
         ),
         // The lexer reads a date or `href "` at a statement's start as a token no grammar rule
         // takes there.
