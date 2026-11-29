@@ -758,6 +758,9 @@ mod tests {
         let editor = apollinaire_ascii::live_edit::SignIn::new(token.clone()).initial_message();
         assert!(editor.len() <= TOKEN_LIMIT, "{}", editor.len());
         assert_eq!(caps(&editor), Some((true, true)));
+        // An editor from before ids above the session's highest keeps elements the old way.
+        let older = json!({"token": token, "capabilities": ["expected_sha256", "elements"]});
+        assert_eq!(caps(&older.to_string()), Some((true, false)));
         let no_caps = json!({"token": token, "capabilities": []}).to_string();
         assert_eq!(caps(&no_caps), Some((false, false)));
         let wrong =

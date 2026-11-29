@@ -625,3 +625,44 @@ fn element_tools_check_their_arguments_need_an_editor_that_keeps_elements_and_fo
     assert_eq!(refused["op"], "element_delete");
     assert_eq!(refused["element"], "e1");
 }
+
+#[test]
+fn element_adds_ask_for_ids_above_the_highest_this_session_has_seen() {
+    let mut session = Session::start(&["mcp", "--live"]);
+    let (port, token) = session.connect();
+    let mut current = current_editor(port, &token);
+    let browser = thread::spawn(move || {
+        [
+            json!({"result": {"element": "e5"}}),
+            json!({"result": {"element": "e9", "dry_run": true}}),
+            json!({"result": {"elements": [], "next_element": "e3"}}),
+            json!({"result": {"element": "e6"}}),
+            json!({"result": {"elements": [], "next_element": "e12"}}),
+            json!({"result": {"element": "e12"}}),
+        ]
+        .map(|reply| answer(&mut current, reply))
+    });
+    let add = json!({"kind": "text", "x": 0, "y": 0, "text": "a"});
+    let mut dry_run = add.clone();
+    dry_run["dry_run"] = json!(true);
+    for (tool, args) in [
+        ("live_element_add", &add),
+        ("live_element_add", &dry_run),
+        ("live_elements", &json!({})),
+        ("live_element_add", &add),
+        ("live_elements", &json!({})),
+        ("live_element_add", &add),
+    ] {
+        let (text, failed) = session.call(tool, args.clone());
+        assert!(!failed, "{tool}: {text}");
+    }
+    // A dry run gives out no id, and a list from an older save lowers nothing.
+    let above: Vec<Value> = browser
+        .join()
+        .unwrap()
+        .iter()
+        .filter(|request| request["op"] == "element_add")
+        .map(|request| request["above"].clone())
+        .collect();
+    assert_eq!(above, [Value::Null, json!(5), json!(5), json!(11)]);
+}
