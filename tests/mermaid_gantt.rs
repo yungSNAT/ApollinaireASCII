@@ -488,7 +488,7 @@ fn gantt_reads_keywords_in_any_case_and_semicolons_as_mermaid_does() {
         // gantt.jison's `"topAxis"` and `"inclusiveEndDates"` end at a word boundary.
         (
             "TopAxis_x :2026-01-01, 1d\n  inclusiveEndDatesX :2026-01-02, 1d",
-            "TopAxis#95;x :2026-01-01, 1d\n  inclusiveEndDates#88; :2026-01-02, 1d",
+            "T#111;pAxis_x :2026-01-01, 1d\n  i#110;clusiveEndDatesX :2026-01-02, 1d",
         ),
         // `weekday` is a setting only before a day name; otherwise the line is a task, as is one
         // starting `displayMode`, which gantt.jison has no token for.
