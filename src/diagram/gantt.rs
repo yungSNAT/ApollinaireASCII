@@ -164,6 +164,48 @@ fn accessibility(stmt: &str) -> Option<bool> {
         .map(|rest| !rest.contains('}'))
 }
 
+/// Checks the clauses after `click`'s task id as gantt.jison's `clickStatement` reads them:
+/// `call name(args)` or `href "link"` straight after the id, at most one of each. Its
+/// `<callbackname>[^(]*`, `<callbackargs>[^)]*` and `<href>[^"]*` run over later lines until
+/// the `(`, `)` or `"` comes.
+fn click(number: usize, rest: &str) -> Result<()> {
+    let refuse = |message: &str| Err(format!("Line {number}: {message}"));
+    let mut clauses = rest.split_once(' ').map_or("", |(_, r)| r.trim_start());
+    let (mut called, mut linked) = (false, false);
+    loop {
+        let (word, after) = clauses
+            .split_once(' ')
+            .map_or((clauses, ""), |(w, a)| (w, a.trim_start()));
+        if word.eq_ignore_ascii_case("call") && !called && !after.is_empty() {
+            called = true;
+            let Some(close) = after
+                .find('(')
+                .and_then(|open| after[open..].find(')').map(|close| open + close))
+            else {
+                return refuse(
+                    "Mermaid reads every later line into a call with no ( and ) after its name; add (), as in call name()",
+                );
+            };
+            clauses = after[close + 1..].trim_start();
+        } else if word.eq_ignore_ascii_case("href") && !linked && after.starts_with('"') {
+            linked = true;
+            let Some(close) = after[1..].find('"') else {
+                return refuse(
+                    "Mermaid reads every later line into a link with no closing \"; end the link with \"",
+                );
+            };
+            clauses = after[close + 2..].trim_start();
+        } else {
+            return refuse(
+                "click needs a task id, then href \"link\" or call name(); start a task's name with another word",
+            );
+        }
+        if clauses.is_empty() {
+            return Ok(());
+        }
+    }
+}
+
 impl Reader {
     fn line(&mut self, number: usize, line: &str) -> Result<()> {
         if line.trim_start().starts_with("%%") {
@@ -254,38 +296,7 @@ impl Reader {
                     "Line {number}: Mermaid reads call only after click and a task id; start a task's name with another word"
                 ));
             }
-            // gantt.jison's `clickStatement` needs `href "link"` or `call name(args)` after the
-            // id; its `<href>[^"]*`, `<callbackname>[^(]*` and `<callbackargs>[^)]*` run over
-            // later lines until the `"`, `(` or `)` comes.
-            "click" => {
-                let words: Vec<String> = rest
-                    .split_whitespace()
-                    .skip(1)
-                    .map(str::to_ascii_lowercase)
-                    .collect();
-                let found = words.iter().position(|w| w == "call" || w == "href");
-                let after = found.map_or(String::new(), |i| words[i + 1..].concat());
-                let call = found.is_some_and(|i| words[i] == "call");
-                if after.is_empty() || (!call && !after.starts_with('"')) {
-                    return Err(format!(
-                        "Line {number}: click needs a task id, then href \"link\" or call name(); start a task's name with another word"
-                    ));
-                }
-                if call
-                    && !after
-                        .find('(')
-                        .is_some_and(|open| after[open..].contains(')'))
-                {
-                    return Err(format!(
-                        "Line {number}: Mermaid reads every later line into a call with no ( and ) after its name; add (), as in call name()"
-                    ));
-                }
-                if !call && !after[1..].contains('"') {
-                    return Err(format!(
-                        "Line {number}: Mermaid reads every later line into a link with no closing \"; end the link with \""
-                    ));
-                }
-            }
+            "click" => click(number, rest)?,
             "section" => {
                 if self.sections.len() == MAX_TASKS {
                     return Err(format!(
