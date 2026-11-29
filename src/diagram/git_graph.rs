@@ -31,7 +31,7 @@ const MAX_BRANCHES: usize = MAX_WIDTH / LANE;
 ///
 /// The source starts with `gitGraph` and may sit inside one Markdown code block fenced with
 /// ```` ``` ```` or `~~~`. Lines starting `%%` are comments, apart from a `%%{init: ...}%%`
-/// directive's `mainBranchName`.
+/// directive's `mainBranchName`, drawn as written: Mermaid decodes no entity code there.
 ///
 /// - `commit` with `id: "..."`, `tag: "..."` (any number), `type: NORMAL`, `REVERSE` or
 ///   `HIGHLIGHT` and a message (`msg: "..."`, not drawn).
@@ -302,7 +302,8 @@ impl Reader {
             .chars()
             .take_while(|c| !matches!(c, '\'' | '"' | ',' | '}'))
             .collect();
-        let name = decode(number, &name.trim().replace('\t', " "))?;
+        // Mermaid decodes no entity code in a directive, so the name is drawn as written.
+        let name = name.trim().replace('\t', " ");
         if name.is_empty() || self.started {
             return Err(format!(
                 "Line {number}: mainBranchName is read from a directive before gitGraph, as a quoted name"
