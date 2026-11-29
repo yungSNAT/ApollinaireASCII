@@ -60,7 +60,7 @@ impl SignIn {
     pub fn initial_message(&self) -> String {
         json!({
             "token": self.code,
-            "capabilities": ["expected_sha256", "elements"],
+            "capabilities": ["expected_sha256", "elements_v2"],
         })
         .to_string()
     }
@@ -688,7 +688,7 @@ fn batch(state: &State, request: &Value) -> Result<(Value, Option<Layered>)> {
 const ELEMENTS_KEYS: &[&str] = &["op", "id", "layer", "frame"];
 const ADD_KEYS: &[&str] = &[
     "op", "id", "kind", "layer", "frame", "x", "y", "width", "height", "text", "style", "arrow",
-    "dry_run",
+    "dry_run", "above",
 ];
 const EDIT_KEYS: &[&str] = &[
     "op", "id", "element", "revision", "x", "y", "width", "height", "text", "style", "arrow",
@@ -973,7 +973,16 @@ fn add_element(state: &State, request: &Value) -> Result<(Value, Option<Layered>
         _ => return Err("Give x and y, the element's top-left cell".into()),
     };
     let shape = requested_shape(request, None)?;
-    let id = state.project.next_element();
+    // The bridge's highest id this session, so a project reopened from an older save gives out
+    // none of the ids used since.
+    let id = match parse_opt_usize(request, "above")? {
+        None => state.project.next_element(),
+        Some(above) => u32::try_from(above)
+            .ok()
+            .and_then(|above| above.checked_add(1))
+            .ok_or("Element ids are used up")?
+            .max(state.project.next_element()),
+    };
     commit_element(
         state,
         request,
@@ -1719,7 +1728,7 @@ mod tests {
         assert_eq!(initial["token"], token);
         assert_eq!(
             initial["capabilities"],
-            json!(["expected_sha256", "elements"])
+            json!(["expected_sha256", "elements_v2"])
         );
         // Replaced connections never fall back.
         assert_eq!(sign_in.fallback_message(true), None);

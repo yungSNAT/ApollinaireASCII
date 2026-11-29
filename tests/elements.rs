@@ -370,9 +370,7 @@ fn element_requests_with_bad_keys_kinds_or_places_are_refused() {
 #[test]
 fn an_add_gives_an_id_above_the_bridge_s_highest() {
     let start = project(&[("Base", false, &["....."])]);
-    let add = |x: u64, above: Value| {
-        json!({"id": 1, "op": "element_add", "kind": "text", "x": x, "y": 0, "text": "a", "above": above})
-    };
+    let add = |x: u64, above: Value| json!({"id": 1, "op": "element_add", "kind": "text", "x": x, "y": 0, "text": "a", "above": above});
     // A project reopened from an older save would give out e1 again; the bridge saw up to e7.
     let (added, p) = apply(&start, add(0, json!(7)));
     assert_eq!(added["element"], "e8");

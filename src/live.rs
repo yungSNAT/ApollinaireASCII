@@ -55,8 +55,8 @@ const NO_EDITOR: &str = "No editor is connected: enter the port and token from l
 /// Capability name advertised by an editor that enforces `expected_sha256` on writes.
 const CAP_EXPECTED_SHA256: &str = "expected_sha256";
 const NO_SHA256_CAPABILITY: &str = "The connected editor does not advertise expected_sha256 support; reload the editor or omit expected_sha256.";
-/// Capability name advertised by an editor that keeps elements.
-const CAP_ELEMENTS: &str = "elements";
+/// Capability name advertised by an editor that keeps elements and takes `above` on an add.
+const CAP_ELEMENTS: &str = "elements_v2";
 const NO_ELEMENTS_CAPABILITY: &str =
     "The connected editor does not support elements; reload the editor.";
 
@@ -81,6 +81,9 @@ type Slot = Arc<Mutex<Option<Peer>>>;
 pub struct Bridge {
     open: Option<Open>,
     next: u64,
+    /// The highest element id the editor has shown given out this session; an add asks for an
+    /// id above it, so a project reopened from an older save cannot give one out again.
+    highest: u32,
 }
 
 struct Open {
@@ -298,14 +301,19 @@ impl Bridge {
                 )
             }),
             "live_elements" | "live_element_add" | "live_element_edit" | "live_element_delete" => {
-                element_request(name, arguments).and_then(|request| {
-                    self.ask(
+                element_request(name, arguments).and_then(|mut request| {
+                    if name == "live_element_add" && self.highest > 0 {
+                        request["above"] = json!(self.highest);
+                    }
+                    let result = self.ask_json(
                         request,
                         Needs {
                             elements: true,
                             ..Needs::default()
                         },
-                    )
+                    )?;
+                    self.highest = self.highest.max(given_out(&result));
+                    Ok(result.to_string())
                 })
             }
             _ => return None,
@@ -341,7 +349,13 @@ impl Bridge {
     }
 
     /// Send a request to the editor and give its result as JSON text.
-    fn ask(&mut self, mut request: Value, needs: Needs) -> Result<String, String> {
+    fn ask(&mut self, request: Value, needs: Needs) -> Result<String, String> {
+        self.ask_json(request, needs)
+            .map(|result| result.to_string())
+    }
+
+    /// Send a request to the editor and give its result.
+    fn ask_json(&mut self, mut request: Value, needs: Needs) -> Result<Value, String> {
         let open = self.open.as_ref().ok_or(NOT_OPEN)?;
         let mut slot = open.slot.lock().unwrap_or_else(PoisonError::into_inner);
         let peer = slot.as_mut().ok_or(NO_EDITOR)?;
@@ -354,7 +368,7 @@ impl Bridge {
         self.next += 1;
         request["id"] = json!(self.next);
         match exchange(&mut peer.socket, &request, self.next) {
-            Ok(result) => Ok(result.to_string()),
+            Ok(result) => Ok(result),
             Err(Failure::Answer(error)) => Err(error),
             Err(Failure::Lost(error)) => {
                 *slot = None;
@@ -459,6 +473,22 @@ fn element_request(
         request[key] = value.clone();
     }
     Ok(request)
+}
+
+/// The highest element id an element tool's result shows given out: the element it names, or
+/// the one below a list's next id. A dry run gives out none.
+fn given_out(result: &Value) -> u32 {
+    if result["dry_run"] == true {
+        return 0;
+    }
+    let id = |key: &str| {
+        result[key]
+            .as_str()
+            .and_then(|name| apollinaire_ascii::elements::parse_id(name).ok())
+    };
+    id("element")
+        .or_else(|| id("next_element").map(|next| next - 1))
+        .unwrap_or(0)
 }
 
 /// 32 bytes from the system's random source, in hexadecimal.
