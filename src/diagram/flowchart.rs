@@ -677,31 +677,6 @@ fn drawn(c: &Cursor, text: &str, from: usize) -> Result<String> {
             "Mermaid's style or classDef rewrite drops the ; in this text; end the line with ;",
         ));
     }
-    let mut rest = text;
-    while let Some(at) = rest.find('#') {
-        rest = &rest[at..];
-        let length = super::entity_length(rest).unwrap_or(1);
-        let name = rest.get(1..length - 1).unwrap_or("");
-        if name.len() > 1
-            && name.starts_with(['x', 'X'])
-            && name[1..].bytes().all(|b| b.is_ascii_hexdigit())
-        {
-            return Err(c.error(&format!(
-                "write {} in decimal, as Mermaid draws it as &{name};",
-                &rest[..length]
-            )));
-        }
-        if !name.is_empty()
-            && name.bytes().all(|b| b.is_ascii_digit())
-            && name.parse::<u32>().ok().and_then(char::from_u32).is_none()
-        {
-            return Err(c.error(&format!(
-                "remove {}, which names no character (Mermaid draws U+FFFD)",
-                &rest[..length]
-            )));
-        }
-        rest = &rest[length..];
-    }
     super::decode(c.number, text)
 }
 
