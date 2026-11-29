@@ -205,10 +205,11 @@ fn glyph(data: &[u8], offset: usize, kind: Kind, taken: &mut usize) -> Result<Ve
             charge(taken, width + ROW_BYTES)?;
             rows.push(vec![b' '; width]);
         }
-        let slot = rows[row]
-            .get_mut(column)
-            .ok_or_else(|| format!("has a row longer than its {width} columns"))?;
-        *slot = cell;
+        // A cell past the claimed width is dropped: renderers print each row at that width,
+        // and the next row's cells cover one that spills into it.
+        if let Some(slot) = rows[row].get_mut(column) {
+            *slot = cell;
+        }
         column += 1;
     }
 }
