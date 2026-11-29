@@ -59,6 +59,19 @@ apollinaire image logo.png --width 72 --edges --edge-glyphs
 - `apollinaire mcp --live` also lets an agent read and change the project open in the browser editor, once the user enters the port and token it gives.
 - The `mermaid-ascii` skill beside this one covers Mermaid rendering and the Claude Code hook in detail.
 
+## Exit codes and output
+
+| Outcome | Exit | stdout | stderr |
+| --- | --- | --- | --- |
+| Success | 0 | The result (art, a report or JSON-RPC); nothing with `--output FILE` or once the reader closes the pipe | Nothing |
+| Refused input or a failed command | 1 | Nothing | One message starting `apollinaire: ` |
+| A usage error: an unknown command or option, a missing argument, or an option value outside its choices or range | 2 | Nothing | A message starting `error:` |
+| `claude-hook` refuses its input | 2 | Nothing | One message starting `apollinaire-mermaid:` |
+
+`apollinaire image a.png b.png --output-dir out` prints `<input> -> <file>` for each file it writes and an `apollinaire: <input>: <reason>` line for each it cannot, then exits 1 with `<n> of <total> inputs failed` if any failed.
+
+`apollinaire check art.txt` prints `Valid ASCII: <width> x <height>, <frames> frame(s), <n> ms` on success; otherwise it exits 1 and, for text art, lists each problem by line and column (the first 200, then `... and <n> more`). A JSON project, ANSI art (such as `.ans`) or REXPaint `.xp` file that does not parse fails with one message.
+
 ## Limits
 
 - Output is at most 512 columns by 256 rows a frame; text input is at most 16 MiB.
