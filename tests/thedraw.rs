@@ -218,10 +218,6 @@ fn malformed_files_are_refused_with_a_reason_and_never_panic() {
             "past 16777216 bytes",
         ),
         (
-            file(&[font(1, 0, "L", &[(b'L', 2, 1, b"abc")])]),
-            "longer than its 2 columns",
-        ),
-        (
             file(&[font(1, 0, "R", &[(b'R', 1, 1, &b"a\r".repeat(33))])]),
             "glyph 'R' draws more than 32 rows",
         ),
@@ -252,6 +248,16 @@ fn malformed_files_are_refused_with_a_reason_and_never_panic() {
         ],
     )]);
     assert_eq!(letter(&descends, "gAB"), ["acd", "b"]);
+    // A row drawing past the width its glyph claims (the public dolcex.tdf's `O`) is cut at that
+    // width: renderers print each row at the claimed width, and the next row's cells cover the
+    // one that spills into it.
+    let wide = file(&[font(
+        1,
+        0,
+        "L",
+        &[(b'L', 2, 2, b"abc\rde"), (b'M', 1, 1, b"fgh")],
+    )]);
+    assert_eq!(letter(&wide, "LM"), ["abf", "de"]);
     // A file cut short in a later font's header is refused, however little of the font mark is
     // left, as is a stray first byte of a mark; other bytes after the last font are refused too.
     for kept in [1, 3, 10] {
