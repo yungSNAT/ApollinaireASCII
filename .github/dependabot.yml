@@ -7,10 +7,9 @@ updates:
     cooldown:
       default-days: 7
     groups:
-      # This group is meant to put every crate across the lockfiles in one pull request, so the notice bundle is refreshed once a month, not once per crate.
+      # GitHub's options reference says a group combines every matching update in one pull request; `group-by: dependency-name` would give one per crate instead. One pull request lets the notice bundle be refreshed once a month.
       cargo:
         patterns: ["*"]
-        group-by: dependency-name
   # The libraries the code exports are run against.
   - package-ecosystem: npm
     directory: /tests/code_exports
