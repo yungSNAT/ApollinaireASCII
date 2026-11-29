@@ -165,7 +165,8 @@ fn accessibility(stmt: &str) -> Option<bool> {
 }
 
 /// Checks the clauses after `click`'s task id as gantt.jison's `clickStatement` reads them:
-/// `call name(args)` or `href "link"` straight after the id, at most one of each. Its
+/// `call name(args)` or `href "link"` straight after the id, at most one of each, then
+/// nothing but a `%` comment. Its
 /// `<callbackname>[^(]*`, `<callbackargs>[^)]*` and `<href>[^"]*` run over later lines until
 /// the `(`, `)` or `"` comes.
 fn click(number: usize, rest: &str) -> Result<()> {
@@ -195,6 +196,18 @@ fn click(number: usize, rest: &str) -> Result<()> {
                 );
             };
             clauses = after[close + 2..].trim_start();
+        } else if (called || linked)
+            && !word.eq_ignore_ascii_case("call")
+            && !word.eq_ignore_ascii_case("href")
+        {
+            // The lexer skips a `%` comment (`%%{` opens a directive instead); anything else
+            // starts the next statement.
+            if clauses.starts_with('%') && !clauses.starts_with("%%{") {
+                return Ok(());
+            }
+            return refuse(
+                "Mermaid reads the text after a click's call or href as the next statement; put the next statement on its own line",
+            );
         } else {
             return refuse(
                 "click needs a task id, then href \"link\" or call name(); start a task's name with another word",
