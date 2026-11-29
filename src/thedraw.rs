@@ -10,8 +10,7 @@
 //! `e` for `é`, and so on); colours are dropped and outline fonts are drawn with `-`, `|`, `.`
 //! and `'`. The font then becomes a full-width FIGlet font, so nothing past byte 126 is ever
 //! drawn. A file that is cut short, points outside itself or claims more than it holds is
-//! refused with an error, except that a file cut short in a later font's header keeps the
-//! fonts before it. A SAUCE record at the end is no font.
+//! refused with an error. A SAUCE record after the last font is no font.
 
 use crate::Result;
 
@@ -85,13 +84,9 @@ pub fn parse(bytes: &[u8]) -> Result<Vec<Font>> {
                 "TheDraw font {number} does not start with its font mark"
             ));
         }
-        // A file cut short in a later font's header keeps the fonts before it.
-        let Some(header) = rest.get(..FONT_HEADER) else {
-            if fonts.is_empty() {
-                return Err(format!("TheDraw font {number} is cut short in its header"));
-            }
-            break;
-        };
+        let header = rest
+            .get(..FONT_HEADER)
+            .ok_or_else(|| format!("TheDraw font {number} is cut short in its header"))?;
         let name_len = usize::from(header[4]);
         if name_len > 12 {
             return Err(format!(
