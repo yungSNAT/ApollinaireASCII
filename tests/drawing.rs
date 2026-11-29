@@ -627,8 +627,32 @@ fn flowcharts_read_every_shape_and_link_form_alike() {
     assert_eq!(chart("graph TD\nA --> B\nA[x]"), boxed);
     // Styling is skipped to the end of its statement, not its line.
     assert_eq!(
-        chart("graph TD; A --> B; style A fill:#f00; B --> C"),
+        chart("graph TD; A --> B; style A fill:#f00; B --> C;"),
         chart("graph TD; A --> B; B --> C")
+    );
+    // Mermaid's `style.*:\S*#.*;` rewrite drops the line's last `;`, so it joins the statements
+    // either side, and Mermaid reads `style A fill:#f00 B --> C`.
+    for source in [
+        "graph TD; A --> B; style A fill:#f00; B --> C",
+        "graph TD\nA[style:#1] --> B; C --> D",
+    ] {
+        assert_eq!(
+            flowchart(source).unwrap_err(),
+            format!(
+                "Line {}: Mermaid's style or classDef rewrite drops this ;, joining the statements either side; put the next statement on its own line",
+                source.lines().count()
+            ),
+            "{source}"
+        );
+    }
+    // When both rewrites fire, the first-dropped `;` alone may follow the second.
+    assert_eq!(
+        chart("graph TD\nA --> B; style A fill:#f00; classDef w fill:#f96;;"),
+        chart("graph TD; A --> B")
+    );
+    assert_eq!(
+        chart("graph TD; A --> B; style A fill:#f00;  "),
+        chart("graph TD; A --> B")
     );
     assert_eq!(
         chart("graph TD; A --> B; classDef warm fill:#f96;class A warm; B --> C;"),
@@ -702,18 +726,8 @@ fn flowchart_text_reads_mermaid_entity_codes() {
         chart("graph TD\nA[#quot;#QUOT;] --> B"),
         chart("graph TD\nA[xy] --> B").replace("xy", "\"\"")
     );
-    // A code Mermaid does not decode stays as written: hexadecimal, past the last Unicode
-    // character or a surrogate, or a `#` that starts no code.
-    for kept in [
-        "#x3B;",
-        "#X3b;",
-        "#1114112;",
-        "#55296;",
-        "#99999999999;",
-        "#;",
-        "# 59;",
-        "C#",
-    ] {
+    // A `#` that starts no code stays as written.
+    for kept in ["#;", "# 59;", "C#", "Issue #1", "#xyz"] {
         assert_eq!(
             chart(&format!("graph TD\nA[\"{kept}\"] --> B")),
             chart(&format!(
@@ -740,6 +754,109 @@ fn flowchart_text_reads_mermaid_entity_codes() {
                 "{source}"
             );
         }
+    }
+}
+
+/// Node and link text Mermaid 12.3.0 draws as other than its text is refused, in brackets,
+/// quotes and both link text forms; checked with its `getVertices` and `getEdges`.
+#[test]
+fn flowchart_text_mermaid_draws_differently_is_refused() {
+    let refused = [
+        // An icon or KaTeX maths.
+        (
+            "fa:fa-user",
+            "text holding fa:fa- before a word character is drawn by Mermaid as an icon; put a space before the :",
+        ),
+        (
+            "fab:fa-github x",
+            "text holding fa:fa- before a word character is drawn by Mermaid as an icon; put a space before the :",
+        ),
+        (
+            "see fas:fa-_",
+            "text holding fa:fa- before a word character is drawn by Mermaid as an icon; put a space before the :",
+        ),
+        (
+            "$$x^2$$",
+            "text holding $$ twice is drawn by Mermaid as maths; put a space between 2 of the $",
+        ),
+        (
+            "a $$ b $$",
+            "text holding $$ twice is drawn by Mermaid as maths; put a space between 2 of the $",
+        ),
+        // A hexadecimal code, which Mermaid shows as `&x3B;`.
+        (
+            "x #x3B; y",
+            "write #x3B; in decimal, as Mermaid draws it as &x3B;",
+        ),
+        (
+            "#X3b;",
+            "write #X3b; in decimal, as Mermaid draws it as &X3b;",
+        ),
+        // A decimal code naming no character, which Mermaid shows as U+FFFD.
+        (
+            "x #99999999; y",
+            "remove #99999999;, which names no character (Mermaid draws U+FFFD)",
+        ),
+        (
+            "#1114112;",
+            "remove #1114112;, which names no character (Mermaid draws U+FFFD)",
+        ),
+        (
+            "#55296;",
+            "remove #55296;, which names no character (Mermaid draws U+FFFD)",
+        ),
+        (
+            "#99999999999;",
+            "remove #99999999999;, which names no character (Mermaid draws U+FFFD)",
+        ),
+    ];
+    for (text, message) in refused {
+        for source in [
+            format!("graph TD\nA[{text}] --> B"),
+            format!("graph TD\nA[\"{text}\"] --> B"),
+            format!("graph TD\nA -->|{text}| B"),
+            format!("graph TD\nA -- {text} --> B"),
+        ] {
+            assert_eq!(
+                flowchart(&source).unwrap_err(),
+                format!("Line 2: {message}"),
+                "{source}"
+            );
+        }
+    }
+    // Mermaid's `style` and `classDef` rewrite drops the line's last `;`: `A[lifestyle:#59; b]`
+    // shows `lifestyle:#59 b`. Only a `;` in the text it drops is refused.
+    for source in [
+        "graph TD\nA[lifestyle:#59; b]",
+        "graph TD\nA[a] --> B[classDef:#59; b]",
+        "graph TD\nA[x] --> B[style:#59; z]",
+        "graph TD\nA -->|style:#59; z| B",
+    ] {
+        assert_eq!(
+            flowchart(source).unwrap_err(),
+            "Line 2: Mermaid's style or classDef rewrite drops the ; in this text; end the line with ;",
+            "{source}"
+        );
+    }
+    // Text Mermaid shows as written is drawn: no rewrite without `:` before the `#`, a rewrite
+    // dropping a `;` outside the text, and a `fa`, `:fa-` or `$` that is no icon or maths
+    // (Mermaid 12.3.0's `/(fa[bklrs]?):fa-([\w-]+)/g` and `/\$\$(.*?)\$\$/g`).
+    for (source, shown) in [
+        ("graph TD\nA[style #59; b]", "style ; b"),
+        ("graph TD\nA[\"a; b\"] --> B; style B fill:#f9f;", "a; b"),
+        ("graph TD\nA[a#59;b] --> B; style B fill:#f9f;", "a;b"),
+        ("graph TD\nA[lifestyle:#59; b];", "lifestyle:; b"),
+        ("graph TD\nA[Revenue $$$] --> B", "Revenue $$$"),
+        ("graph TD\nA[see x:fa-y] --> B", "see x:fa-y"),
+        ("graph TD\nA[FA:fa-user] --> B", "FA:fa-user"),
+        ("graph TD\nA[fa:fa- x] --> B", "fa:fa- x"),
+        ("graph TD\nA[x fa y]", "x fa y"),
+        ("graph TD\nA[a $ b $ c]", "a $ b $ c"),
+    ] {
+        assert!(
+            flowchart(source).unwrap().text().contains(shown),
+            "{source}"
+        );
     }
 }
 
