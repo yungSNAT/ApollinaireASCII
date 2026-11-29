@@ -506,6 +506,12 @@ fn gantt_reads_keywords_in_any_case_and_semicolons_as_mermaid_does() {
             "Displaymode check :2026-01-01, 1d",
             "Displaymode#32;check :2026-01-01, 1d",
         ),
+        // `\d\d\d\d-\d\d-\d\d\b` and `href[\s]+["]` need the boundary and the quote.
+        (
+            "2026-01-01st launch :2026-01-01, 1d",
+            "2026-01-01st#32;launch :2026-01-01, 1d",
+        ),
+        ("href x :2026-01-01, 1d", "href#32;x :2026-01-01, 1d"),
     ] {
         assert_eq!(
             text(&format!("gantt\n  {written}")),
@@ -600,6 +606,16 @@ fn gantt_reads_keywords_in_any_case_and_semicolons_as_mermaid_does() {
         (
             "gantt\n  T :t, 2026-01-01, 1d\n  click t href \"x\" more",
             format!("Line 3: {click}"),
+        ),
+        // The lexer reads a date or `href "` at a statement's start as a token no grammar rule
+        // takes there.
+        (
+            "gantt\n  2026-01-01 release :milestone, 2026-01-01, 0d",
+            "Line 2: Mermaid reads a date at a statement's start as no statement; start a task's name with another word".to_owned(),
+        ),
+        (
+            "gantt\n  HREF \"x\" :2026-01-01, 1d",
+            "Line 2: Mermaid reads href \" only after click and a task id; start a task's name with another word".to_owned(),
         ),
         (
             "gantt\n  displayMode compact",
