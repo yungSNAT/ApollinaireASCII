@@ -979,8 +979,10 @@ fn add_element(state: &State, request: &Value) -> Result<(Value, Option<Layered>
         None => state.project.next_element(),
         Some(above) => u32::try_from(above)
             .ok()
-            .and_then(|above| above.checked_add(1))
-            .ok_or("Element ids are used up")?
+            // u32::MAX itself would leave no next id, which the project check refuses.
+            .filter(|&above| above < u32::MAX - 1)
+            .map(|above| above + 1)
+            .ok_or("Element ids are used up; restart apollinaire mcp --live")?
             .max(state.project.next_element()),
     };
     commit_element(

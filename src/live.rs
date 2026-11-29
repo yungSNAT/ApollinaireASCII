@@ -305,14 +305,18 @@ impl Bridge {
                     if name == "live_element_add" && self.highest > 0 {
                         request["above"] = json!(self.highest);
                     }
-                    let result = self.ask_json(
+                    let mut result = self.ask_json(
                         request,
                         Needs {
                             elements: true,
                             ..Needs::default()
                         },
                     )?;
-                    self.highest = self.highest.max(given_out(&result));
+                    self.highest = self.highest.max(given_out(name, &result));
+                    // A list from an older save shows the id the next add will really get.
+                    if result["next_element"].is_string() {
+                        result["next_element"] = json!(format!("e{}", u64::from(self.highest) + 1));
+                    }
                     Ok(result.to_string())
                 })
             }
@@ -476,9 +480,10 @@ fn element_request(
 }
 
 /// The highest element id an element tool's result shows given out: the element it names, or
-/// the one below a list's next id. A dry run gives out none.
-fn given_out(result: &Value) -> u32 {
-    if result["dry_run"] == true {
+/// the one below a list's next id. An add's dry run gives out none; an edit's or delete's names a
+/// real element.
+fn given_out(name: &str, result: &Value) -> u32 {
+    if name == "live_element_add" && result["dry_run"] == true {
         return 0;
     }
     let id = |key: &str| {
