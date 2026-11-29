@@ -237,6 +237,24 @@ impl Reader {
             self.in_block = open;
             return Ok(());
         }
+        // The lexer's `\d\d\d\d-\d\d-\d\d\b` returns a token no grammar rule takes.
+        let bytes = stmt.as_bytes();
+        if bytes.len() >= 10
+            && bytes[..10]
+                .iter()
+                .enumerate()
+                .all(|(index, &byte)| match index {
+                    4 | 7 => byte == b'-',
+                    _ => byte.is_ascii_digit(),
+                })
+            && !bytes
+                .get(10)
+                .is_some_and(|byte| byte.is_ascii_alphanumeric() || *byte == b'_')
+        {
+            return Err(format!(
+                "Line {number}: Mermaid reads a date at a statement's start as no statement; start a task's name with another word"
+            ));
+        }
         let (word, rest) = stmt
             .split_once([' ', '\t'])
             .map_or((stmt, ""), |(w, r)| (w, r.trim()));
@@ -294,6 +312,11 @@ impl Reader {
             "call" => {
                 return Err(format!(
                     "Line {number}: Mermaid reads call only after click and a task id; start a task's name with another word"
+                ));
+            }
+            "href" if rest.starts_with('"') => {
+                return Err(format!(
+                    "Line {number}: Mermaid reads href \" only after click and a task id; start a task's name with another word"
                 ));
             }
             "click" => click(number, rest)?,
