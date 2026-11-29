@@ -413,7 +413,8 @@ mod tests {
 
     #[test]
     fn the_corpus_reads_fixtures_specs_and_pages_and_counts_other_kinds() {
-        let root = std::env::temp_dir().join(format!("xtask-corpus-{}", std::process::id()));
+        let temp = crate::shared::TempDir::new("xtask-corpus").unwrap();
+        let root = &temp.0;
         let specs = root.join("e2e/rendering/sub");
         let fixtures = root.join("e2e/diagrams/pie/pr");
         let pages = root.join("packages/mermaid/src/docs/syntax");
@@ -431,9 +432,8 @@ mod tests {
         fs::write(specs.join("b.spec.ts"), "t(`timeline\n  2026 : a`);\n").unwrap();
         fs::write(specs.join("a.js"), "t(`pie\n`);").unwrap();
         fs::write(pages.join("p.md"), "```mermaid\nmindmap\n  root\n```\n").unwrap();
-        let (diagrams, other) = corpus(&root).unwrap();
+        let (diagrams, other) = corpus(root).unwrap();
         let missing = corpus(&root.join("absent"));
-        fs::remove_dir_all(&root).unwrap();
         let places: Vec<_> = diagrams
             .iter()
             .map(|d| (d.place.as_str(), d.family))
