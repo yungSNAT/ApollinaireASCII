@@ -377,8 +377,18 @@ fn an_add_gives_an_id_above_the_bridge_s_highest() {
     // A lower `above` changes nothing: ids carry on from the project's own next one.
     let (added, _) = apply(&p, add(1, json!(3)));
     assert_eq!(added["element"], "e9");
-    let (result, _) = ask(&start, add(0, json!(u32::MAX)));
-    assert_eq!(result.unwrap_err(), "Element ids are used up");
-    let (result, _) = ask(&start, add(0, json!(-1)));
-    assert_eq!(result.unwrap_err(), "above must be a whole number");
+    // The bridge's mark is the one to clear, so the refusal says how.
+    for above in [u32::MAX, u32::MAX - 1] {
+        let (result, _) = ask(&start, add(0, json!(above)));
+        assert_eq!(
+            result.unwrap_err(),
+            "Element ids are used up; restart apollinaire mcp --live"
+        );
+    }
+    let (added, _) = apply(&start, add(0, json!(u32::MAX - 2)));
+    assert_eq!(added["element"], format!("e{}", u32::MAX - 1));
+    for above in [json!(-1), json!(7.5), json!("7")] {
+        let (result, _) = ask(&start, add(0, above));
+        assert_eq!(result.unwrap_err(), "above must be a whole number");
+    }
 }
