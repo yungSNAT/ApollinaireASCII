@@ -171,13 +171,15 @@ fn accessibility(stmt: &str) -> Option<bool> {
 /// the `(`, `)` or `"` comes.
 fn click(number: usize, rest: &str) -> Result<()> {
     let refuse = |message: &str| Err(format!("Line {number}: {message}"));
-    let mut clauses = rest.split_once(' ').map_or("", |(_, r)| r.trim_start());
+    let mut clauses = rest
+        .split_once(char::is_whitespace)
+        .map_or("", |(_, r)| r.trim_start());
     let (mut called, mut linked) = (false, false);
     // Whether a clause gave the parser a name or link token.
     let mut token = false;
     loop {
         let (word, after) = clauses
-            .split_once(' ')
+            .split_once(char::is_whitespace)
             .map_or((clauses, ""), |(w, a)| (w, a.trim_start()));
         if word.eq_ignore_ascii_case("call") && !called && !after.is_empty() {
             called = true;
@@ -280,7 +282,7 @@ impl Reader {
             ));
         }
         let (word, rest) = stmt
-            .split_once([' ', '\t'])
+            .split_once(char::is_whitespace)
             .map_or((stmt, ""), |(w, r)| (w, r.trim()));
         // Mermaid's lexer reads keywords in any case.
         let keyword = word.to_ascii_lowercase();
