@@ -200,8 +200,8 @@ impl Reader {
             .map_or((stmt, ""), |(w, r)| (w, r.trim()));
         // Mermaid's lexer reads keywords in any case.
         let keyword = word.to_ascii_lowercase();
-        // `weekday` and `weekend` are settings only before a day name, as gantt.jison's
-        // `weekday\s+monday` and `weekend\s+friday` read them.
+        // `weekday` and `weekend` are settings only before a whole day name, as Mermaid's
+        // compiled lexer reads them (`weekday\s+monday\b`, `weekend\s+friday\b`).
         let days: &[&str] = match keyword.as_str() {
             "weekday" => &WEEKDAYS,
             "weekend" => &["friday", "saturday"],
@@ -210,6 +210,7 @@ impl Reader {
         let day = days.iter().copied().find(|day| {
             rest.get(..day.len())
                 .is_some_and(|r| r.eq_ignore_ascii_case(day))
+                && !rest[day.len()..].starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_')
         });
         if (SETTINGS.contains(&keyword.as_str()) || day.is_some()) && bare_semicolon(rest) {
             return Err(semicolon(number));
