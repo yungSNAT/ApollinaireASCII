@@ -67,10 +67,6 @@ pub fn parse(bytes: &[u8]) -> Result<Vec<Font>> {
             "Not a TheDraw font file: it does not start with \"TheDraw FONTS file\"".into(),
         );
     }
-    let bytes = match crate::ansi::Sauce::split(bytes) {
-        (data, Some(_)) => data,
-        _ => bytes,
-    };
     let mut fonts = Vec::new();
     let mut at = MAGIC.len();
     let mut taken = 0;
@@ -78,6 +74,12 @@ pub fn parse(bytes: &[u8]) -> Result<Vec<Font>> {
     while bytes.get(at).is_some_and(|&byte| byte != 0) {
         let number = fonts.len() + 1;
         let rest = &bytes[at..];
+        // A SAUCE record after the fonts, with nothing before it but an end-of-file byte, ends
+        // the list. Only the bytes after the last font are looked at, so font data that looks
+        // like a record stays font data.
+        if matches!(crate::ansi::Sauce::split(rest), ([], Some(_))) {
+            break;
+        }
         if rest.iter().zip(FONT_MARK).any(|(&byte, mark)| byte != mark) {
             return Err(format!(
                 "TheDraw font {number} does not start with its font mark"
