@@ -252,13 +252,15 @@ fn malformed_files_are_refused_with_a_reason_and_never_panic() {
         ],
     )]);
     assert_eq!(letter(&descends, "gAB"), ["acd", "b"]);
-    // A file cut short in a later font's header keeps the fonts before it, however little of
-    // the font mark is left; other bytes after the last font are refused.
-    for kept in [3, 10] {
+    // A file cut short in a later font's header is refused, however little of the font mark is
+    // left, as is a stray first byte of a mark; other bytes after the last font are refused too.
+    for kept in [1, 3, 10] {
         let mut cut = file(&[block(), block()]);
         cut.truncate(MAGIC.len() + block().len() + kept);
-        let fonts = thedraw::parse(&cut).unwrap();
-        assert_eq!((fonts.len(), fonts[0].name.as_str()), (1, "Blocky"));
+        assert_eq!(
+            thedraw::parse(&cut).unwrap_err(),
+            "TheDraw font 2 is cut short in its header"
+        );
     }
     let mut trailing = file(&[block()]);
     trailing.pop();
