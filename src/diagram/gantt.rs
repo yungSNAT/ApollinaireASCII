@@ -42,7 +42,8 @@ const DEFAULT_WIDTH: usize = 100;
 ///   `weekday` before a day name, `topAxis`), `click <id>` with `href "link"`, `call name()` or
 ///   one of each, `accTitle` and `accDescr` are skipped. A line starting `weekday` or `weekend`
 ///   before anything but a whole day name is a task, and a `call` or `href "` outside a `click`
-///   line and a date at a statement's start are refused, as Mermaid's lexer reads them.
+///   line, a date at a statement's start and more text after `topAxis` or `inclusiveEndDates`
+///   are refused, as Mermaid's lexer reads them.
 ///
 /// ```
 /// use apollinaire_ascii::diagram::gantt;
@@ -116,10 +117,8 @@ const SETTINGS: &[&str] = &[
     "axisformat",
     "excludes",
     "includes",
-    "inclusiveenddates",
     "todaymarker",
     "tickinterval",
-    "topaxis",
 ];
 
 /// Whether `text` holds a `;` outside an entity code such as `#59;`.
@@ -172,6 +171,8 @@ fn accessibility(stmt: &str) -> Option<bool> {
 fn click(number: usize, rest: &str) -> Result<()> {
     let refuse = |message: &str| Err(format!("Line {number}: {message}"));
     let mut clauses = rest.split_once(' ').map_or("", |(_, r)| r.trim_start());
+    // Whether a space came before `clauses`.
+    let mut spaced = true;
     let (mut called, mut linked) = (false, false);
     // Whether a clause gave the parser a name or link token.
     let mut token = false;
@@ -193,6 +194,7 @@ fn click(number: usize, rest: &str) -> Result<()> {
                 return refuse(EMPTY_CLICK);
             }
             token |= open > 0;
+            spaced = after[close + 1..].starts_with(' ');
             clauses = after[close + 1..].trim_start();
         } else if word.eq_ignore_ascii_case("href") && !linked && after.starts_with('"') {
             linked = true;
@@ -202,14 +204,30 @@ fn click(number: usize, rest: &str) -> Result<()> {
                 );
             };
             token |= close > 0;
+            spaced = after[close + 2..].starts_with(' ');
             clauses = after[close + 2..].trim_start();
         } else if (called || linked)
             && !word.eq_ignore_ascii_case("call")
             && !word.eq_ignore_ascii_case("href")
         {
-            // The lexer skips a `%` comment (`%%{` opens a directive instead); anything else
-            // starts the next statement.
-            if clauses.starts_with('%') && !clauses.starts_with("%%{") {
+            // Mermaid deletes each directive (`%%{`, a word, up to `}%%` or the end of the text)
+            // before lexing; the lexer then skips a `%` comment, but reads `%%{` straight after a
+            // clause as a directive's opening. Anything else starts the next statement.
+            while let Some(body) = clauses.strip_prefix("%%{").filter(|body| {
+                body.trim_start()
+                    .starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_')
+            }) {
+                let Some(end) = body.find("}%%") else {
+                    return refuse(
+                        "Mermaid reads every later line into a directive with no closing }%%; end the directive with }%%",
+                    );
+                };
+                spaced |= body[end + 3..].starts_with(' ');
+                clauses = body[end + 3..].trim_start();
+            }
+            if clauses.is_empty()
+                || (clauses.starts_with('%') && (spaced || !clauses.starts_with("%%{")))
+            {
                 break;
             }
             return refuse(
@@ -277,6 +295,22 @@ impl Reader {
         {
             return Err(format!(
                 "Line {number}: Mermaid reads a date at a statement's start as no statement; start a task's name with another word"
+            ));
+        }
+        // gantt.jison's `"topAxis"` and `"inclusiveEndDates"` end at a word boundary, and the
+        // rest of the line is the next statement.
+        if let Some(setting) = ["topAxis", "inclusiveEndDates"]
+            .into_iter()
+            .find(|setting| {
+                stmt.get(..setting.len())
+                    .is_some_and(|head| head.eq_ignore_ascii_case(setting))
+                    && stmt[setting.len()..]
+                        .starts_with(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+            })
+        {
+            return Err(format!(
+                "Line {number}: Mermaid reads {} as a setting; put the rest on its own line",
+                &stmt[..setting.len()]
             ));
         }
         let (word, rest) = stmt
