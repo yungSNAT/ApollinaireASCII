@@ -173,20 +173,26 @@ fn click(number: usize, rest: &str) -> Result<()> {
     let refuse = |message: &str| Err(format!("Line {number}: {message}"));
     let mut clauses = rest.split_once(' ').map_or("", |(_, r)| r.trim_start());
     let (mut called, mut linked) = (false, false);
+    // Whether a clause gave the parser a name or link token.
+    let mut token = false;
     loop {
         let (word, after) = clauses
             .split_once(' ')
             .map_or((clauses, ""), |(w, a)| (w, a.trim_start()));
         if word.eq_ignore_ascii_case("call") && !called && !after.is_empty() {
             called = true;
-            let Some(close) = after
+            let Some((open, close)) = after
                 .find('(')
-                .and_then(|open| after[open..].find(')').map(|close| open + close))
+                .and_then(|open| after[open..].find(')').map(|close| (open, open + close)))
             else {
                 return refuse(
                     "Mermaid reads every later line into a call with no ( and ) after its name; add (), as in call name()",
                 );
             };
+            if open == 0 && !after[1..close].trim().is_empty() {
+                return refuse(EMPTY_CLICK);
+            }
+            token |= open > 0;
             clauses = after[close + 1..].trim_start();
         } else if word.eq_ignore_ascii_case("href") && !linked && after.starts_with('"') {
             linked = true;
@@ -195,6 +201,7 @@ fn click(number: usize, rest: &str) -> Result<()> {
                     "Mermaid reads every later line into a link with no closing \"; end the link with \"",
                 );
             };
+            token |= close > 0;
             clauses = after[close + 2..].trim_start();
         } else if (called || linked)
             && !word.eq_ignore_ascii_case("call")
@@ -203,7 +210,7 @@ fn click(number: usize, rest: &str) -> Result<()> {
             // The lexer skips a `%` comment (`%%{` opens a directive instead); anything else
             // starts the next statement.
             if clauses.starts_with('%') && !clauses.starts_with("%%{") {
-                return Ok(());
+                break;
             }
             return refuse(
                 "Mermaid reads the text after a click's call or href as the next statement; put the next statement on its own line",
@@ -214,10 +221,14 @@ fn click(number: usize, rest: &str) -> Result<()> {
             );
         }
         if clauses.is_empty() {
-            return Ok(());
+            break;
         }
     }
+    if token { Ok(()) } else { refuse(EMPTY_CLICK) }
 }
+
+/// `<callbackname>\([\s]*\)` and `<href>["]` return no token for an empty name or link.
+const EMPTY_CLICK: &str = "Mermaid reads no token for an empty call name or link; name the function, as in call name(), or write the link";
 
 impl Reader {
     fn line(&mut self, number: usize, line: &str) -> Result<()> {
