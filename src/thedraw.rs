@@ -182,18 +182,20 @@ fn glyph(data: &[u8], offset: usize, kind: Kind, taken: &mut usize) -> Result<Ve
                 column = 0;
                 continue;
             }
-            // An end marker draws nothing and takes no cell.
-            b'&' => continue,
-            0xff => b' ',
-            _ if kind == Kind::Outline => outline(byte),
-            _ => ascii(byte),
+            // A descender mark draws nothing and takes no cell.
+            b'&' => None,
+            0xff => Some(b' '),
+            _ if kind == Kind::Outline => Some(outline(byte)),
+            _ => Some(ascii(byte)),
         };
         if kind == Kind::Colour {
-            // Each colour cell is followed by its colour, which ASCII drops.
+            // Each colour cell, a descender mark included, is followed by its colour, which
+            // ASCII drops.
             data.get(at)
                 .ok_or("runs past the end of the font's glyphs")?;
             at += 1;
         }
+        let Some(cell) = cell else { continue };
         // Real fonts draw descenders below the height they claim, so the glyph grows to the
         // rows it draws, each charged as a claimed one is.
         while rows.len() <= row {
@@ -205,11 +207,10 @@ fn glyph(data: &[u8], offset: usize, kind: Kind, taken: &mut usize) -> Result<Ve
             charge(taken, width + ROW_BYTES)?;
             rows.push(vec![b' '; width]);
         }
-        // A cell past the claimed width is dropped: renderers print each row at that width,
-        // and the next row's cells cover one that spills into it.
-        if let Some(slot) = rows[row].get_mut(column) {
-            *slot = cell;
-        }
+        let slot = rows[row]
+            .get_mut(column)
+            .ok_or_else(|| format!("has a row longer than its {width} columns"))?;
+        *slot = cell;
         column += 1;
     }
 }
