@@ -159,7 +159,7 @@ fn glyph(data: &[u8], offset: usize, kind: Kind, taken: &mut usize) -> Result<Ve
         .get(offset)
         .zip(data.get(offset + 1))
         .ok_or("starts past the end of the font's glyphs")?;
-    let (mut width, height) = (usize::from(width), usize::from(height));
+    let (width, height) = (usize::from(width), usize::from(height));
     if width > MAX_GLYPH_WIDTH || height > MAX_GLYPH_HEIGHT {
         return Err(format!(
             "claims {width} x {height} cells; glyphs are at most {MAX_GLYPH_WIDTH} wide and {MAX_GLYPH_HEIGHT} high"
@@ -204,19 +204,10 @@ fn glyph(data: &[u8], offset: usize, kind: Kind, taken: &mut usize) -> Result<Ve
             charge(taken, width + ROW_BYTES)?;
             rows.push(vec![b' '; width]);
         }
-        // Some real fonts draw a row wider than they claim: every row grows to it, each
-        // column charged as a claimed one is.
-        if column == width {
-            if width == MAX_GLYPH_WIDTH {
-                return Err(format!(
-                    "draws more than {MAX_GLYPH_WIDTH} columns; glyphs are at most {MAX_GLYPH_WIDTH} wide"
-                ));
-            }
-            charge(taken, rows.len())?;
-            rows.iter_mut().for_each(|cells| cells.push(b' '));
-            width += 1;
-        }
-        rows[row][column] = cell;
+        let slot = rows[row]
+            .get_mut(column)
+            .ok_or_else(|| format!("has a row longer than its {width} columns"))?;
+        *slot = cell;
         column += 1;
     }
 }

@@ -209,8 +209,8 @@ fn malformed_files_are_refused_with_a_reason_and_never_panic() {
             "past 16777216 bytes",
         ),
         (
-            file(&[font(1, 0, "L", &[(b'L', 64, 1, &[b'x'; 65])])]),
-            "glyph 'L' draws more than 64 columns",
+            file(&[font(1, 0, "L", &[(b'L', 2, 1, b"abc")])]),
+            "longer than its 2 columns",
         ),
         (
             file(&[font(1, 0, "R", &[(b'R', 1, 1, &b"a\r".repeat(33))])]),
@@ -243,14 +243,6 @@ fn malformed_files_are_refused_with_a_reason_and_never_panic() {
         ],
     )]);
     assert_eq!(letter(&descends, "gAB"), ["acd", "b"]);
-    // A row wider than the glyph claims (seen in the public dolcex.tdf) widens every row.
-    let wide = file(&[font(
-        1,
-        0,
-        "W",
-        &[(b'W', 2, 2, b"abc\rd"), (b'B', 1, 1, b"e")],
-    )]);
-    assert_eq!(letter(&wide, "WB"), ["abce", "d"]);
     // A file cut short in a later font's header (as the public guardf2.tdf is) keeps the fonts
     // before it.
     let mut cut = file(&[block(), block()]);
