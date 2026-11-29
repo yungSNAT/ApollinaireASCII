@@ -146,6 +146,11 @@ fn git_graph_draws_upward_and_names_the_main_branch() {
         ),
         ["trunk", "o", "o commit"]
     );
+    // Mermaid 12.3.0 decodes no entity code in a directive: its main branch is `a#59;b`.
+    assert_eq!(
+        rows("%%{init: {'gitGraph': {'mainBranchName': 'a#59;b'}}}%%\ngitGraph\ncommit"),
+        ["a#59;b", "o", "o commit"]
+    );
     // An empty graph is the main branch alone, as Mermaid draws it.
     assert_eq!(rows("gitGraph"), ["main"]);
     assert_eq!(
