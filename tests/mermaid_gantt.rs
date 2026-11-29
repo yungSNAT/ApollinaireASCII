@@ -479,6 +479,17 @@ fn gantt_reads_keywords_in_any_case_and_semicolons_as_mermaid_does() {
             "T :t, 2026-01-01, 1d\n  click t call f(\"a;b\")\n  CLICK t CALL f() HREF \"x\"\n  click t href \"x\" call f(a)\n  click t href \"https://example.com\" %% docs\n  click t call f() % note\n  click t call () href \"x\"\n  click t href \"\" call f()",
             "T :t, 2026-01-01, 1d",
         ),
+        // Mermaid deletes a `%%{` directive (a word after `%%{`, up to `}%%`) before lexing,
+        // and its lexer skips a `%` comment after a space, `%%{` included.
+        (
+            "T :t, 2026-01-01, 1d\n  click t call f() %%{init: {}}%%\n  click t call f() %%{ init: {}}%% %% note\n  click t href \"x\" %%{wrap}%%\n  click t call f() %%{}%%\n  click t call f() %%{init: {}}%%%%{}%%\n  click t call f()%%{init: {}}%% %%{wrap}%%\n  click t href \"x\"%% note",
+            "T :t, 2026-01-01, 1d",
+        ),
+        // gantt.jison's `"topAxis"` and `"inclusiveEndDates"` end at a word boundary.
+        (
+            "TopAxis_x :2026-01-01, 1d\n  inclusiveEndDatesX :2026-01-02, 1d",
+            "TopAxis#95;x :2026-01-01, 1d\n  inclusiveEndDates#88; :2026-01-02, 1d",
+        ),
         // `weekday` is a setting only before a day name; otherwise the line is a task, as is one
         // starting `displayMode`, which gantt.jison has no token for.
         (
@@ -633,8 +644,42 @@ fn gantt_reads_keywords_in_any_case_and_semicolons_as_mermaid_does() {
             format!("Line 3: {next}"),
         ),
         (
-            "gantt\n  T :t, 2026-01-01, 1d\n  click t call f() %%{init: {}}%%",
+            "gantt\n  T :t, 2026-01-01, 1d\n  click t call f() %%{init: {}}%% U :2026-01-02, 1d",
             format!("Line 3: {next}"),
+        ),
+        // Without a space, the lexer reads `%%{` as a directive's opening, which no rule takes.
+        (
+            "gantt\n  T :t, 2026-01-01, 1d\n  click t call f()%%{}%%",
+            format!("Line 3: {next}"),
+        ),
+        (
+            "gantt\n  T :t, 2026-01-01, 1d\n  click t call f()%%{init: {}}%%%%{}%%",
+            format!("Line 3: {next}"),
+        ),
+        // A directive with no `}%%` runs to the end of the text, so later tasks vanish.
+        (
+            "gantt\n  T :t, 2026-01-01, 1d\n  click t call f() %%{init: {}} %%\n  U :2026-01-02, 1d",
+            "Line 3: Mermaid reads every later line into a directive with no closing }%%; end the directive with }%%".to_owned(),
+        ),
+        // `topAxis` and `inclusiveEndDates` end at a word boundary; the rest of the line is the
+        // next statement.
+        (
+            "gantt\n  topAxis Launch :2026-01-01, 1d",
+            "Line 2: Mermaid reads topAxis as a setting; put the rest on its own line".to_owned(),
+        ),
+        (
+            "gantt\n  InclusiveEndDates Launch :2026-01-01, 1d",
+            "Line 2: Mermaid reads InclusiveEndDates as a setting; put the rest on its own line"
+                .to_owned(),
+        ),
+        (
+            "gantt\n  topAxis-x :2026-01-01, 1d",
+            "Line 2: Mermaid reads topAxis as a setting; put the rest on its own line".to_owned(),
+        ),
+        (
+            "gantt\n  inclusiveEndDates;",
+            "Line 2: Mermaid reads inclusiveEndDates as a setting; put the rest on its own line"
+                .to_owned(),
         ),
         // The lexer reads a date or `href "` at a statement's start as a token no grammar rule
         // takes there.
