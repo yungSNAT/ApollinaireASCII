@@ -130,7 +130,7 @@ enum Wrap {
 
 /// The fields of a SAUCE record that shape the art.
 #[derive(Clone, Copy)]
-struct Sauce {
+pub(crate) struct Sauce {
     data_type: u8,
     file_type: u8,
     /// TInfo1, the width in columns for character art.
@@ -139,8 +139,8 @@ struct Sauce {
 
 impl Sauce {
     /// Split off a SAUCE record and its comment block, returning the art and the record. The
-    /// end-of-file byte that precedes a record stays with the art.
-    fn split(bytes: &[u8]) -> (&[u8], Option<Self>) {
+    /// end-of-file byte that precedes a record is dropped with it.
+    pub(crate) fn split(bytes: &[u8]) -> (&[u8], Option<Self>) {
         let Some(start) = bytes.len().checked_sub(128) else {
             return (bytes, None);
         };
