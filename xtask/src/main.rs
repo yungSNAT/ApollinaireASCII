@@ -1,10 +1,12 @@
 // Copyright 2026 Ryan Duguid
 // SPDX-License-Identifier: MIT
 
-//! Release packaging, the conversion speed benchmark and the test suites run outside Cargo.
+//! Release packaging, the conversion speed benchmark, the test suites run outside Cargo and the
+//! Mermaid corpus check.
 //! Run from the repository with `cargo run --locked --manifest-path xtask/Cargo.toml -- <command>`.
 use std::{path::Path, process::ExitCode};
 
+mod corpus;
 mod deb;
 mod manifests;
 mod rpm;
@@ -18,7 +20,8 @@ const USAGE: &str = "Usage:
   xtask manifests <tag> <SHA256SUMS.txt> <output folder>
   xtask speed <apollinaire> <ascii-image-converter> <chafa> [work folder]
   xtask editors <apollinaire>
-  xtask code-exports <apollinaire>";
+  xtask code-exports <apollinaire>
+  xtask mermaid-corpus <apollinaire> <mermaid checkout> <report.tsv>";
 
 fn main() -> ExitCode {
     // nosemgrep: rust.lang.security.args.args -- a maintainer tool's subcommand and paths; no access decision rests on them
@@ -36,6 +39,9 @@ fn main() -> ExitCode {
         ["speed", apo, aic, chafa, work] => speed::run(apo, aic, chafa, Some(Path::new(work))),
         ["editors", apo] => suites::editors(apo),
         ["code-exports", apo] => suites::code_exports(apo),
+        ["mermaid-corpus", apo, mermaid, report] => {
+            corpus::run(apo, Path::new(mermaid), Path::new(report))
+        }
         _ => Err(USAGE.into()),
     };
     match result {
