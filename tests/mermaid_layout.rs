@@ -178,6 +178,18 @@ fn render_markdown_replaces_mermaid_blocks_and_preserves_surrounding_text() {
 }
 
 #[test]
+fn render_markdown_reads_lone_carriage_returns_as_line_ends() {
+    // CommonMark ends a line at `\n`, `\r\n` or a lone `\r`; the drawing keeps the fence's ending.
+    let doc = "# Flow\r\r```mermaid\rgraph LR\r  A --> B\r```\rafter\r";
+    let lf = render_markdown(&doc.replace('\r', "\n"), None).unwrap();
+    assert_eq!(render_markdown(doc, None).unwrap(), lf.replace('\n', "\r"));
+    assert_eq!(
+        fenced_blocks(doc),
+        [(true, "```mermaid\rgraph LR\r  A --> B\r```")]
+    );
+}
+
+#[test]
 fn render_markdown_widens_fences_past_backtick_and_tilde_runs_in_diagram() {
     // 3-backtick edge label rendered on its own indented line must widen ``` to ````.
     let three_ticks = "```mermaid\ngraph TD\n  A -->|```| B\n```\n";
