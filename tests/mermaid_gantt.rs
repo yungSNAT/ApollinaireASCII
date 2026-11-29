@@ -476,7 +476,7 @@ fn gantt_reads_keywords_in_any_case_and_semicolons_as_mermaid_does() {
             "T :t, 2026-01-01, 1d",
         ),
         (
-            "T :t, 2026-01-01, 1d\n  click t call f(\"a;b\")\n  CLICK t CALL f() HREF \"x\"\n  click t href \"x\" call f(a)\n  click t href \"https://example.com\" %% docs\n  click t call f() % note",
+            "T :t, 2026-01-01, 1d\n  click t call f(\"a;b\")\n  CLICK t CALL f() HREF \"x\"\n  click t href \"x\" call f(a)\n  click t href \"https://example.com\" %% docs\n  click t call f() % note\n  click t call () href \"x\"\n  click t href \"\" call f()",
             "T :t, 2026-01-01, 1d",
         ),
         // `weekday` is a setting only before a day name; otherwise the line is a task, as is one
@@ -525,6 +525,7 @@ fn gantt_reads_keywords_in_any_case_and_semicolons_as_mermaid_does() {
     let unclosed_call = "Mermaid reads every later line into a call with no ( and ) after its name; add (), as in call name()";
     let unclosed_href =
         "Mermaid reads every later line into a link with no closing \"; end the link with \"";
+    let empty = "Mermaid reads no token for an empty call name or link; name the function, as in call name(), or write the link";
     let next = "Mermaid reads the text after a click's call or href as the next statement; put the next statement on its own line";
     let semicolon = "Mermaid ends a value or a task's metadata at a ;, so put each statement on its own line, or write #59; for a ; in text";
     for (source, message) in [
@@ -603,6 +604,24 @@ fn gantt_reads_keywords_in_any_case_and_semicolons_as_mermaid_does() {
         (
             "gantt\n  T :t, 2026-01-01, 1d\n  click t call f() call g()",
             format!("Line 3: {click}"),
+        ),
+        // `<callbackname>\([\s]*\)` and `<href>["]` return no token for an empty name or link,
+        // and `\(` before a name gives arguments with no name: `click` alone fails the parse.
+        (
+            "gantt\n  T :t, 2026-01-01, 1d\n  click t call ()",
+            format!("Line 3: {empty}"),
+        ),
+        (
+            "gantt\n  T :t, 2026-01-01, 1d\n  click t call (x)",
+            format!("Line 3: {empty}"),
+        ),
+        (
+            "gantt\n  T :t, 2026-01-01, 1d\n  click t href \"\"",
+            format!("Line 3: {empty}"),
+        ),
+        (
+            "gantt\n  T :t, 2026-01-01, 1d\n  click t call ( ) href \"\"",
+            format!("Line 3: {empty}"),
         ),
         // Text after the clauses is the lexer's next statement, unless a comment skips it.
         (
