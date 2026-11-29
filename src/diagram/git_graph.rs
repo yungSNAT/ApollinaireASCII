@@ -90,7 +90,7 @@ fn parse(source: &str) -> Result<Reader> {
         |number, line| {
             if let Some((at, name)) = main.take() {
                 // Front matter holds no tab, and only its spaces are trimmed.
-                let name = decode(at, name.trim_matches(' '))?;
+                let name = name.trim_matches(' ').to_owned();
                 if name.is_empty() {
                     return Err(format!("Line {at}: mainBranchName names a branch"));
                 }
