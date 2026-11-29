@@ -69,6 +69,9 @@ fn node_metadata_names_a_shape_and_label_as_brackets_do() {
             "L_1_2 --> L_a_b_c & L_a_b_ & L --> L_a_b_1x",
         ),
         ("A@{ label: \"a^b\" }", "A[\"a^b\"]"),
+        ("A@{ label: \"Revenue $$$\" }", "A[Revenue $$$]"),
+        ("A@{ label: \"see x:fa-y\" }", "A[see x:fa-y]"),
+        ("A@{ label: FA:fa-user }", "A[FA:fa-user]"),
         (
             "A@{ label: x }
 A@{ shape: hex }",
