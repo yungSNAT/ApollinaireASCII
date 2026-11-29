@@ -2073,3 +2073,15 @@ fn rexpaint_images_load_flattened_by_their_extension() {
         );
     }
 }
+
+#[test]
+fn exit_codes_match_the_skill() {
+    let refused = cli_stdin(&["check", "-"], b"\t");
+    assert_eq!(refused.status.code(), Some(1));
+    assert!(refused.stdout.is_empty());
+    assert!(text(&refused.stderr).starts_with("apollinaire: "));
+    let unknown = cli(&["no-such-command"]);
+    assert_eq!(unknown.status.code(), Some(2));
+    assert!(unknown.stdout.is_empty());
+    assert_eq!(cli(&["art", "ghost"]).status.code(), Some(0));
+}
