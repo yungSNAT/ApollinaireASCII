@@ -1586,3 +1586,54 @@ fn heavy_batch_input_checks_decoded_dimensions_and_gif_magic() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[cfg(test)]
+#[test]
+fn the_skills_name_only_real_commands() {
+    // `apollinaire <command>` where the skill shows a command: in code, at a line's start
+    // (indented or not), or after a pipe, prompt, `&&` or `$(`; not in prose.
+    fn named(skill: &str) -> Vec<&str> {
+        skill
+            .match_indices("apollinaire ")
+            .filter(|&(at, _)| {
+                let before = &skill[..at];
+                let line = before.trim_end_matches(' ');
+                line.is_empty()
+                    || line.ends_with('\n')
+                    || ["`", "| ", "$ ", "&& ", "$("]
+                        .iter()
+                        .any(|shown| before.ends_with(shown))
+            })
+            .map(|(at, found)| {
+                let rest = &skill[at + found.len()..];
+                let end = rest
+                    .find(|c: char| !(c.is_ascii_lowercase() || c == '-'))
+                    .unwrap_or(rest.len());
+                &rest[..end]
+            })
+            .filter(|name| !name.is_empty() && !name.starts_with('-'))
+            .collect()
+    }
+    let commands: Vec<String> = Args::command()
+        .get_subcommands()
+        .map(|command| command.get_name().to_owned())
+        .collect();
+    for skill in [
+        include_str!("../editors/claude-code/skills/apollinaire/SKILL.md"),
+        include_str!("../editors/claude-code/skills/mermaid-ascii/SKILL.md"),
+    ] {
+        let names = named(skill);
+        assert!(!names.is_empty());
+        let missing: Vec<&str> = names
+            .into_iter()
+            .filter(|name| !commands.iter().any(|command| command == name))
+            .collect();
+        assert!(missing.is_empty(), "Commands the skill names: {missing:?}");
+    }
+    assert_eq!(
+        named(
+            "`apollinaire tomb --help`, x | apollinaire raider -\napollinaire --version; with apollinaire alone\n  apollinaire lara\n$ apollinaire croft && apollinaire relic $(apollinaire idol)"
+        ),
+        ["tomb", "raider", "lara", "croft", "relic", "idol"]
+    );
+}
