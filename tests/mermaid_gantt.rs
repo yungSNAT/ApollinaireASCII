@@ -646,6 +646,19 @@ fn gantt_reads_keywords_in_any_case_and_semicolons_as_mermaid_does() {
             "gantt\n  HREF \"x\" :2026-01-01, 1d",
             "Line 2: Mermaid reads href \" only after click and a task id; start a task's name with another word".to_owned(),
         ),
+        // The lexer's `[\s]+` takes any white space, a no-break space included.
+        (
+            "gantt\n  href\u{a0}\"x\" :2026-01-01, 1d",
+            "Line 2: Mermaid reads href \" only after click and a task id; start a task's name with another word".to_owned(),
+        ),
+        (
+            "gantt\n  call\u{a0}x :2026-01-01, 1d",
+            format!("Line 2: {call}"),
+        ),
+        (
+            "gantt\n  T :t, 2026-01-01, 1d\n  click\u{a0}t\u{a0}call\u{a0}f",
+            format!("Line 3: {unclosed_call}"),
+        ),
         (
             "gantt\n  displayMode compact",
             "Line 2: 'displayMode compact' is not a Gantt statement; a task is written Name : metadata".to_owned(),
