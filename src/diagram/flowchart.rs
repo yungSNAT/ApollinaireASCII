@@ -617,14 +617,18 @@ fn dropped(line: &str) -> Vec<usize> {
         };
         let matched = line.find(word).is_some_and(|at| {
             let from = (at + word.len()).min(last);
-            line[from..last].match_indices('#').any(|(hash, _)| {
-                let run = line[from..from + hash]
-                    .rsplit(char::is_whitespace)
-                    .next()
-                    .unwrap_or_default();
+            // `:\S*#` in one pass: a `#` after a `:` with no white space between.
+            let mut colon = false;
+            line[from..last].chars().any(|c| {
                 #[cfg(test)]
-                tests::SCAN_STEPS.set(tests::SCAN_STEPS.get() + run.len() + 1);
-                run.contains(':')
+                tests::SCAN_STEPS.set(tests::SCAN_STEPS.get() + 1);
+                match c {
+                    ':' => colon = true,
+                    '#' => return colon,
+                    c if c.is_whitespace() => colon = false,
+                    _ => {}
+                }
+                false
             })
         });
         if matched {
