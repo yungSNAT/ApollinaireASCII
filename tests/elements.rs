@@ -366,3 +366,29 @@ fn element_requests_with_bad_keys_kinds_or_places_are_refused() {
         assert!(updated.is_none());
     }
 }
+
+#[test]
+fn an_add_gives_an_id_above_the_bridge_s_highest() {
+    let start = project(&[("Base", false, &["....."])]);
+    let add = |x: u64, above: Value| json!({"id": 1, "op": "element_add", "kind": "text", "x": x, "y": 0, "text": "a", "above": above});
+    // A project reopened from an older save would give out e1 again; the bridge saw up to e7.
+    let (added, p) = apply(&start, add(0, json!(7)));
+    assert_eq!(added["element"], "e8");
+    // A lower `above` changes nothing: ids carry on from the project's own next one.
+    let (added, _) = apply(&p, add(1, json!(3)));
+    assert_eq!(added["element"], "e9");
+    // The bridge's mark is the one to clear, so the refusal says how.
+    for above in [u32::MAX, u32::MAX - 1] {
+        let (result, _) = ask(&start, add(0, json!(above)));
+        assert_eq!(
+            result.unwrap_err(),
+            "Element ids are used up; restart apollinaire mcp --live"
+        );
+    }
+    let (added, _) = apply(&start, add(0, json!(u32::MAX - 2)));
+    assert_eq!(added["element"], format!("e{}", u32::MAX - 1));
+    for above in [json!(-1), json!(7.5), json!("7")] {
+        let (result, _) = ask(&start, add(0, above));
+        assert_eq!(result.unwrap_err(), "above must be a whole number");
+    }
+}
