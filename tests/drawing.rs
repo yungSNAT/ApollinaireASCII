@@ -645,6 +645,11 @@ fn flowcharts_read_every_shape_and_link_form_alike() {
             "{source}"
         );
     }
+    // When both rewrites fire, the first-dropped `;` alone may follow the second.
+    assert_eq!(
+        chart("graph TD\nA --> B; style A fill:#f00; classDef w fill:#f96;;"),
+        chart("graph TD; A --> B")
+    );
     assert_eq!(
         chart("graph TD; A --> B; style A fill:#f00;  "),
         chart("graph TD; A --> B")
