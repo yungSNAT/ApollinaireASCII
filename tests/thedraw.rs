@@ -284,6 +284,22 @@ fn malformed_files_are_refused_with_a_reason_and_never_panic() {
     padded.resize(padded.len() + 121, 0);
     let fonts = thedraw::parse(&padded).unwrap();
     assert_eq!((fonts.len(), fonts[0].name.as_str()), (1, "Blocky"));
+    // Font data that looks like a SAUCE record in the file's last 128 bytes stays font data.
+    let mut record = b"SAUCE00".to_vec();
+    record.resize(128, 0);
+    let mut lookalike = file(&[block_with(&record)]);
+    lookalike.pop();
+    let fonts = thedraw::parse(&lookalike).unwrap();
+    assert_eq!((fonts.len(), fonts[0].name.as_str()), (1, "Blocky"));
+    // A record after the fonts with other bytes before it is refused.
+    let mut stray = file(&[block()]);
+    stray.pop();
+    stray.extend(b"\x01");
+    stray.extend(&record);
+    assert_eq!(
+        thedraw::parse(&stray).unwrap_err(),
+        "TheDraw font 2 does not start with its font mark"
+    );
     // A glyph without its closing zero runs into the end of the data.
     let mut open = file(&[block()]);
     open.truncate(open.len() - 2);
