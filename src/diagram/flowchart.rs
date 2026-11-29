@@ -219,6 +219,11 @@ impl Parser {
                 None => return Ok(()),
                 Some(b';') => {
                     c.at += 1;
+                    if c.dropped.contains(&(c.at - 1)) && !c.rest().trim().is_empty() {
+                        return Err(c.error(
+                            "Mermaid's style or classDef rewrite drops this ;, joining the statements either side; put the next statement on its own line",
+                        ));
+                    }
                     continue;
                 }
                 _ => {}
