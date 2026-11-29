@@ -82,8 +82,10 @@ pub fn family(text: &str) -> Option<&'static str> {
     None
 }
 
-/// Each JavaScript template literal in `source` with no `${...}` substitution, with the line it
-/// starts on. Backslash escapes inside are kept as written, except an escaped backtick.
+/// Each JavaScript template literal in `source` with no `${...}` substitution, outside comments,
+/// with the line it starts on. Escapes are read as JavaScript reads them: `\n`, `\t` and `\r` as
+/// those characters, a backslash before a line end as nothing, and any other escaped character
+/// as itself (so `\${` is text, not a substitution).
 pub fn template_literals(source: &str) -> Vec<(usize, String)> {
     let mut found = Vec::new();
     let mut chars = source.chars().peekable();
@@ -101,6 +103,16 @@ pub fn template_literals(source: &str) -> Vec<(usize, String)> {
                     }
                 }
             }
+            (None, '/') if chars.peek() == Some(&'*') => {
+                let mut last = ' ';
+                for c in chars.by_ref() {
+                    line += usize::from(c == '\n');
+                    if (last, c) == ('*', '/') {
+                        break;
+                    }
+                    last = c;
+                }
+            }
             (None, '\'' | '"') => quote = Some(c),
             (Some(q), _) if c == q => quote = None,
             (Some(_), '\\') => {
@@ -111,7 +123,13 @@ pub fn template_literals(source: &str) -> Vec<(usize, String)> {
                 while let Some(c) = chars.next() {
                     match c {
                         '`' => break,
-                        '\\' if chars.peek() == Some(&'`') => text.extend(chars.next()),
+                        '\\' => match chars.next() {
+                            Some('n') => text.push('\n'),
+                            Some('t') => text.push('\t'),
+                            Some('r') => text.push('\r'),
+                            Some('\n') => line += 1,
+                            escaped => text.extend(escaped),
+                        },
                         '$' if chars.peek() == Some(&'{') => {
                             substituted = true;
                             text.push(c);
@@ -186,7 +204,16 @@ pub fn corpus(mermaid: &Path) -> Result<(Vec<Diagram>, usize), String> {
             let text = fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
             let blocks = match kind {
                 0 => vec![(1, text)],
-                1 => template_literals(&text),
+                // A template of one statement is a piece of a diagram the spec builds.
+                1 => template_literals(&text)
+                    .into_iter()
+                    .filter(|(_, text)| {
+                        text.lines()
+                            .filter(|l| !l.trim().is_empty())
+                            .nth(1)
+                            .is_some()
+                    })
+                    .collect(),
                 _ => markdown_blocks(&text),
             };
             let name = path.strip_prefix(mermaid).unwrap_or(path).to_string_lossy();
@@ -207,20 +234,27 @@ pub fn corpus(mermaid: &Path) -> Result<(Vec<Diagram>, usize), String> {
 }
 
 /// Sort one run of `apollinaire diagram -` by its exit code (`None` for a signal), whether it
-/// was stopped at the hang limit, and what it wrote. A refusal's reason is its first line of
-/// stderr; a crash keeps 2 lines, which for a panic are the place and the message.
-pub fn classify(code: Option<i32>, hung: bool, stdout: &[u8], stderr: &str) -> (Outcome, String) {
+/// ran past the hang limit, whether it took all its input, and what it wrote. A refusal is exit 1
+/// with `apollinaire: <reason>` as stderr's first line; a crash keeps 2 lines, which for a panic
+/// are the place and the message.
+pub fn classify(
+    code: Option<i32>,
+    hung: bool,
+    written: bool,
+    stdout: &[u8],
+    stderr: &str,
+) -> (Outcome, String) {
     let mut lines = stderr.lines().map(|line| line.replace('\t', " "));
     let first = lines.next().unwrap_or_default();
-    let reason = first.strip_prefix("apollinaire: ").unwrap_or(&first).trim();
+    let reason = first.strip_prefix("apollinaire: ").map_or("", str::trim);
     match code {
         _ if hung => (Outcome::Wrong, format!("hang: no result in {HANG:?}")),
+        _ if !written => (Outcome::Wrong, "stopped reading its input".into()),
         Some(0) if stdout.iter().any(|b| !b.is_ascii_whitespace()) => {
             (Outcome::Drawn, String::new())
         }
         Some(0) => (Outcome::Wrong, "empty output".into()),
         Some(1) if !reason.is_empty() => (Outcome::Refused, reason.to_owned()),
-        Some(1) => (Outcome::Wrong, "refused with no reason".into()),
         _ => {
             let exit = code.map_or("a signal".into(), |code| format!("exit {code}"));
             let second = lines.next().unwrap_or_default();
@@ -251,15 +285,16 @@ fn draw(apollinaire: &str, text: &str) -> Result<(Outcome, String), String> {
         .map_err(|error| format!("Cannot run {apollinaire}: {error}"))?;
     let (mut stdin, input) = (child.stdin.take(), text.to_owned());
     let writer = thread::spawn(move || {
-        if let Some(stdin) = stdin.as_mut() {
-            let _ = stdin.write_all(input.as_bytes());
-        }
+        stdin
+            .as_mut()
+            .is_some_and(|stdin| stdin.write_all(input.as_bytes()).is_ok())
     });
     let (stdout, stderr) = (read_all(child.stdout.take()), read_all(child.stderr.take()));
     let start = Instant::now();
     let status = loop {
         if let Some(status) = child.try_wait().map_err(|error| error.to_string())? {
-            break Some(status);
+            // One that finished between the last poll and now, past the limit, still hung.
+            break (start.elapsed() <= HANG).then_some(status);
         }
         if start.elapsed() > HANG {
             let _ = child.kill();
@@ -268,12 +303,13 @@ fn draw(apollinaire: &str, text: &str) -> Result<(Outcome, String), String> {
         }
         thread::sleep(Duration::from_millis(5));
     };
-    let _ = writer.join();
+    let written = writer.join().unwrap_or(false);
     let stdout = stdout.join().unwrap_or_default();
     let stderr = stderr.join().unwrap_or_default();
     Ok(classify(
         status.and_then(|status| status.code()),
         status.is_none(),
+        written,
         &stdout,
         &String::from_utf8_lossy(&stderr),
     ))
@@ -392,10 +428,15 @@ mod tests {
     #[test]
     fn template_literals_skip_strings_comments_and_substitutions() {
         let source = "it('a `b`', () => {\n  // `not this`\n  render(`graph TD\n  A-->B`);\n  \
-                      x(`pie ${t}`);\n  y(\"`q`\");\n  z(`a\\`b`);\n});\n";
+                      x(`pie ${t}`);\n  y(\"`q`\");\n  z(`a\\`b`);\n  /* it's `not` this */\n  \
+                      w(`flowchart TB\\n\\tA\\${x}\\\n`);\n});\n";
         assert_eq!(
             template_literals(source),
-            [(3, "graph TD\n  A-->B".to_owned()), (7, "a`b".to_owned())]
+            [
+                (3, "graph TD\n  A-->B".to_owned()),
+                (7, "a`b".to_owned()),
+                (9, "flowchart TB\n\tA${x}".to_owned())
+            ]
         );
     }
 
@@ -426,7 +467,7 @@ mod tests {
         fs::write(fixtures.join(".gitkeep"), "").unwrap();
         fs::write(
             specs.join("a.spec.js"),
-            "t(`journey\n  A: 5`);\nt(`sankey-beta\nx`);\nt(`x`);\n",
+            "t(`journey\n  A: 5`);\nt(`sankey-beta\nx`);\nt(`x`);\nt(`flowchart TB\\n`);\n",
         )
         .unwrap();
         fs::write(specs.join("b.spec.ts"), "t(`timeline\n  2026 : a`);\n").unwrap();
@@ -454,22 +495,36 @@ mod tests {
     #[test]
     fn a_run_is_drawn_refused_with_its_reason_or_wrong() {
         let wrong = |code, hung, out: &str, err: &str| {
-            let (outcome, message) = classify(code, hung, out.as_bytes(), err);
+            let (outcome, message) = classify(code, hung, true, out.as_bytes(), err);
             assert_eq!(outcome, Outcome::Wrong);
             message
         };
         assert_eq!(
-            classify(Some(0), false, b"+--+\n", ""),
+            classify(Some(0), false, true, b"+--+\n", ""),
             (Outcome::Drawn, String::new())
         );
         assert_eq!(
-            classify(Some(1), false, b"", "apollinaire: Line 2: no\tsubgraphs\n"),
+            classify(
+                Some(1),
+                false,
+                true,
+                b"",
+                "apollinaire: Line 2: no\tsubgraphs\n"
+            ),
             (Outcome::Refused, "Line 2: no subgraphs".into())
         );
         assert_eq!(wrong(Some(0), false, " \n", ""), "empty output");
         assert_eq!(
             wrong(Some(1), false, "", "apollinaire: \n"),
-            "refused with no reason"
+            "exit 1: apollinaire:"
+        );
+        assert_eq!(
+            wrong(Some(1), false, "", "error: boom\n"),
+            "exit 1: error: boom"
+        );
+        assert_eq!(
+            classify(Some(0), false, false, b"+--+\n", ""),
+            (Outcome::Wrong, "stopped reading its input".into())
         );
         assert_eq!(
             wrong(
