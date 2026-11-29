@@ -507,6 +507,9 @@ fn gantt_reads_keywords_in_any_case_and_semicolons_as_mermaid_does() {
     let call =
         "Mermaid reads call only after click and a task id; start a task's name with another word";
     let click = "click needs a task id, then href \"link\" or call name(); start a task's name with another word";
+    let unclosed_call = "Mermaid reads every later line into a call with no ( and ) after its name; add (), as in call name()";
+    let unclosed_href =
+        "Mermaid reads every later line into a link with no closing \"; end the link with \"";
     let semicolon = "Mermaid ends a value or a task's metadata at a ;, so put each statement on its own line, or write #59; for a ; in text";
     for (source, message) in [
         // Mermaid ends the setting at `;` and reads `; T ` as a task's name.
@@ -547,6 +550,24 @@ fn gantt_reads_keywords_in_any_case_and_semicolons_as_mermaid_does() {
         (
             "gantt\n  T :t, 2026-01-01, 1d\n  click t call",
             format!("Line 3: {click}"),
+        ),
+        (
+            "gantt\n  T :t, 2026-01-01, 1d\n  click t href x",
+            format!("Line 3: {click}"),
+        ),
+        // gantt.jison's `<callbackname>[^(]*`, `<callbackargs>[^)]*` and `<href>[^"]*` read
+        // every later line until their `(`, `)` or `"`, so those tasks vanish in Mermaid.
+        (
+            "gantt\n  T :t, 2026-01-01, 1d\n  click t call f\n  U :2026-01-02, 1d",
+            format!("Line 3: {unclosed_call}"),
+        ),
+        (
+            "gantt\n  T :t, 2026-01-01, 1d\n  click t call f(x\n  U :2026-01-02, 1d",
+            format!("Line 3: {unclosed_call}"),
+        ),
+        (
+            "gantt\n  T :t, 2026-01-01, 1d\n  click t href \"https://example.com\n  U :2026-01-02, 1d",
+            format!("Line 3: {unclosed_href}"),
         ),
         (
             "gantt\n  displayMode compact",

@@ -253,19 +253,35 @@ impl Reader {
                     "Line {number}: Mermaid reads call only after click and a task id; start a task's name with another word"
                 ));
             }
-            // gantt.jison's `clickStatement` needs `href "link"` or `call name` after the id.
+            // gantt.jison's `clickStatement` needs `href "link"` or `call name(args)` after the
+            // id; its `<href>[^"]*`, `<callbackname>[^(]*` and `<callbackargs>[^)]*` run over
+            // later lines until the `"`, `(` or `)` comes.
             "click" => {
                 let words: Vec<String> = rest
                     .split_whitespace()
                     .skip(1)
                     .map(str::to_ascii_lowercase)
                     .collect();
-                if !words
-                    .windows(2)
-                    .any(|w| w[0] == "call" || (w[0] == "href" && w[1].starts_with('"')))
-                {
+                let found = words.iter().position(|w| w == "call" || w == "href");
+                let after = found.map_or(String::new(), |i| words[i + 1..].concat());
+                let call = found.is_some_and(|i| words[i] == "call");
+                if after.is_empty() || (!call && !after.starts_with('"')) {
                     return Err(format!(
                         "Line {number}: click needs a task id, then href \"link\" or call name(); start a task's name with another word"
+                    ));
+                }
+                if call
+                    && !after
+                        .find('(')
+                        .is_some_and(|open| after[open..].contains(')'))
+                {
+                    return Err(format!(
+                        "Line {number}: Mermaid reads every later line into a call with no ( and ) after its name; add (), as in call name()"
+                    ));
+                }
+                if !call && !after[1..].contains('"') {
+                    return Err(format!(
+                        "Line {number}: Mermaid reads every later line into a link with no closing \"; end the link with \""
                     ));
                 }
             }
