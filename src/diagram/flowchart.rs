@@ -568,8 +568,7 @@ fn metadata(c: &mut Cursor) -> Result<Option<String>> {
     if label.contains(['*', '_', '`', '~', '\\', '<', '>', '&', '[', ']', '@'])
         || lower.contains("://")
         || lower.contains("www.")
-        || label.contains(":fa-")
-        || label.contains("$$")
+        || markup(label).is_some()
     {
         return Err(fault(c, "has a label Mermaid draws as other than text"));
     }
@@ -620,11 +619,9 @@ fn dropped(line: &str) -> Vec<usize> {
     gone
 }
 
-/// Node or link text decoded, or refused where Mermaid 12.3.0 draws other than it: an icon
-/// (`/(fa[bklrs]?):fa-([\w-]+)/g`), maths (`/\$\$(.*?)\$\$/g`), a hexadecimal code such as
-/// `#x3B;` (shown as `&x3B;`), a decimal code naming no character (shown as U+FFFD), and a `;`
-/// that the line's `style` or `classDef` rewrite drops. The text ran from `from` to the cursor.
-fn drawn(c: &Cursor, text: &str, from: usize) -> Result<String> {
+/// Why Mermaid 12.3.0 draws `text` as an icon (`/(fa[bklrs]?):fa-([\w-]+)/g`) or maths
+/// (`/\$\$(.*?)\$\$/g`), if it does.
+fn markup(text: &str) -> Option<&'static str> {
     let icon = text.match_indices(":fa-").any(|(at, _)| {
         let before = text[..at].trim_end_matches(['b', 'k', 'l', 'r', 's']);
         before.ends_with("fa")
@@ -632,17 +629,24 @@ fn drawn(c: &Cursor, text: &str, from: usize) -> Result<String> {
             && text[at + 4..].starts_with(|c: char| c.is_ascii_alphanumeric() || "_-".contains(c))
     });
     if icon {
-        return Err(c.error(
+        return Some(
             "text holding fa:fa- before a word character is drawn by Mermaid as an icon; put a space before the :",
-        ));
+        );
     }
-    if text
-        .find("$$")
+    text.find("$$")
         .is_some_and(|at| text[at + 2..].contains("$$"))
-    {
-        return Err(c.error(
+        .then_some(
             "text holding $$ twice is drawn by Mermaid as maths; put a space between 2 of the $",
-        ));
+        )
+}
+
+/// Node or link text decoded, or refused where Mermaid 12.3.0 draws other than it: an icon or
+/// maths ([`markup`]), a hexadecimal code such as `#x3B;` (shown as `&x3B;`), a decimal code
+/// naming no character (shown as U+FFFD), and a `;` that the line's `style` or `classDef`
+/// rewrite drops. The text ran from `from` to the cursor.
+fn drawn(c: &Cursor, text: &str, from: usize) -> Result<String> {
+    if let Some(why) = markup(text) {
+        return Err(c.error(why));
     }
     if dropped(c.line).iter().any(|at| (from..c.at).contains(at)) {
         return Err(c.error(
