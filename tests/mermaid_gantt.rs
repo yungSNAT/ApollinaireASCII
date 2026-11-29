@@ -468,6 +468,10 @@ fn gantt_reads_keywords_in_any_case_and_semicolons_as_mermaid_does() {
             "T :t, 2026-01-01, 1d",
         ),
         (
+            "TodayMarker stroke-width:5px,stroke:#0f0,opacity:0.5\n  T :2026-01-01, 1d",
+            "T :2026-01-01, 1d",
+        ),
+        (
             "T :t, 2026-01-01, 1d\n  click t href \"https://example.com/?a=1;b=2\"",
             "T :t, 2026-01-01, 1d",
         ),
