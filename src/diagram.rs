@@ -224,10 +224,11 @@ fn entity_length(text: &str) -> Option<usize> {
 }
 
 /// Text with each of Mermaid's entity codes written as its character: `#59;` (decimal) as `;`,
-/// `#quot;` (an HTML name) as `"`. A hexadecimal code such as `#x3B;` (a form Mermaid's
-/// documentation does not give), a number that is no Unicode character and a `#` starting no
-/// code are kept as written. A code for a character outside printable ASCII, or a name this
-/// does not know, is refused: the drawing is ASCII, one column a character.
+/// `#quot;` (an HTML name) as `"`. A `#` starting no code is kept as written. Mermaid 12.3.0's
+/// `encodeEntities` writes every code as an HTML one, so a hexadecimal code such as `#x3B;`
+/// (shown as `&x3B;`) and a number that is no Unicode character (shown as U+FFFD) are refused,
+/// as are a code for a character outside printable ASCII and a name this does not know: the
+/// drawing is ASCII, one column a character.
 fn decode(number: usize, text: &str) -> Result<String> {
     let mut decoded = String::with_capacity(text.len());
     let mut rest = text;
@@ -240,10 +241,19 @@ fn decode(number: usize, text: &str) -> Result<String> {
         let hexadecimal = name.len() > 1
             && name.starts_with(['x', 'X'])
             && name[1..].bytes().all(|b| b.is_ascii_hexdigit());
-        let character = if name.is_empty() || hexadecimal {
+        let character = if name.is_empty() {
             None
+        } else if hexadecimal {
+            return Err(format!(
+                "Line {number}: write {code} in decimal, as Mermaid draws it as &{name};"
+            ));
         } else if name.bytes().all(|b| b.is_ascii_digit()) {
-            name.parse::<u32>().ok().and_then(char::from_u32)
+            let character = name.parse::<u32>().ok().and_then(char::from_u32);
+            Some(character.ok_or_else(|| {
+                format!(
+                    "Line {number}: remove {code}, which names no character (Mermaid draws U+FFFD)"
+                )
+            })?)
         } else {
             let known = ENTITIES.iter().find(|e| e.0 == name);
             Some(known.map_or(char::REPLACEMENT_CHARACTER, |e| e.1))

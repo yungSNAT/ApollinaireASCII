@@ -159,7 +159,7 @@ impl WrappedDiagram {
 /// - Text may hold entity codes: `#59;` (any decimal code for a printable ASCII character)
 ///   and HTML names such as `#quot;`, `#amp;` or `#nbsp;` (a space), as in
 ///   [`flowchart`](super::flowchart); a `;` inside one does not end the statement, and a
-///   hexadecimal code such as `#x3B;` stays as written.
+///   hexadecimal code such as `#x3B;` or a decimal code naming no character is refused.
 /// - Notes: `Note right of A: text`, `Note left of A: text`, `Note over A: text` and
 ///   `Note over A,B: text`.
 /// - Blocks `loop`, `opt`, `alt` with `else`, `par` with `and`, `critical` with `option`
