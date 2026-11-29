@@ -80,6 +80,15 @@ fn block() -> Vec<u8> {
     )
 }
 
+/// `block()` with `extra` bytes after its glyphs, counted in its data size.
+fn block_with(extra: &[u8]) -> Vec<u8> {
+    let mut bytes = block();
+    let size = u16::from_le_bytes([bytes[23], bytes[24]]) + extra.len() as u16;
+    bytes[23..25].copy_from_slice(&size.to_le_bytes());
+    bytes.extend(extra);
+    bytes
+}
+
 #[test]
 fn a_block_font_letters_text_in_ascii_by_shape() {
     let fonts = thedraw::parse(&file(&[block()])).unwrap();
@@ -243,6 +252,56 @@ fn malformed_files_are_refused_with_a_reason_and_never_panic() {
         ],
     )]);
     assert_eq!(letter(&descends, "gAB"), ["acd", "b"]);
+    // A file cut short in a later font's header is refused, however little of the font mark is
+    // left, as is a stray first byte of a mark; other bytes after the last font are refused too.
+    for kept in [1, 3, 10] {
+        let mut cut = file(&[block(), block()]);
+        cut.truncate(MAGIC.len() + block().len() + kept);
+        assert_eq!(
+            thedraw::parse(&cut).unwrap_err(),
+            "TheDraw font 2 is cut short in its header"
+        );
+    }
+    let mut trailing = file(&[block()]);
+    trailing.pop();
+    trailing.extend(b"\x01abc");
+    assert_eq!(
+        thedraw::parse(&trailing).unwrap_err(),
+        "TheDraw font 2 does not start with its font mark"
+    );
+    // A SAUCE record after the fonts, as the public guardf2.tdf ends with, is no font.
+    let mut signed = file(&[block()]);
+    signed.pop();
+    signed.push(0x1a);
+    signed.extend(b"SAUCE00");
+    signed.resize(signed.len() + 121, 0);
+    let fonts = thedraw::parse(&signed).unwrap();
+    assert_eq!((fonts.len(), fonts[0].name.as_str()), (1, "Blocky"));
+    // Only the end-of-file byte before the record goes: a font whose counted data ends in the
+    // same byte keeps it.
+    let mut padded = file(&[block_with(b"\x1a")]);
+    padded.pop();
+    padded.push(0x1a);
+    padded.extend(b"SAUCE00");
+    padded.resize(padded.len() + 121, 0);
+    let fonts = thedraw::parse(&padded).unwrap();
+    assert_eq!((fonts.len(), fonts[0].name.as_str()), (1, "Blocky"));
+    // Font data that looks like a SAUCE record in the file's last 128 bytes stays font data.
+    let mut record = b"SAUCE00".to_vec();
+    record.resize(128, 0);
+    let mut lookalike = file(&[block_with(&record)]);
+    lookalike.pop();
+    let fonts = thedraw::parse(&lookalike).unwrap();
+    assert_eq!((fonts.len(), fonts[0].name.as_str()), (1, "Blocky"));
+    // A record after the fonts with other bytes before it is refused.
+    let mut stray = file(&[block()]);
+    stray.pop();
+    stray.extend(b"\x01");
+    stray.extend(&record);
+    assert_eq!(
+        thedraw::parse(&stray).unwrap_err(),
+        "TheDraw font 2 does not start with its font mark"
+    );
     // A glyph without its closing zero runs into the end of the data.
     let mut open = file(&[block()]);
     open.truncate(open.len() - 2);
