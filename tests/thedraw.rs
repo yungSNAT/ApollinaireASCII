@@ -104,7 +104,8 @@ fn a_block_font_letters_text_in_ascii_by_shape() {
 
 #[test]
 fn a_colour_font_drops_its_colours_and_keeps_its_shapes() {
-    // Each cell is followed by its colour; & ends nothing and takes no cell; 0xff is a blank.
+    // Each cell is followed by its colour, a & descender mark's too, though the mark draws
+    // nothing and takes no cell; 0xff is a blank.
     let colour = font(
         2,
         0,
@@ -113,10 +114,49 @@ fn a_colour_font_drops_its_colours_and_keeps_its_shapes() {
             b'A',
             3,
             2,
-            b"\xb0\x1f\xff\x07\xb2\x4e\r\xb1\x0f&\xc4\x0a\xdf\x0c",
+            b"\xb0\x1f\xff\x07\xb2\x4e\r\xb1\x0f&\x07\xc4\x0a\xdf\x0c",
         )],
     );
     assert_eq!(letter(&file(&[colour]), "A"), [". #", ":-\""]);
+    // The public dolcex.tdf's `O`, byte for byte: 17 by 11 as it claims, with a & and its
+    // colour in the last row.
+    let o = font(
+        2,
+        0,
+        "Dolce",
+        &[(
+            b'O',
+            17,
+            11,
+            b"\x20\x07\x20\x07\x2e\x0e\x2e\x0e\x73\x0e\x73\x0e\x24\x0e\x53\x0e\x73\x0a\xbf\x02\x2c\x02\x2e\x02\x20\x07\x20\x07\x20\x07\x20\x07\x20\x07\x0d\
+                \x2e\x0e\x2c\x0e\x73\x0e\x24\x0e\x24\x0e\x24\x0a\x24\x0a\x24\x0a\x24\x0a\x24\x0a\x24\x0a\x24\x0a\x53\x0a\x73\x0a\x2e\x0a\x20\x07\x20\x07\x0d\
+                \x69\x0e\x24\x0e\x24\x0e\x24\x0e\x24\x0a\x24\x0a\x2e\x0a\x20\x07\x60\x0a\xd9\x0a\x24\x02\x24\x0a\x24\x02\x24\x02\x53\x02\x5c\x02\x20\x07\x0d\
+                \x53\x0e\x24\x0a\x24\x0a\x24\x0a\x24\x0a\x24\x0a\x3a\x02\x20\x07\x20\x07\x20\x07\x3b\x02\x24\x02\x24\x02\x24\x02\x24\x02\x24\x02\x3a\x02\x0d\
+                \x49\x0a\x24\x0a\x24\x0a\x24\x02\x24\x0a\x24\x02\x3b\x0a\x20\x07\x20\x07\x20\x07\x3a\x02\x24\x02\x24\x02\x24\x02\x24\x02\x24\x02\x69\x02\x0d\
+                \x69\x0a\x24\x0a\x24\x02\x24\x02\x24\x02\x24\x02\x3a\x02\x20\x07\x20\x07\x20\x07\x3a\x02\x24\x02\x24\x02\x24\x02\x24\x02\x24\x02\x69\x02\x0d\
+                \x69\x02\x24\x02\x24\x0a\x24\x02\x24\x02\x24\x02\x69\x02\x20\x07\x20\x07\x20\x07\x3a\x02\x24\x02\x24\x02\x24\x02\x24\x02\x24\x02\x69\x02\x0d\
+                \x3b\x02\x24\x02\x24\x02\x24\x02\x24\x02\x24\x02\x49\x02\x20\x07\x20\x07\x20\x07\x3b\x02\x24\x02\x24\x02\x24\x08\x24\x08\x24\x08\x3a\x08\x0d\
+                \x3a\x02\x24\x02\x24\x02\x24\x02\x24\x02\x24\x02\x53\x02\x2e\x02\x2c\x08\xda\x08\x24\x08\x24\x08\x24\x08\x24\x08\x2a\x08\x27\x08\x20\x07\x0d\
+                \x20\x07\x24\x02\x24\x02\x24\x02\x24\x02\x24\x02\x24\x08\x24\x08\x24\x08\x24\x08\x24\x08\x24\x08\xd9\x08\x27\x08\x20\x07\x20\x07\x20\x07\x0d\
+                \x20\x07\x60\x08\x34\x08\x24\x08\x24\x08\x24\x08\x24\x08\x26\x08\x2a\x08\xd9\x08\x27\x08\x20\x07\x20\x07\x20\x07\x20\x07\x20\x07\x20\x07",
+        )],
+    );
+    assert_eq!(
+        letter(&file(&[o]), "O"),
+        [
+            "  ..ss$Ss+,.",
+            ".,s$$$$$$$$$Ss.",
+            "i$$$$$. `+$$$$S\\",
+            "S$$$$$:   ;$$$$$:",
+            "I$$$$$;   :$$$$$i",
+            "i$$$$$:   :$$$$$i",
+            "i$$$$$i   :$$$$$i",
+            ";$$$$$I   ;$$$$$:",
+            ":$$$$$S.,+$$$$*'",
+            " $$$$$$$$$$$+'",
+            " `4$$$$*+'",
+        ]
+    );
 }
 
 #[test]
@@ -218,6 +258,10 @@ fn malformed_files_are_refused_with_a_reason_and_never_panic() {
             "past 16777216 bytes",
         ),
         (
+            file(&[font(1, 0, "L", &[(b'L', 2, 1, b"abc")])]),
+            "longer than its 2 columns",
+        ),
+        (
             file(&[font(1, 0, "R", &[(b'R', 1, 1, &b"a\r".repeat(33))])]),
             "glyph 'R' draws more than 32 rows",
         ),
@@ -248,16 +292,6 @@ fn malformed_files_are_refused_with_a_reason_and_never_panic() {
         ],
     )]);
     assert_eq!(letter(&descends, "gAB"), ["acd", "b"]);
-    // A row drawing past the width its glyph claims (the public dolcex.tdf's `O`) is cut at that
-    // width: renderers print each row at the claimed width, and the next row's cells cover the
-    // one that spills into it.
-    let wide = file(&[font(
-        1,
-        0,
-        "L",
-        &[(b'L', 2, 2, b"abc\rde"), (b'M', 1, 1, b"fgh")],
-    )]);
-    assert_eq!(letter(&wide, "LM"), ["abf", "de"]);
     // A file cut short in a later font's header is refused, however little of the font mark is
     // left, as is a stray first byte of a mark; other bytes after the last font are refused too.
     for kept in [1, 3, 10] {
