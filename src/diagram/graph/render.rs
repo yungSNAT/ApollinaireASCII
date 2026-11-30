@@ -77,7 +77,7 @@ fn draw_box(canvas: &mut Canvas, a: (i32, i32), b: (i32, i32), node: &BoxNode) -
     let x1 = a.0.max(b.0);
     let y0 = a.1.min(b.1);
     let y1 = a.1.max(b.1);
-    if node.sections.len() == 1 && node.sections[0].len() == 1 {
+    if node.sections.len() == 1 && node.sections[0].len() == 1 && node.body.is_empty() {
         return canvas.diagram_box((x0, y0), (x1, y1), &node.sections[0][0]);
     }
     canvas.line((x0, y0), (x1, y0), b'-')?;
@@ -105,6 +105,15 @@ fn draw_box(canvas: &mut Canvas, a: (i32, i32), b: (i32, i32), node: &BoxNode) -
             };
             canvas.text(col, row, text)?;
             row += 1;
+        }
+    }
+    if !node.body.is_empty() {
+        canvas.line((x0, row), (x1, row), b'-')?;
+        canvas.set(x0, row, b'+')?;
+        canvas.set(x1, row, b'+')?;
+        for line in &node.body {
+            row += 1;
+            canvas.text(x0 + 1 + ((inner - line.len()) / 2) as i32, row, line)?;
         }
     }
     Ok(())

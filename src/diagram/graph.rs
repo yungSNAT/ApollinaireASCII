@@ -87,6 +87,9 @@ pub(super) struct BoxNode {
     pub(super) sections: Vec<Vec<String>>,
     /// Self-loop text drawn on the box's non-port side.
     pub(super) self_loop: Option<String>,
+    /// Rows drawn as they are under a rule below the sections, centred and never wrapped: the
+    /// drawing inside a composite state.
+    pub(super) body: Vec<String>,
 }
 
 impl BoxNode {
@@ -94,6 +97,7 @@ impl BoxNode {
         Self {
             sections: vec![vec![label]],
             self_loop: None,
+            body: Vec::new(),
         }
     }
 
@@ -114,6 +118,7 @@ impl BoxNode {
         self.sections
             .iter()
             .flatten()
+            .chain(&self.body)
             .map(String::len)
             .max()
             .unwrap_or(0)
@@ -129,6 +134,11 @@ impl BoxNode {
             .iter()
             .map(|s| s.len() as i32 + 1)
             .sum::<i32>()
+            + if self.body.is_empty() {
+                0
+            } else {
+                self.body.len() as i32 + 1
+            }
     }
 
     /// Extra columns (vertical flow) or rows (horizontal flow) needed by a self-loop.
@@ -184,6 +194,7 @@ impl BoxNode {
                 .self_loop
                 .as_ref()
                 .map(|text| truncate_ascii(text, width)),
+            body: self.body.clone(),
         }
     }
 }

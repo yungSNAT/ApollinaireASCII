@@ -25,6 +25,13 @@ use std::collections::HashMap;
 ///   `A --> A : label` loops back to the state box.
 /// - `state "Display text" as Id`, `state Id` and `Id : description` name and describe states.
 /// - `direction TD|TB|BT|LR|RL` chooses the flow direction (default `TD`).
+/// - `state Id {` (or `state "Display text" as Id {`), statements on the lines after it and `}`
+///   make a composite state, drawn as Mermaid lays out one with no transition across its
+///   border: its states, with their own `[*]`, laid out on their own (top to bottom unless its
+///   own `direction` says otherwise) inside a box titled with its name, which transitions to
+///   `Id` meet. Composites nest. A statement naming a state of another composite or of the top
+///   level, concurrent regions (`--`) and a description or self-transition on a composite are
+///   refused.
 /// - `classDef`, `class` and `style` statements are skipped because the output has no colour.
 ///
 /// ```
@@ -43,18 +50,36 @@ pub(super) fn state_diagram_fitted(source: &str, max_width: Option<usize>) -> Re
     if source.len() > MAX_INPUT_BYTES {
         return Err("The state diagram exceeds the 16 MiB input limit".into());
     }
-    let mut reader = Reader::default();
+    let mut reader = Reader {
+        max_width,
+        scopes: vec![Scope::default()],
+        ..Reader::default()
+    };
     super::mermaid_lines(source, |number, line| reader.line(number, line))?;
     layout_fitted(&reader.finish()?, max_width)
+}
+
+/// The states and transitions of the top level or of one composite state.
+#[derive(Default)]
+struct Scope {
+    flow: Option<Flow>,
+    ids: HashMap<String, usize>,
+    nodes: Vec<BoxNode>,
+    links: Vec<Edge>,
+    /// The composite state this scope draws: its node in the parent scope, name and line.
+    owner: Option<(usize, String, usize)>,
 }
 
 #[derive(Default)]
 struct Reader {
     started: bool,
-    flow: Option<Flow>,
-    ids: HashMap<String, usize>,
-    nodes: Vec<BoxNode>,
-    links: Vec<Edge>,
+    max_width: Option<usize>,
+    /// Open scopes, the top level first.
+    scopes: Vec<Scope>,
+    /// The composite state each named state belongs to, `None` for the top level.
+    homes: HashMap<String, Option<String>>,
+    states: usize,
+    transitions: usize,
     entries: usize,
 }
 
@@ -62,7 +87,23 @@ fn valid_id(name: &str) -> bool {
     !name.is_empty() && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
 }
 
+fn place(owner: Option<&str>) -> String {
+    owner.map_or_else(
+        || "the top level".into(),
+        |name| format!("composite state {name}"),
+    )
+}
+
 impl Reader {
+    fn scope(&mut self) -> &mut Scope {
+        self.scopes.last_mut().expect("the top level stays open")
+    }
+
+    fn owner(&self) -> Option<String> {
+        let (_, name, _) = self.scopes.last()?.owner.as_ref()?;
+        Some(name.clone())
+    }
+
     fn line(&mut self, number: usize, line: &str) -> Result<()> {
         if line.trim_start().starts_with("%%") {
             return Ok(());
@@ -87,18 +128,85 @@ impl Reader {
     }
 
     fn node(&mut self, number: usize, key: &str, label: &str) -> Result<usize> {
-        if let Some(&id) = self.ids.get(key) {
+        // `[*]` is local to each composite, as Mermaid names it after the composite.
+        if !matches!(key, "__start__" | "__end__") {
+            let here = self.owner();
+            let home = self.homes.entry(key.to_owned()).or_insert(here.clone());
+            if *home != here {
+                return Err(format!(
+                    "Line {number}: {key} belongs to {}, not {}; transitions across a composite state's border are not supported",
+                    place(home.as_deref()),
+                    place(here.as_deref())
+                ));
+            }
+        }
+        if let Some(&id) = self.scope().ids.get(key) {
             return Ok(id);
         }
-        if self.nodes.len() == MAX_NODES {
+        if self.states == MAX_NODES {
             return Err(format!(
                 "Line {number}: a state diagram has at most {MAX_NODES} states"
             ));
         }
-        let id = self.nodes.len();
-        self.ids.insert(key.to_owned(), id);
-        self.nodes.push(BoxNode::single(label.to_owned()));
+        self.states += 1;
+        let scope = self.scope();
+        let id = scope.nodes.len();
+        scope.ids.insert(key.to_owned(), id);
+        scope.nodes.push(BoxNode::single(label.to_owned()));
         Ok(id)
+    }
+
+    /// Refuse a description or self-transition on a composite state.
+    fn plain(&mut self, number: usize, id: usize, name: &str) -> Result<()> {
+        let node = &self.scope().nodes[id];
+        if node.body.is_empty() {
+            return Ok(());
+        }
+        Err(format!(
+            "Line {number}: {name} is a composite state, which is drawn without descriptions or transitions to itself"
+        ))
+    }
+
+    fn open(&mut self, number: usize, id: usize, name: &str) -> Result<()> {
+        let node = &self.scope().nodes[id];
+        if !node.body.is_empty() {
+            return Err(format!(
+                "Line {number}: composite state {name} is already defined"
+            ));
+        }
+        if node.sections.len() > 1 || node.self_loop.is_some() {
+            return Err(format!(
+                "Line {number}: {name} is a composite state, which is drawn without descriptions or transitions to itself"
+            ));
+        }
+        self.scopes.push(Scope {
+            owner: Some((id, name.to_owned(), number)),
+            ..Scope::default()
+        });
+        Ok(())
+    }
+
+    /// Lay out the composite state `}` closes on its own and draw it inside its box.
+    fn close(&mut self, number: usize) -> Result<()> {
+        let Some((id, name, line)) = self.scope().owner.take() else {
+            return Err(format!("Line {number}: }} closes no composite state"));
+        };
+        let scope = self.scopes.pop().expect("a composite's scope");
+        if scope.nodes.is_empty() {
+            return Err(format!("Line {line}: composite state {name} has no states"));
+        }
+        let graph = Graph {
+            kind: "state diagram",
+            flow: scope.flow.unwrap_or(Flow::Down),
+            nodes: scope.nodes,
+            links: scope.links,
+        };
+        // The box's border and padding take 4 columns.
+        let inner = self.max_width.map(|width| width.saturating_sub(4).max(1));
+        let frame = layout_fitted(&graph, inner)
+            .map_err(|err| format!("Line {line}: composite state {name}: {err}"))?;
+        self.scope().nodes[id].body = frame.text().lines().map(str::to_owned).collect();
+        Ok(())
     }
 
     fn endpoint(&mut self, number: usize, raw: &str, start_side: bool) -> Result<usize> {
@@ -116,6 +224,9 @@ impl Reader {
     }
 
     fn statement(&mut self, number: usize, stmt: &str) -> Result<()> {
+        if stmt == "}" {
+            return self.close(number);
+        }
         let first = stmt.split_whitespace().next().unwrap_or_default();
         if matches!(first, "classDef" | "class" | "style") {
             return Ok(());
@@ -131,11 +242,16 @@ impl Reader {
                     "Line {number}: unexpected text after direction {dir}"
                 ));
             }
-            self.flow = Some(parse_direction(number, dir)?);
+            self.scope().flow = Some(parse_direction(number, dir)?);
             return Ok(());
         }
         if let Some((left, right)) = stmt.split_once("-->") {
             return self.transition(number, left, right);
+        }
+        if stmt.starts_with("--") && self.scopes.len() > 1 {
+            return Err(format!(
+                "Line {number}: concurrent regions (--) in a composite state are not supported"
+            ));
         }
         if first == "state" {
             return self.state_decl(number, stmt[5..].trim());
@@ -151,12 +267,14 @@ impl Reader {
             }
             let desc = decode(number, desc.trim())?;
             let id = self.node(number, name, name)?;
+            self.plain(number, id, name)?;
             if !desc.is_empty() {
                 count_entry(&mut self.entries, number, "a state diagram", "descriptions")?;
-                if self.nodes[id].sections.len() == 1 {
-                    self.nodes[id].sections.push(vec![desc]);
+                let node = &mut self.scope().nodes[id];
+                if node.sections.len() == 1 {
+                    node.sections.push(vec![desc]);
                 } else {
-                    self.nodes[id].sections[1].push(desc);
+                    node.sections[1].push(desc);
                 }
             }
             return Ok(());
@@ -171,9 +289,23 @@ impl Reader {
     }
 
     fn state_decl(&mut self, number: usize, rest: &str) -> Result<()> {
-        if rest.contains('{') {
-            return Err(format!("Line {number}: composite states are not supported"));
+        let (rest, composite) = match rest.strip_suffix('{') {
+            Some(name) => (name.trim_end(), true),
+            None => (rest, false),
+        };
+        if rest.contains(['{', '}']) {
+            return Err(format!(
+                "Line {number}: a composite state opens with 'state Name {{' and closes with '}}' on a later line"
+            ));
         }
+        let (name, id) = self.state_name(number, rest)?;
+        if composite {
+            self.open(number, id, name)?;
+        }
+        Ok(())
+    }
+
+    fn state_name<'a>(&mut self, number: usize, rest: &'a str) -> Result<(&'a str, usize)> {
         if let Some(after_quote) = rest.strip_prefix('"') {
             let (label, tail) = after_quote
                 .split_once('"')
@@ -193,16 +325,15 @@ impl Reader {
             }
             let decoded = decode(number, label)?;
             let id = self.node(number, name, &decoded)?;
-            self.nodes[id].sections[0][0] = decoded;
-            return Ok(());
+            self.scope().nodes[id].sections[0][0] = decoded;
+            return Ok((name, id));
         }
         if !valid_id(rest) {
             return Err(format!(
                 "Line {number}: a state is named with ASCII letters, digits and _, not '{rest}'"
             ));
         }
-        self.node(number, rest, rest)?;
-        Ok(())
+        Ok((rest, self.node(number, rest, rest)?))
     }
 
     fn transition(&mut self, number: usize, left: &str, right: &str) -> Result<()> {
@@ -213,16 +344,18 @@ impl Reader {
         let from = self.endpoint(number, left, true)?;
         let to = self.endpoint(number, target, false)?;
         if from == to {
+            self.plain(number, from, left.trim())?;
             count_entry(&mut self.entries, number, "a state diagram", "descriptions")?;
-            self.nodes[from].add_self_loop(&label);
+            self.scope().nodes[from].add_self_loop(&label);
             return Ok(());
         }
-        if self.links.len() == MAX_LINKS {
+        if self.transitions == MAX_LINKS {
             return Err(format!(
                 "Line {number}: a state diagram has at most {MAX_LINKS} transitions"
             ));
         }
-        self.links.push(Edge {
+        self.transitions += 1;
+        self.scope().links.push(Edge {
             from,
             to,
             text: if label.is_empty() {
@@ -238,18 +371,24 @@ impl Reader {
         Ok(())
     }
 
-    fn finish(self) -> Result<Graph> {
+    fn finish(mut self) -> Result<Graph> {
         if !self.started {
             return Err("A state diagram starts with stateDiagram-v2 or stateDiagram".into());
         }
-        if self.nodes.is_empty() {
+        let top = self.scopes.pop().expect("the top level stays open");
+        if let Some((_, name, line)) = top.owner {
+            return Err(format!(
+                "Line {line}: composite state {name} has no closing }}"
+            ));
+        }
+        if top.nodes.is_empty() {
             return Err("A state diagram needs at least one state".into());
         }
         Ok(Graph {
             kind: "state diagram",
-            flow: self.flow.unwrap_or(Flow::Down),
-            nodes: self.nodes,
-            links: self.links,
+            flow: top.flow.unwrap_or(Flow::Down),
+            nodes: top.nodes,
+            links: top.links,
         })
     }
 }
