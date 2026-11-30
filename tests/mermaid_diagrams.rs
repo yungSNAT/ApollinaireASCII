@@ -113,7 +113,7 @@ fn state_diagram_refuses_invalid_syntax_and_limits() {
         ),
         (
             "stateDiagram-v2\n  state Composite {",
-            "Line 2: composite states are not supported",
+            "Line 2: composite state Composite has no closing }",
         ),
         (
             "stateDiagram-v2\n  state \"unclosed",
