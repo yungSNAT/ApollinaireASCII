@@ -203,6 +203,7 @@ impl ClassEntry {
         BoxNode {
             sections,
             self_loop: self.self_loop,
+            body: Vec::new(),
         }
     }
 }
@@ -397,6 +398,7 @@ impl Reader {
             let mut node = BoxNode {
                 sections: Vec::new(),
                 self_loop: self.classes[from].self_loop.take(),
+                body: Vec::new(),
             };
             node.add_self_loop(&edge_text);
             self.classes[from].self_loop = node.self_loop;
