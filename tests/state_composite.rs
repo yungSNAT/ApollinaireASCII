@@ -7,7 +7,7 @@
 
 use apollinaire_ascii::diagram::{mermaid_with_max_width, state_diagram};
 
-/// Checks that `inner`'s rows sit, centred, inside a box titled `title` in `outer`, and returns
+/// Checks that `inner`'s rows sit, centred, under a ruled-off title in a box in `outer`, and returns
 /// the box's top and bottom rows and its left and right columns.
 fn framed(outer: &str, title: &str, inner: &str) -> (usize, usize, usize, usize) {
     let rows: Vec<&str> = outer.lines().collect();
@@ -30,7 +30,9 @@ fn framed(outer: &str, title: &str, inner: &str) -> (usize, usize, usize, usize)
                 && cut(r - 3) == Some(rule.as_str())
                 && cut(r - 2) == Some(format!("|{title:^inside$}|").as_str())
                 && cut(r - 1) == Some(rule.as_str())
-                && cut(r + body.len()) == Some(rule.as_str())
+                // A transition leaving the box marks its port on the bottom edge with `+`.
+                && cut(r + body.len()).map(|edge| edge.replace('+', "-"))
+                    == Some("-".repeat(inside + 2))
             {
                 return (r - 3, r + body.len(), left, right);
             }
