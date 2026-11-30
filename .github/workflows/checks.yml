@@ -281,8 +281,17 @@ jobs:
         run: brew install emacs
       - name: Install Chocolatey's Emacs
         if: matrix.emacs == 'choco'
+        # The Chocolatey feed times out at times (HTTP 504) and the run then finds no emacs, so
+        # the install is tried 3 times and counts only once the emacs shim exists.
         run: |
-          choco install emacs --no-progress -y --require-checksums
+          for attempt in 1 2 3; do
+            choco install emacs --no-progress -y --require-checksums && [ -e C:/ProgramData/chocolatey/bin/emacs.exe ] && break
+            if [ "$attempt" = 3 ]; then
+              echo "::error::Chocolatey did not install Emacs in 3 attempts"
+              exit 1
+            fi
+            sleep 60
+          done
           echo "C:/ProgramData/chocolatey/bin" >> "$GITHUB_PATH"
       - run: cargo build --locked --bin apollinaire
       - run: cargo run --locked --quiet --manifest-path xtask/Cargo.toml -- editors "target/debug/apollinaire${{ runner.os == 'Windows' && '.exe' || '' }}"
