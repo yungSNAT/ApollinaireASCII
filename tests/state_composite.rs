@@ -57,7 +57,7 @@ fn a_composite_state_holds_its_own_states_and_start_and_end_inside_a_titled_box(
     // The transitions into and out of the composite meet its box.
     let rows: Vec<&str> = outer.lines().collect();
     assert!(rows[top - 1][left..=right].contains('v'), "{outer}");
-    assert!(rows[bottom + 1][left..=right].contains('|'), "{outer}");
+    assert!(rows[bottom + 1][left..=right].contains('v'), "{outer}");
 }
 
 #[test]
