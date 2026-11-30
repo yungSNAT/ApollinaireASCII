@@ -57,9 +57,23 @@ fn markdown_blocks_take_mermaid_fences_only() {
     );
 }
 
+/// A Mermaid checkout with one fixture under `e2e/diagrams/all` for each family apollinaire
+/// draws, bar `skip`.
+fn checkout(name: &str, skip: &str) -> crate::shared::TempDir {
+    let temp = crate::shared::TempDir::new(name).unwrap();
+    let all = temp.0.join("e2e/diagrams/all");
+    fs::create_dir_all(&all).unwrap();
+    for (first, family) in FAMILIES {
+        if *family != skip {
+            fs::write(all.join(format!("{first}.mmd")), first).unwrap();
+        }
+    }
+    temp
+}
+
 #[test]
 fn the_corpus_reads_fixtures_specs_and_pages_and_skips_other_kinds() {
-    let temp = crate::shared::TempDir::new("xtask-corpus").unwrap();
+    let temp = checkout("xtask-corpus", "");
     let root = &temp.0;
     let specs = root.join("e2e/rendering/sub");
     let fixtures = root.join("e2e/diagrams/pie/pr");
@@ -83,6 +97,7 @@ fn the_corpus_reads_fixtures_specs_and_pages_and_skips_other_kinds() {
     let places: Vec<_> = diagrams
         .iter()
         .map(|d| (d.place.as_str(), d.family))
+        .filter(|(place, _)| !place.starts_with("e2e/diagrams/all/"))
         .collect();
     assert_eq!(
         places,
@@ -94,6 +109,27 @@ fn the_corpus_reads_fixtures_specs_and_pages_and_skips_other_kinds() {
         ]
     );
     assert!(missing.is_err());
+}
+
+#[test]
+fn the_corpus_fails_naming_a_source_or_family_with_no_diagram() {
+    let temp = checkout("xtask-corpus-gap", "mindmap");
+    let root = &temp.0;
+    let specs = root.join("e2e/rendering");
+    let pages = root.join("packages/mermaid/src/docs/syntax");
+    for dir in [&specs, &pages] {
+        fs::create_dir_all(dir).unwrap();
+    }
+    fs::write(specs.join("a.spec.js"), "t(`pie\n  \"a\" : 1`);\n").unwrap();
+    fs::write(pages.join("p.md"), "```js\nx\n```\n").unwrap();
+    assert_eq!(
+        corpus(root),
+        Err("packages/mermaid/src/docs/syntax: no diagrams found".into())
+    );
+    fs::write(pages.join("p.md"), "```mermaid\npie\n```\n").unwrap();
+    assert_eq!(corpus(root), Err("no mindmap diagrams found".into()));
+    fs::write(pages.join("p.md"), "```mermaid\nmindmap\n  root\n```\n").unwrap();
+    assert!(corpus(root).is_ok());
 }
 
 #[test]
@@ -115,12 +151,12 @@ fn a_run_is_ran_refused_with_its_reason_failed_or_hung() {
             b"",
             "apollinaire: Line 2: no\tsubgraphs\n"
         ),
-        (Outcome::Refused, "Line 2: no subgraphs".into())
+        (Outcome::Refused, String::new())
     );
     // An input over the size limit is refused before all of it is read.
     assert_eq!(
         classify(Some(1), false, false, b"", "apollinaire: too big\n"),
-        (Outcome::Refused, "too big".into())
+        (Outcome::Refused, String::new())
     );
     assert_eq!(failed(Some(0), true, " \n", ""), "empty output");
     assert_eq!(
@@ -205,4 +241,27 @@ fn a_check_prints_each_failure_as_found_and_stops_after_3_hangs() {
     assert!(out.is_empty());
     let broken = check(&diagrams, |_| Err("Cannot run x".into()), &mut out);
     assert_eq!(broken, Err("Cannot run x".into()));
+}
+
+#[test]
+fn a_check_stops_early_after_10_failures() {
+    let diagrams: Vec<_> = (0..12)
+        .map(|n| Diagram {
+            place: n.to_string(),
+            family: "pie",
+            text: String::new(),
+        })
+        .collect();
+    let (mut out, mut runs) = (Vec::new(), 0);
+    let result = check(
+        &diagrams,
+        |_| {
+            runs += 1;
+            Ok((Outcome::Failed, "exit 2".into()))
+        },
+        &mut out,
+    );
+    assert_eq!(result, Err("stopped early after 10 failures".into()));
+    assert_eq!(runs, 10);
+    assert_eq!(String::from_utf8(out).unwrap().lines().count(), 10);
 }
