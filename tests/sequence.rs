@@ -427,8 +427,15 @@ fn entities_are_text_and_as_reads_in_any_case() {
         ]
         .join("\n")
     );
-    // A code Mermaid does not decode, such as a hexadecimal one, stays as written.
-    assert!(drawn("sequenceDiagram\n  A->>B: #x3B; #55296;").contains("| #x3B; #55296; |"));
+    // Mermaid draws a hexadecimal code as `&x3B;` and one naming no character as U+FFFD.
+    assert_eq!(
+        refused("sequenceDiagram\n  A->>B: #x3B; #55296;"),
+        "Line 2: write #x3B; in decimal, as Mermaid draws it as &x3B;"
+    );
+    assert_eq!(
+        refused("sequenceDiagram\n  A->>B: #55296;"),
+        "Line 2: remove #55296;, which names no character (Mermaid draws U+FFFD)"
+    );
     for entity in ["#9829;", "#heart;"] {
         assert_eq!(
             refused(&format!("sequenceDiagram\n  A->>B: {entity}")),

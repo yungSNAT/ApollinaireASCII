@@ -446,3 +446,51 @@ fn er_diagram_refuses_invalid_syntax_and_limits() {
             .contains("4096 attributes")
     );
 }
+
+#[test]
+fn every_diagram_refuses_entity_codes_mermaid_draws_as_other_text() {
+    // Mermaid 12.3.0's `encodeEntities` turns every `#\w+;` into `&...;` before parsing, so a
+    // hexadecimal code shows as `&x3B;` and a decimal code naming no character as U+FFFD.
+    for template in [
+        "sequenceDiagram\n  A->>B: x CODE",
+        "stateDiagram-v2\n  A --> B : x CODE",
+        "classDiagram\n  A --> B : x CODE",
+        "erDiagram\n  A ||--o{ B : \"x CODE\"",
+        "gantt\n  title x CODE\n  T :2026-01-01, 1d",
+        "pie\n  \"x CODE\" : 1",
+        "journey\n  section x CODE\n  T: 5: A",
+        "timeline\n  2026 : x CODE",
+        "mindmap\n  x CODE",
+        "gitGraph\n  commit id: \"x CODE\"",
+    ] {
+        for (code, message) in [
+            (
+                "#x3B;",
+                "write #x3B; in decimal, as Mermaid draws it as &x3B;",
+            ),
+            (
+                "#X3b;",
+                "write #X3b; in decimal, as Mermaid draws it as &X3b;",
+            ),
+            (
+                "#55296;",
+                "remove #55296;, which names no character (Mermaid draws U+FFFD)",
+            ),
+            (
+                "#1114112;",
+                "remove #1114112;, which names no character (Mermaid draws U+FFFD)",
+            ),
+            (
+                "#99999999999;",
+                "remove #99999999999;, which names no character (Mermaid draws U+FFFD)",
+            ),
+        ] {
+            let source = template.replace("CODE", code);
+            assert_eq!(
+                mermaid(&source).unwrap_err(),
+                format!("Line 2: {message}"),
+                "{source}"
+            );
+        }
+    }
+}
