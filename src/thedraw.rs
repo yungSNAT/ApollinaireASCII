@@ -182,18 +182,27 @@ fn glyph(data: &[u8], offset: usize, kind: Kind, taken: &mut usize) -> Result<Ve
                 column = 0;
                 continue;
             }
-            // An end marker draws nothing and takes no cell.
-            b'&' => continue,
-            0xff => b' ',
-            _ if kind == Kind::Outline => outline(byte),
-            _ => ascii(byte),
+            // A & that ends its row is TheDraw's descender mark: it draws nothing and takes no
+            // cell. Any other & is drawn.
+            b'&' if matches!(
+                data.get(at + usize::from(kind == Kind::Colour)),
+                Some(0 | b'\r')
+            ) =>
+            {
+                None
+            }
+            0xff => Some(b' '),
+            _ if kind == Kind::Outline => Some(outline(byte)),
+            _ => Some(ascii(byte)),
         };
         if kind == Kind::Colour {
-            // Each colour cell is followed by its colour, which ASCII drops.
+            // Each colour cell, a descender mark included, is followed by its colour, which
+            // ASCII drops.
             data.get(at)
                 .ok_or("runs past the end of the font's glyphs")?;
             at += 1;
         }
+        let Some(cell) = cell else { continue };
         // Real fonts draw descenders below the height they claim, so the glyph grows to the
         // rows it draws, each charged as a claimed one is.
         while rows.len() <= row {
