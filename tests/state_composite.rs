@@ -5,7 +5,7 @@
 //! transition across its border: its states laid out on their own, top to bottom unless its
 //! own `direction` says otherwise, inside a frame titled with its name.
 
-use apollinaire_ascii::diagram::{mermaid_with_max_width, state_diagram};
+use apollinaire_ascii::diagram::{mermaid, mermaid_with_max_width, state_diagram};
 
 /// Checks that `inner`'s rows sit, centred, under a ruled-off title in a box in `outer`, and returns
 /// the box's top and bottom rows and its left and right columns.
@@ -111,17 +111,101 @@ fn max_width_fits_a_composite_inside_its_border() {
     framed(&fitted, "C", &inner);
     assert_eq!(
         mermaid_with_max_width("stateDiagram-v2\nstate C {\nA --> B\n}\n", 8).unwrap_err(),
-        "Line 2: composite state C: The state diagram cannot fit within 4 columns"
+        "Line 2: composite state C cannot fit within 8 columns"
     );
 }
 
 #[test]
+fn max_width_leaves_each_composite_the_width_inside_its_parents_borders() {
+    // At 40 columns, I (2 deep) gets 32 and O (1 deep) 36: each border takes 4.
+    let state = "state \"aaaa bbbb cccc dddd eeee ffff gggg hhhh iiii jjjj\" as A";
+    let fitted = mermaid_with_max_width(
+        &format!("stateDiagram-v2\nstate O {{\nstate I {{\n{state}\n}}\n}}"),
+        40,
+    )
+    .unwrap()
+    .text();
+    assert!(fitted.lines().all(|row| row.len() <= 40), "{fitted}");
+    let fit = |source: String, width| mermaid_with_max_width(&source, width).unwrap().text();
+    framed(&fitted, "I", &fit(format!("stateDiagram-v2\n{state}"), 32));
+    framed(
+        &fitted,
+        "O",
+        &fit(format!("stateDiagram-v2\nstate I {{\n{state}\n}}"), 36),
+    );
+}
+
+#[test]
+fn composite_states_nest_at_most_11_deep_as_mermaid_lays_them_out_on_their_own() {
+    let nested = |depth: usize| {
+        let open: String = (1..=depth).map(|i| format!("state S{i} {{\n")).collect();
+        format!(
+            "stateDiagram-v2\n{open}direction LR\nA --> B\n{}",
+            "}\n".repeat(depth)
+        )
+    };
+    state_diagram(&nested(11)).unwrap();
+    assert_eq!(
+        state_diagram(&nested(12)).unwrap_err(),
+        "Line 13: composite states nest at most 11 deep"
+    );
+    // A composite past the canvas limit is refused with its own line.
+    let chain: String = (0..100).map(|i| format!("S{i} --> S{}\n", i + 1)).collect();
+    let refusal = state_diagram(&format!("stateDiagram-v2\nstate C {{\n{chain}}}")).unwrap_err();
+    assert!(
+        refusal.starts_with("Line 2: composite state C: "),
+        "{refusal}"
+    );
+}
+
+#[test]
+fn state_and_transition_limits_count_every_composite() {
+    // 2 states in C, C and 1022 more at the top level make 1025.
+    let states: String = (0..1022).map(|i| format!("S{i}\n")).collect();
+    assert_eq!(
+        state_diagram(&format!(
+            "stateDiagram-v2\nstate C {{\nA --> B\n}}\n{states}"
+        ))
+        .unwrap_err(),
+        "Line 1026: a state diagram has at most 1024 states"
+    );
+    let links = "X --> Y\n".repeat(4096);
+    assert_eq!(
+        state_diagram(&format!(
+            "stateDiagram-v2\nstate C {{\nA --> B\n}}\n{links}"
+        ))
+        .unwrap_err(),
+        "Line 4100: a state diagram has at most 4096 transitions"
+    );
+}
+
+#[test]
+fn start_and_end_are_apart_from_states_named_like_them() {
+    let outer = drawn("stateDiagram-v2\n  [*] --> __start__\n  __end__ --> [*]");
+    assert_eq!(outer.matches("| (*) |").count(), 2, "{outer}");
+    assert!(outer.contains("| __start__ |"), "{outer}");
+    assert!(outer.contains("| __end__ |"), "{outer}");
+}
+
+#[test]
 fn composite_states_refuse_what_they_cannot_draw_as_mermaid_does() {
-    const CROSSING: &str = "transitions across a composite state's border are not supported";
+    const CROSSING: &str = "naming a state across a composite state's border is not supported";
     for (source, expected) in [
         (
             "stateDiagram-v2\n  state C {\n    A --> B\n  }\n  A --> D",
             format!("Line 5: A belongs to composite state C, not the top level; {CROSSING}"),
+        ),
+        (
+            "stateDiagram-v2\n  state C {\n    A --> B\n  }\n  A : note",
+            format!("Line 5: A belongs to composite state C, not the top level; {CROSSING}"),
+        ),
+        (
+            "stateDiagram-v2\n  state C {\n    __end__ --> B\n  }\n  A --> __end__",
+            format!("Line 5: __end__ belongs to composite state C, not the top level; {CROSSING}"),
+        ),
+        (
+            "stateDiagram-v2\n  state C { A --> B }",
+            "Line 2: a composite state opens with 'state Name {' and closes with '}' on a later line".into(),
         ),
         (
             "stateDiagram-v2\n  A --> B\n  state C {\n    A --> D\n  }",
@@ -174,4 +258,168 @@ fn composite_states_refuse_what_they_cannot_draw_as_mermaid_does() {
     ] {
         assert_eq!(state_diagram(source).unwrap_err(), expected, "{source:?}");
     }
+}
+
+/// State diagrams without composite states, each drawn as before composites were read:
+/// `(source, --max-width, rows)`.
+const UNCHANGED: &[(&str, Option<usize>, &[&str])] = &[
+    (
+        "\n%% State machine for order lifecycle\nstateDiagram-v2\n  state \"Waiting for review\" as Idle\n  Idle : queued in inbox\n  Idle : awaiting approval\n  Idle :\n  [*] --> Idle\n  Idle --> Active : start\n  Active --> Active : retry\n  Active --> Active : tick\n  Active --> Active\n  Wait --> Wait\n  Wait --> Wait : wake\n  Quiet --> Quiet\n  Active --> Done : finish\n  Done --> [*]\n  state Archived\n  classDef dim fill:#eee\n  class Idle dim\n  style Done stroke:#333\n",
+        None,
+        &[
+            "       +-----+  +------+--+       +-------+--+  +----------+",
+            "       | (*) |  | Wait |  | wake  | Quiet |  |  | Archived |",
+            "       +--+--+  +------+<-+       +-------+<-+  +----------+",
+            "          v                                                 ",
+            "+--------------------+                                      ",
+            "| Waiting for review |                                      ",
+            "+--------------------+                                      ",
+            "| queued in inbox    |                                      ",
+            "| awaiting approval  |                                      ",
+            "+---------+----------+                                      ",
+            "          |                                                 ",
+            "        start                                               ",
+            "          v                                                 ",
+            "      +--------+--+                                         ",
+            "      | Active |  | retry, tick                             ",
+            "      +---+----+<-+                                         ",
+            "          |                                                 ",
+            "        finish                                              ",
+            "          v                                                 ",
+            "       +------+                                             ",
+            "       | Done |                                             ",
+            "       +--+---+                                             ",
+            "          v                                                 ",
+            "       +-----+                                              ",
+            "       | (*) |                                              ",
+            "       +-----+                                              ",
+        ],
+    ),
+    (
+        "stateDiagram; direction LR\n  [*] --> Ready\n  Ready --> Ready : poll\n  Idle --> Idle\n  Ready --> [*]\n  Standalone\n",
+        None,
+        &[
+            "   +-----+     +-------+ +-----+",
+            "   | (*) +---->| Ready +>| (*) |",
+            "   +-----+     ++------+ +-----+",
+            "                | ^             ",
+            "   +------+     +-+ poll        ",
+            "   | Idle |                     ",
+            "   ++-----+                     ",
+            "    | ^                         ",
+            "    +-+                         ",
+            "                                ",
+            "+------------+                  ",
+            "| Standalone |                  ",
+            "+------------+                  ",
+        ],
+    ),
+    (
+        "stateDiagram-v2\n  direction BT\n  A --> B : a#59;b\n",
+        None,
+        &[
+            "+---+", "| B |", "+---+", "  ^  ", " a;b ", "  |  ", "+-+-+", "| A |", "+---+",
+        ],
+    ),
+    (
+        "stateDiagram-v2\n  direction RL\n  A --> B\n",
+        None,
+        &["+---+ +---+", "| B |<+ A |", "+---+ +---+"],
+    ),
+    (
+        "stateDiagram-v2\n  [*] --> Idle\n  Idle --> Done : finish",
+        None,
+        &[
+            "+-----+ ", "| (*) | ", "+--+--+ ", "   v    ", "+------+", "| Idle |", "+--+---+",
+            "   |    ", " finish ", "   v    ", "+------+", "| Done |", "+------+",
+        ],
+    ),
+    (
+        "stateDiagram-v2\n  [*] --> Active\n  Active : waiting for incoming network packets\n  Active --> Active : exponential_backoff_retry\n  Active --> [*]",
+        Some(20),
+        &[
+            " +-----+            ",
+            " | (*) |            ",
+            " +--+--+            ",
+            "    v               ",
+            "+--------+--+       ",
+            "| Active |  | expo..",
+            "+--------+  |       ",
+            "| waitin |  |       ",
+            "| g for  |  |       ",
+            "| incomi |  |       ",
+            "| ng     |  |       ",
+            "| networ |  |       ",
+            "| k      |  |       ",
+            "| packet |  |       ",
+            "| s      |  |       ",
+            "+---+----+<-+       ",
+            "    v               ",
+            " +-----+            ",
+            " | (*) |            ",
+            " +-----+            ",
+        ],
+    ),
+    (
+        "stateDiagram-v2\n  A --> A : retry_now",
+        Some(10),
+        &["+---+--+  ", "| A |  | r", "+---+<-+  "],
+    ),
+    (
+        "stateDiagram-v2\n  direction LR\n  [*] --> Alpha\n  Alpha --> Bravo : go on\n  Bravo --> [*]",
+        Some(20),
+        &[
+            " +-----+ ",
+            " | (*) | ",
+            " +--+--+ ",
+            "    v    ",
+            "+-------+",
+            "| Alpha |",
+            "+---+---+",
+            "    |    ",
+            "  go on  ",
+            "    v    ",
+            "+-------+",
+            "| Bravo |",
+            "+---+---+",
+            "    v    ",
+            " +-----+ ",
+            " | (*) | ",
+            " +-----+ ",
+        ],
+    ),
+    (
+        "stateDiagram-v2\n  state \"set } done\" as X\n  [*] --> X\n  X --> [*]",
+        None,
+        &[
+            "   +-----+    ",
+            "   | (*) |    ",
+            "   +--+--+    ",
+            "      v       ",
+            "+------------+",
+            "| set } done |",
+            "+-----+------+",
+            "      v       ",
+            "   +-----+    ",
+            "   | (*) |    ",
+            "   +-----+    ",
+        ],
+    ),
+];
+
+#[test]
+fn diagrams_without_composite_states_draw_as_before() {
+    let mut changed = Vec::new();
+    for &(source, width, rows) in UNCHANGED {
+        let drawn = width
+            .map_or_else(|| mermaid(source), |w| mermaid_with_max_width(source, w))
+            .map(|frame| frame.text());
+        let lines = drawn
+            .as_deref()
+            .map(|text| text.lines().collect::<Vec<_>>());
+        if lines.as_deref() != Ok(rows) {
+            changed.push(format!("{source:?} at {width:?}:\n{lines:?}"));
+        }
+    }
+    assert!(changed.is_empty(), "{}", changed.join("\n"));
 }
