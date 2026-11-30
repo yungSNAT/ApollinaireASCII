@@ -783,14 +783,15 @@ fn flowchart_text_mermaid_draws_differently_is_refused() {
             "a $$ b $$",
             "text holding $$ twice is drawn by Mermaid as maths; put a space between 2 of the $",
         ),
-        // A hexadecimal code, which Mermaid shows as `&x3B;`.
+        // A hexadecimal code, which Mermaid shows as `&x3B;` (`#x3B` where a style rewrite drops
+        // its `;`).
         (
             "x #x3B; y",
-            "write #x3B; in decimal, as Mermaid draws it as &x3B;",
+            "write #x3B; in decimal; Mermaid draws no hexadecimal code as its character",
         ),
         (
             "#X3b;",
-            "write #X3b; in decimal, as Mermaid draws it as &X3b;",
+            "write #X3b; in decimal; Mermaid draws no hexadecimal code as its character",
         ),
         // A decimal code naming no character, which Mermaid shows as U+FFFD.
         (
