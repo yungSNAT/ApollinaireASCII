@@ -199,8 +199,8 @@ jobs:
           cargo test --locked --test conpty -- --ignored exported_programs --nocapture
 
   # Mermaid's own examples (its syntax pages and rendering tests, MIT, cloned at a pinned
-  # release and not kept) drawn one by one: counts drawn, refused and wrong per family, and
-  # fails on a panic, a hang, empty output or a refusal with no reason.
+  # release and not kept) run one by one: fails on a panic, a hang, empty output, a refusal
+  # with no reason or unread input, and prints only those diagrams and whether it passed.
   mermaid-corpus:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -224,13 +224,7 @@ jobs:
           git -C "$RUNNER_TEMP/mermaid" sparse-checkout set e2e packages/mermaid/src/docs/syntax
           test "$(git -C "$RUNNER_TEMP/mermaid" rev-parse HEAD)" = "$MERMAID_COMMIT"
       - run: cargo build --locked --bin apollinaire
-      - run: cargo run --locked --quiet --manifest-path xtask/Cargo.toml -- mermaid-corpus target/debug/apollinaire "$RUNNER_TEMP/mermaid" mermaid-corpus.tsv | tee -a "$GITHUB_STEP_SUMMARY"
-      - if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: mermaid-corpus
-          path: mermaid-corpus.tsv
-          if-no-files-found: ignore
+      - run: cargo run --locked --quiet --manifest-path xtask/Cargo.toml -- mermaid-corpus target/debug/apollinaire "$RUNNER_TEMP/mermaid"
 
   # The Neovim plugin and Emacs package in editors/, run headless against this build with
   # Neovim 0.10.4, the oldest the plugin supports: on Linux with Ubuntu 24.04's Emacs 29.3 and

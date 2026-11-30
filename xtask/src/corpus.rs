@@ -1,17 +1,16 @@
 // Copyright 2026 Ryan Duguid
 // SPDX-License-Identifier: MIT
 
-//! `mermaid-corpus`: draw every diagram of a family apollinaire draws in a Mermaid checkout's
-//! own examples with `apollinaire diagram -`, and report per source and family how many it drew,
-//! refused with a reason, or got wrong (a panic or other crash, no result within the hang limit,
-//! empty output or a refusal with no reason). The sources are the examples on Mermaid's syntax
-//! pages (`packages/mermaid/src/docs/syntax`) and its rendering tests (the `.mmd` fixtures under
-//! `e2e/diagrams` and the diagrams in the `e2e/rendering` specs). The checkout is read, not
-//! copied: CI clones Mermaid (MIT) at a pinned release, and the report names its commit.
+//! `mermaid-corpus`: run `apollinaire diagram -` on every diagram of a family apollinaire draws
+//! in a Mermaid checkout's own examples, and fail if any run fails: a panic or other crash, no
+//! result within the hang limit, empty output, a refusal with no reason or input left unread.
+//! Each failure is printed as it is found; nothing else is counted or printed. The sources are
+//! the examples on Mermaid's syntax pages (`packages/mermaid/src/docs/syntax`) and its rendering
+//! tests (the `.mmd` fixtures under `e2e/diagrams` and the diagrams in the `e2e/rendering`
+//! specs). The checkout is read, not copied: CI clones Mermaid (MIT) at a pinned release.
 use std::{
-    collections::BTreeMap,
     fs,
-    io::{Read, Write},
+    io::{self, Read, Write},
     path::{Path, PathBuf},
     process::{Command, Stdio},
     thread::{self, JoinHandle},
@@ -38,6 +37,10 @@ const FAMILIES: &[(&str, &str)] = &[
 /// How long one diagram may take before it counts as a hang.
 const HANG: Duration = Duration::from_secs(10);
 
+/// Hangs that end the run early, so a regression that hangs many diagrams fails in under a
+/// minute instead of running to the job's time limit.
+const MAX_HANGS: usize = 3;
+
 /// One diagram from the corpus: where it is and its text.
 #[derive(Debug, PartialEq)]
 pub struct Diagram {
@@ -46,27 +49,28 @@ pub struct Diagram {
     pub text: String,
 }
 
-/// What apollinaire did with one diagram.
+/// What one run of apollinaire did with one diagram.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Outcome {
-    Drawn,
+    Ran,
     Refused,
-    Wrong,
+    Failed,
+    Hung,
 }
 
 /// The family a diagram's first statement names, after front matter, blank lines and `%%`
-/// comments and directives, or `None` for one apollinaire does not draw.
+/// comments and directives, or `None` for one apollinaire does not draw. Leading blank lines
+/// go first, as Mermaid trims the text before it looks for front matter.
 pub fn family(text: &str) -> Option<&'static str> {
-    let mut in_front_matter = false;
-    for (index, line) in text.lines().map(str::trim).enumerate() {
-        if index == 0 && line == "---" {
-            in_front_matter = true;
-            continue;
-        }
-        if in_front_matter {
-            in_front_matter = line != "---";
-            continue;
-        }
+    let mut lines = text
+        .lines()
+        .map(str::trim)
+        .skip_while(|line| line.is_empty())
+        .peekable();
+    if lines.next_if_eq(&"---").is_some() {
+        lines.by_ref().find(|&line| line == "---");
+    }
+    for line in lines {
         if line.is_empty() || line.starts_with("%%") {
             continue;
         }
@@ -83,9 +87,9 @@ pub fn family(text: &str) -> Option<&'static str> {
 }
 
 /// Each JavaScript template literal in `source` with no `${...}` substitution, outside comments,
-/// with the line it starts on. Escapes are read as JavaScript reads them: `\n`, `\t` and `\r` as
-/// those characters, a backslash before a line end as nothing, and any other escaped character
-/// as itself (so `\${` is text, not a substitution).
+/// with the line it starts on. `\n`, `\t` and `\r` become those characters, a backslash before
+/// a line end is dropped, and other escapes lose their backslash (so `\${` is text, not a
+/// substitution).
 pub fn template_literals(source: &str) -> Vec<(usize, String)> {
     let mut found = Vec::new();
     let mut chars = source.chars().peekable();
@@ -186,15 +190,14 @@ fn files(dir: &Path, keep: &dyn Fn(&str) -> bool, out: &mut Vec<PathBuf>) -> Res
     Ok(())
 }
 
-/// The corpus in a Mermaid checkout, in path order: diagrams of the families apollinaire draws,
-/// and the count of diagrams of other kinds.
-pub fn corpus(mermaid: &Path) -> Result<(Vec<Diagram>, usize), String> {
+/// The diagrams of the families apollinaire draws in a Mermaid checkout, in path order.
+pub fn corpus(mermaid: &Path) -> Result<Vec<Diagram>, String> {
     let sources: [(&str, &[&str]); 3] = [
         ("e2e/diagrams", &[".mmd"]),
         ("e2e/rendering", &[".spec.js", ".spec.ts"]),
         ("packages/mermaid/src/docs/syntax", &[".md"]),
     ];
-    let (mut diagrams, mut other) = (Vec::new(), 0);
+    let mut diagrams = Vec::new();
     for (kind, (dir, endings)) in sources.into_iter().enumerate() {
         let mut paths = Vec::new();
         let keep = |path: &str| endings.iter().any(|ending| path.ends_with(ending));
@@ -218,25 +221,24 @@ pub fn corpus(mermaid: &Path) -> Result<(Vec<Diagram>, usize), String> {
             };
             let name = path.strip_prefix(mermaid).unwrap_or(path).to_string_lossy();
             for (line, text) in blocks {
-                match family(&text) {
-                    Some(family) => diagrams.push(Diagram {
+                if let Some(family) = family(&text) {
+                    diagrams.push(Diagram {
                         place: format!("{}:{line}", name.replace('\\', "/")),
                         family,
                         text,
-                    }),
-                    None if text.contains('\n') => other += 1,
-                    None => {}
+                    });
                 }
             }
         }
     }
-    Ok((diagrams, other))
+    Ok(diagrams)
 }
 
 /// Sort one run of `apollinaire diagram -` by its exit code (`None` for a signal), whether it
 /// ran past the hang limit, whether it took all its input, and what it wrote. A refusal is exit 1
-/// with `apollinaire: <reason>` as stderr's first line; a crash keeps 2 lines, which for a panic
-/// are the place and the message.
+/// with `apollinaire: <reason>` as stderr's first line, read or not (an input over the size
+/// limit is refused unread); a crash keeps 2 lines, which for a panic are the place and the
+/// message.
 pub fn classify(
     code: Option<i32>,
     hung: bool,
@@ -248,18 +250,16 @@ pub fn classify(
     let first = lines.next().unwrap_or_default();
     let reason = first.strip_prefix("apollinaire: ").map_or("", str::trim);
     match code {
-        _ if hung => (Outcome::Wrong, format!("hang: no result in {HANG:?}")),
-        _ if !written => (Outcome::Wrong, "stopped reading its input".into()),
-        Some(0) if stdout.iter().any(|b| !b.is_ascii_whitespace()) => {
-            (Outcome::Drawn, String::new())
-        }
-        Some(0) => (Outcome::Wrong, "empty output".into()),
+        _ if hung => (Outcome::Hung, format!("hang: no result in {HANG:?}")),
         Some(1) if !reason.is_empty() => (Outcome::Refused, reason.to_owned()),
+        Some(0) if !written => (Outcome::Failed, "stopped reading its input".into()),
+        Some(0) if stdout.iter().any(|b| !b.is_ascii_whitespace()) => (Outcome::Ran, String::new()),
+        Some(0) => (Outcome::Failed, "empty output".into()),
         _ => {
             let exit = code.map_or("a signal".into(), |code| format!("exit {code}"));
             let second = lines.next().unwrap_or_default();
             let message = format!("{exit}: {first} {second}");
-            (Outcome::Wrong, message.trim_end().to_owned())
+            (Outcome::Failed, message.trim_end().to_owned())
         }
     }
 }
@@ -327,83 +327,49 @@ fn commit(mermaid: &Path) -> String {
         .unwrap_or_else(|| "unknown".into())
 }
 
-/// `docs` for an example on a syntax page, `tests` for a rendering test's diagram.
-fn source(place: &str) -> &'static str {
-    if place.starts_with("packages/") {
-        "docs"
-    } else {
-        "tests"
-    }
-}
-
-/// The Markdown summary: one row per source and family with a total row, then each diagram
-/// apollinaire got wrong.
-pub fn summary(head: &str, rows: &[(&Diagram, Outcome, String)]) -> String {
-    let mut totals: BTreeMap<(&str, &str), [usize; 3]> = BTreeMap::new();
-    for (diagram, outcome, _) in rows {
-        let slot = *outcome as usize;
-        totals
-            .entry((source(&diagram.place), diagram.family))
-            .or_default()[slot] += 1;
-        totals.entry(("all", "all")).or_default()[slot] += 1;
-    }
-    let mut out = format!(
-        "{head}\n\n| Source | Family | Diagrams | Drawn | Refused | Wrong |\n\
-         | --- | --- | ---: | ---: | ---: | ---: |\n"
-    );
-    let all = totals.remove(&("all", "all")).unwrap_or_default();
-    for ((source, family), [drawn, refused, wrong]) in
-        totals.into_iter().chain([(("all", "all"), all)])
-    {
-        let total = drawn + refused + wrong;
-        out.push_str(&format!(
-            "| {source} | {family} | {total} | {drawn} | {refused} | {wrong} |\n"
-        ));
-    }
-    for (diagram, _, message) in rows
-        .iter()
-        .filter(|(_, outcome, _)| *outcome == Outcome::Wrong)
-    {
-        out.push_str(&format!("\nWrong: `{}`: {message}\n", diagram.place));
-    }
-    out
-}
-
-/// Draw the corpus, write the per-diagram report and print the summary; fails if apollinaire
-/// got any diagram wrong.
-pub fn run(apollinaire: &str, mermaid: &Path, report: &Path) -> Result<(), String> {
-    let (diagrams, other) = corpus(mermaid)?;
-    let head = format!(
-        "Mermaid corpus at {}: {} diagrams of drawn families, {other} of other kinds skipped.",
-        commit(mermaid),
-        diagrams.len()
-    );
-    let mut rows = Vec::new();
-    for diagram in &diagrams {
-        let (outcome, message) = draw(apollinaire, &diagram.text)?;
-        rows.push((diagram, outcome, message));
-    }
-    let mut tsv = format!("# {head}\nplace\tfamily\toutcome\tmessage\n");
-    for (diagram, outcome, message) in &rows {
-        let outcome = format!("{outcome:?}").to_lowercase();
-        tsv.push_str(&format!(
-            "{}\t{}\t{outcome}\t{message}\n",
+/// Run `draw` on each diagram, writing each failure to `out` as it is found, and stop after
+/// `MAX_HANGS` hangs; fails if any run failed or hung.
+pub fn check(
+    diagrams: &[Diagram],
+    mut draw: impl FnMut(&str) -> Result<(Outcome, String), String>,
+    out: &mut impl Write,
+) -> Result<(), String> {
+    let (mut failed, mut hangs) = (0, 0);
+    for diagram in diagrams {
+        let (outcome, message) = draw(&diagram.text)?;
+        if matches!(outcome, Outcome::Ran | Outcome::Refused) {
+            continue;
+        }
+        failed += 1;
+        hangs += usize::from(outcome == Outcome::Hung);
+        writeln!(
+            out,
+            "Failed: {} ({}): {message}",
             diagram.place, diagram.family
-        ));
+        )
+        .and_then(|()| out.flush())
+        .map_err(|error| error.to_string())?;
+        if hangs == MAX_HANGS {
+            return Err(format!("stopped after {MAX_HANGS} hangs"));
+        }
     }
-    fs::write(report, tsv).map_err(|error| format!("{}: {error}", report.display()))?;
-    print!("{}", summary(&head, &rows));
-    match rows
-        .iter()
-        .filter(|(_, outcome, _)| *outcome == Outcome::Wrong)
-        .count()
-    {
+    match failed {
         0 => Ok(()),
-        wrong => Err(format!(
-            "apollinaire got {wrong} diagrams wrong; see {}",
-            report.display()
-        )),
+        _ => Err("apollinaire failed on the diagrams above".into()),
     }
+}
+
+/// Run apollinaire on the corpus and print only whether it passed and each diagram it failed on.
+pub fn run(apollinaire: &str, mermaid: &Path) -> Result<(), String> {
+    let diagrams = corpus(mermaid)?;
+    let head = format!("Mermaid corpus at {}", commit(mermaid));
+    if diagrams.is_empty() {
+        return Err(format!("{head}: no diagrams found"));
+    }
+    check(&diagrams, |text| draw(apollinaire, text), &mut io::stdout())
+        .map_err(|error| format!("{head}: {error}"))?;
+    println!("{head}: passed");
+    Ok(())
 }
 
 #[cfg(test)]

@@ -14,6 +14,17 @@ fn a_family_is_named_by_the_first_statement_after_front_matter_and_comments() {
     assert_eq!(family("stateDiagram-v2\n[*] --> A"), Some("state"));
     assert_eq!(family("timeline\n  title T"), Some("timeline"));
     assert_eq!(family("sankey-beta\na,b,1"), None);
+    // Mermaid trims the text first, so front matter may follow blank lines.
+    assert_eq!(
+        family(
+            "
+  ---
+title: x
+---
+pie"
+        ),
+        Some("pie")
+    );
     assert_eq!(family("graphic"), None);
     assert_eq!(family(""), None);
 }
@@ -47,7 +58,7 @@ fn markdown_blocks_take_mermaid_fences_only() {
 }
 
 #[test]
-fn the_corpus_reads_fixtures_specs_and_pages_and_counts_other_kinds() {
+fn the_corpus_reads_fixtures_specs_and_pages_and_skips_other_kinds() {
     let temp = crate::shared::TempDir::new("xtask-corpus").unwrap();
     let root = &temp.0;
     let specs = root.join("e2e/rendering/sub");
@@ -67,7 +78,7 @@ fn the_corpus_reads_fixtures_specs_and_pages_and_counts_other_kinds() {
     fs::write(specs.join("b.spec.ts"), "t(`timeline\n  2026 : a`);\n").unwrap();
     fs::write(specs.join("a.js"), "t(`pie\n`);").unwrap();
     fs::write(pages.join("p.md"), "```mermaid\nmindmap\n  root\n```\n").unwrap();
-    let (diagrams, other) = corpus(root).unwrap();
+    let diagrams = corpus(root).unwrap();
     let missing = corpus(&root.join("absent"));
     let places: Vec<_> = diagrams
         .iter()
@@ -82,20 +93,19 @@ fn the_corpus_reads_fixtures_specs_and_pages_and_counts_other_kinds() {
             ("packages/mermaid/src/docs/syntax/p.md:2", "mindmap"),
         ]
     );
-    assert_eq!(other, 2);
     assert!(missing.is_err());
 }
 
 #[test]
-fn a_run_is_drawn_refused_with_its_reason_or_wrong() {
-    let wrong = |code, hung, out: &str, err: &str| {
-        let (outcome, message) = classify(code, hung, true, out.as_bytes(), err);
-        assert_eq!(outcome, Outcome::Wrong);
+fn a_run_is_ran_refused_with_its_reason_failed_or_hung() {
+    let failed = |code, written, out: &str, err: &str| {
+        let (outcome, message) = classify(code, false, written, out.as_bytes(), err);
+        assert_eq!(outcome, Outcome::Failed);
         message
     };
     assert_eq!(
         classify(Some(0), false, true, b"+--+\n", ""),
-        (Outcome::Drawn, String::new())
+        (Outcome::Ran, String::new())
     );
     assert_eq!(
         classify(
@@ -107,21 +117,27 @@ fn a_run_is_drawn_refused_with_its_reason_or_wrong() {
         ),
         (Outcome::Refused, "Line 2: no subgraphs".into())
     );
-    assert_eq!(wrong(Some(0), false, " \n", ""), "empty output");
+    // An input over the size limit is refused before all of it is read.
     assert_eq!(
-        wrong(Some(1), false, "", "apollinaire: \n"),
+        classify(Some(1), false, false, b"", "apollinaire: too big\n"),
+        (Outcome::Refused, "too big".into())
+    );
+    assert_eq!(failed(Some(0), true, " \n", ""), "empty output");
+    assert_eq!(
+        failed(Some(1), true, "", "apollinaire: \n"),
         "exit 1: apollinaire:"
     );
     assert_eq!(
-        wrong(Some(1), false, "", "error: boom\n"),
+        failed(Some(1), true, "", "error: boom\n"),
         "exit 1: error: boom"
     );
     assert_eq!(
-        classify(Some(0), false, false, b"+--+\n", ""),
-        (Outcome::Wrong, "stopped reading its input".into())
+        failed(Some(0), false, "+--+\n", ""),
+        "stopped reading its input"
     );
+    // A panic before the input is read keeps its message.
     assert_eq!(
-        wrong(
+        failed(
             Some(101),
             false,
             "",
@@ -129,35 +145,64 @@ fn a_run_is_drawn_refused_with_its_reason_or_wrong() {
         ),
         "exit 101: thread 'x' panicked at src/a.rs:1:2: index out of range"
     );
-    assert_eq!(wrong(None, false, "", ""), "a signal:");
-    assert_eq!(wrong(None, true, "+\n", ""), "hang: no result in 10s");
+    assert_eq!(failed(None, true, "", ""), "a signal:");
+    assert_eq!(
+        classify(None, true, true, b"+\n", ""),
+        (Outcome::Hung, "hang: no result in 10s".into())
+    );
 }
 
 #[test]
-fn the_summary_counts_each_source_and_family_and_lists_the_wrong_ones() {
-    let diagram = |place: &str, family| Diagram {
+fn a_check_prints_each_failure_as_found_and_stops_after_3_hangs() {
+    let diagram = |place: &str| Diagram {
         place: place.into(),
-        family,
-        text: String::new(),
+        family: "pie",
+        text: place.into(),
     };
-    let (docs, test, crash) = (
-        diagram("packages/mermaid/src/docs/syntax/pie.md:3", "pie"),
-        diagram("e2e/diagrams/pie/a.mmd:1", "pie"),
-        diagram("e2e/rendering/timeline.spec.ts:9", "timeline"),
+    let diagrams: Vec<_> = ["a", "b", "c", "d", "e", "f", "g"]
+        .into_iter()
+        .map(diagram)
+        .collect();
+    let outcome = |text: &str| match text {
+        "a" => (Outcome::Ran, String::new()),
+        "b" => (Outcome::Refused, "no".into()),
+        "c" => (Outcome::Failed, "empty output".into()),
+        _ => (Outcome::Hung, "hang".into()),
+    };
+    let (mut out, mut seen) = (Vec::new(), Vec::new());
+    let result = check(
+        &diagrams,
+        |text| {
+            seen.push(text.to_owned());
+            Ok(outcome(text))
+        },
+        &mut out,
     );
-    let rows = [
-        (&docs, Outcome::Drawn, String::new()),
-        (&test, Outcome::Refused, "Line 1: no".into()),
-        (&crash, Outcome::Wrong, "empty output".into()),
-    ];
+    assert_eq!(result, Err("stopped after 3 hangs".into()));
+    assert_eq!(seen, ["a", "b", "c", "d", "e", "f"]);
     assert_eq!(
-        summary("Head.", &rows),
-        "Head.\n\n| Source | Family | Diagrams | Drawn | Refused | Wrong |\n\
-         | --- | --- | ---: | ---: | ---: | ---: |\n\
-         | docs | pie | 1 | 1 | 0 | 0 |\n\
-         | tests | pie | 1 | 0 | 1 | 0 |\n\
-         | tests | timeline | 1 | 0 | 0 | 1 |\n\
-         | all | all | 3 | 1 | 1 | 1 |\n\
-         \nWrong: `e2e/rendering/timeline.spec.ts:9`: empty output\n"
+        String::from_utf8(out).unwrap(),
+        "Failed: c (pie): empty output\nFailed: d (pie): hang\n\
+         Failed: e (pie): hang\nFailed: f (pie): hang\n"
     );
+
+    let mut out = Vec::new();
+    let result = check(&diagrams[..3], |text| Ok(outcome(text)), &mut out);
+    assert_eq!(
+        result,
+        Err("apollinaire failed on the diagrams above".into())
+    );
+    assert_eq!(
+        String::from_utf8(out).unwrap(),
+        "Failed: c (pie): empty output\n"
+    );
+
+    let mut out = Vec::new();
+    assert_eq!(
+        check(&diagrams[..2], |text| Ok(outcome(text)), &mut out),
+        Ok(())
+    );
+    assert!(out.is_empty());
+    let broken = check(&diagrams, |_| Err("Cannot run x".into()), &mut out);
+    assert_eq!(broken, Err("Cannot run x".into()));
 }
