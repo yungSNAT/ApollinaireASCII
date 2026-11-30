@@ -466,11 +466,11 @@ fn every_diagram_refuses_entity_codes_mermaid_draws_as_other_text() {
         for (code, message) in [
             (
                 "#x3B;",
-                "write #x3B; in decimal, as Mermaid draws it as &x3B;",
+                "write #x3B; in decimal; Mermaid draws no hexadecimal code as its character",
             ),
             (
                 "#X3b;",
-                "write #X3b; in decimal, as Mermaid draws it as &X3b;",
+                "write #X3b; in decimal; Mermaid draws no hexadecimal code as its character",
             ),
             (
                 "#55296;",

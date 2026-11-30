@@ -226,7 +226,8 @@ fn entity_length(text: &str) -> Option<usize> {
 /// Text with each of Mermaid's entity codes written as its character: `#59;` (decimal) as `;`,
 /// `#quot;` (an HTML name) as `"`. A `#` starting no code is kept as written. Mermaid 12.3.0's
 /// `encodeEntities` writes every code as an HTML one, so a hexadecimal code such as `#x3B;`
-/// (shown as `&x3B;`) and a number that is no Unicode character (shown as U+FFFD) are refused,
+/// (shown as `&x3B;`, or as `#x3B` where a `style` or `classDef` rewrite first drops the line's
+/// last `;`) and a number that is no Unicode character (shown as U+FFFD) are refused,
 /// as are a code for a character outside printable ASCII and a name this does not know: the
 /// drawing is ASCII, one column a character.
 fn decode(number: usize, text: &str) -> Result<String> {
@@ -245,7 +246,7 @@ fn decode(number: usize, text: &str) -> Result<String> {
             None
         } else if hexadecimal {
             return Err(format!(
-                "Line {number}: write {code} in decimal, as Mermaid draws it as &{name};"
+                "Line {number}: write {code} in decimal; Mermaid draws no hexadecimal code as its character"
             ));
         } else if name.bytes().all(|b| b.is_ascii_digit()) {
             let character = name.parse::<u32>().ok().and_then(char::from_u32);

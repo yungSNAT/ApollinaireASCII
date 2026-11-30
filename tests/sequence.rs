@@ -427,10 +427,15 @@ fn entities_are_text_and_as_reads_in_any_case() {
         ]
         .join("\n")
     );
-    // Mermaid draws a hexadecimal code as `&x3B;` and one naming no character as U+FFFD.
+    // Mermaid draws a hexadecimal code as `&x3B;`, or as `#x3B` on a line whose `style` or
+    // `classDef` rewrite drops its `;`, and one naming no character as U+FFFD.
     assert_eq!(
         refused("sequenceDiagram\n  A->>B: #x3B; #55296;"),
-        "Line 2: write #x3B; in decimal, as Mermaid draws it as &x3B;"
+        "Line 2: write #x3B; in decimal; Mermaid draws no hexadecimal code as its character"
+    );
+    assert_eq!(
+        refused("sequenceDiagram\n  A->>B: style x:#x3B;"),
+        "Line 2: write #x3B; in decimal; Mermaid draws no hexadecimal code as its character"
     );
     assert_eq!(
         refused("sequenceDiagram\n  A->>B: #55296;"),
