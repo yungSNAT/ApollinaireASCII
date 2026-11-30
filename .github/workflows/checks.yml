@@ -198,6 +198,34 @@ jobs:
           python --version && ruby --version && dotnet --version
           cargo test --locked --test conpty -- --ignored exported_programs --nocapture
 
+  # Mermaid's own examples (its syntax pages and rendering tests, MIT, cloned at a pinned
+  # release and not kept) run one by one: fails on a panic, a hang, empty output, a refusal
+  # with no reason or unread input, and prints only those diagrams and whether it passed.
+  mermaid-corpus:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    env:
+      MERMAID_TAG: mermaid@12.4.0
+      MERMAID_COMMIT: 9f93a44a36e46a36b1379f9de72fb1ee5684ee3f
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/master' }}
+      - name: Mermaid at a pinned release
+        run: |
+          git clone --quiet --depth 1 --branch "$MERMAID_TAG" --filter=blob:none --sparse https://github.com/mermaid-js/mermaid.git "$RUNNER_TEMP/mermaid"
+          git -C "$RUNNER_TEMP/mermaid" sparse-checkout set e2e packages/mermaid/src/docs/syntax
+          test "$(git -C "$RUNNER_TEMP/mermaid" rev-parse HEAD)" = "$MERMAID_COMMIT"
+      - run: cargo build --locked --bin apollinaire
+      - run: cargo run --locked --quiet --manifest-path xtask/Cargo.toml -- mermaid-corpus target/debug/apollinaire "$RUNNER_TEMP/mermaid"
+
   # The Neovim plugin and Emacs package in editors/, run headless against this build with
   # Neovim 0.10.4, the oldest the plugin supports: on Linux with Ubuntu 24.04's Emacs 29.3 and
   # with Emacs 29.1 and 29.2, the oldest the package supports, and on macOS and Windows with
