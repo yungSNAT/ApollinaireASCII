@@ -240,10 +240,12 @@ fn only_comment(number: usize, mut text: &str, mut spaced: bool) -> Result<bool>
         .filter(|body| body.trim_start().starts_with(word))
     {
         let args = body.trim_start().trim_start_matches(word).trim_start();
-        if args
-            .strip_prefix(':')
-            .map_or(args, str::trim_start)
-            .starts_with(word)
+        let args = args.strip_prefix(':').map_or(args, str::trim_start);
+        if args.starts_with(word)
+            && !args
+                .trim_start_matches(word)
+                .trim_start()
+                .starts_with("}%%")
         {
             return Err(format!(
                 "Line {number}: Mermaid ends a directive whose arguments start with a word after that word, leaving the rest of the arguments in the line; write the arguments in braces, as in %%{{init: {{}}}}%%"

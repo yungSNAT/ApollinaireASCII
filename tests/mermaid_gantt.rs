@@ -482,7 +482,7 @@ fn gantt_reads_keywords_in_any_case_and_semicolons_as_mermaid_does() {
         // Mermaid deletes a `%%{` directive (a word after `%%{`, then arguments up to `}%%`)
         // before lexing, and its lexer skips a `%` comment after a space, `%%{` included.
         (
-            "T :t, 2026-01-01, 1d\n  click t call f() %%{init: {}}%%\n  click t call f() %%{ init: {}}%% %% note\n  click t href \"x\" %%{wrap}%%\n  click t call f() %%{}%%\n  click t call f() %%{init: {}}%%%%{}%%\n  click t call f()%%{init: {}}%% %%{wrap}%%\n  click t href \"x\"%% note",
+            "T :t, 2026-01-01, 1d\n  click t call f() %%{init: {}}%%\n  click t call f() %%{ init: {}}%% %% note\n  click t href \"x\" %%{wrap}%%\n  click t call f() %%{}%%\n  click t call f() %%{init: {}}%%%%{}%%\n  click t call f()%%{init: {}}%% %%{wrap}%%\n  click t href \"x\"%% note\n  click t call f() %%{init: foo}%%\n  click t href \"x\" %%{wrap x }%%",
             "T :t, 2026-01-01, 1d",
         ),
         // gantt.jison's `"topAxis"` and `"inclusiveEndDates"` end at a word boundary.
