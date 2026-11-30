@@ -41,6 +41,10 @@ const HANG: Duration = Duration::from_secs(10);
 /// minute instead of running to the job's time limit.
 const MAX_HANGS: usize = 3;
 
+/// Failures of any kind that end the run early, so a regression that fails every diagram does
+/// not list the whole corpus.
+const MAX_FAILURES: usize = 10;
+
 /// One diagram from the corpus: where it is and its text.
 #[derive(Debug, PartialEq)]
 pub struct Diagram {
@@ -190,7 +194,8 @@ fn files(dir: &Path, keep: &dyn Fn(&str) -> bool, out: &mut Vec<PathBuf>) -> Res
     Ok(())
 }
 
-/// The diagrams of the families apollinaire draws in a Mermaid checkout, in path order.
+/// The diagrams of the families apollinaire draws in a Mermaid checkout, in path order. Fails,
+/// naming it, on a source or family with no diagram, so a check that tests nothing cannot pass.
 pub fn corpus(mermaid: &Path) -> Result<Vec<Diagram>, String> {
     let sources: [(&str, &[&str]); 3] = [
         ("e2e/diagrams", &[".mmd"]),
@@ -199,6 +204,7 @@ pub fn corpus(mermaid: &Path) -> Result<Vec<Diagram>, String> {
     ];
     let mut diagrams = Vec::new();
     for (kind, (dir, endings)) in sources.into_iter().enumerate() {
+        let before = diagrams.len();
         let mut paths = Vec::new();
         let keep = |path: &str| endings.iter().any(|ending| path.ends_with(ending));
         files(&mermaid.join(dir), &keep, &mut paths)?;
@@ -230,8 +236,18 @@ pub fn corpus(mermaid: &Path) -> Result<Vec<Diagram>, String> {
                 }
             }
         }
+        if diagrams.len() == before {
+            return Err(format!("{dir}: no diagrams found"));
+        }
     }
-    Ok(diagrams)
+    let missing = FAMILIES
+        .iter()
+        .map(|&(_, family)| family)
+        .find(|&family| !diagrams.iter().any(|d| d.family == family));
+    match missing {
+        Some(family) => Err(format!("no {family} diagrams found")),
+        None => Ok(diagrams),
+    }
 }
 
 /// Sort one run of `apollinaire diagram -` by its exit code (`None` for a signal), whether it
@@ -251,7 +267,7 @@ pub fn classify(
     let reason = first.strip_prefix("apollinaire: ").map_or("", str::trim);
     match code {
         _ if hung => (Outcome::Hung, format!("hang: no result in {HANG:?}")),
-        Some(1) if !reason.is_empty() => (Outcome::Refused, reason.to_owned()),
+        Some(1) if !reason.is_empty() => (Outcome::Refused, String::new()),
         Some(0) if !written => (Outcome::Failed, "stopped reading its input".into()),
         Some(0) if stdout.iter().any(|b| !b.is_ascii_whitespace()) => (Outcome::Ran, String::new()),
         Some(0) => (Outcome::Failed, "empty output".into()),
@@ -328,7 +344,7 @@ fn commit(mermaid: &Path) -> String {
 }
 
 /// Run `draw` on each diagram, writing each failure to `out` as it is found, and stop after
-/// `MAX_HANGS` hangs; fails if any run failed or hung.
+/// `MAX_HANGS` hangs or `MAX_FAILURES` failures; fails if any run failed or hung.
 pub fn check(
     diagrams: &[Diagram],
     mut draw: impl FnMut(&str) -> Result<(Outcome, String), String>,
@@ -352,6 +368,9 @@ pub fn check(
         if hangs == MAX_HANGS {
             return Err(format!("stopped after {MAX_HANGS} hangs"));
         }
+        if failed == MAX_FAILURES {
+            return Err(format!("stopped early after {MAX_FAILURES} failures"));
+        }
     }
     match failed {
         0 => Ok(()),
@@ -363,9 +382,6 @@ pub fn check(
 pub fn run(apollinaire: &str, mermaid: &Path) -> Result<(), String> {
     let diagrams = corpus(mermaid)?;
     let head = format!("Mermaid corpus at {}", commit(mermaid));
-    if diagrams.is_empty() {
-        return Err(format!("{head}: no diagrams found"));
-    }
     check(&diagrams, |text| draw(apollinaire, text), &mut io::stdout())
         .map_err(|error| format!("{head}: {error}"))?;
     println!("{head}: passed");
