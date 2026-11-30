@@ -29,9 +29,9 @@ use std::collections::HashMap;
 ///   make a composite state, drawn as Mermaid lays out one with no transition across its
 ///   border: its states, with their own `[*]`, laid out on their own (top to bottom unless its
 ///   own `direction` says otherwise) inside a box titled with its name, which transitions to
-///   `Id` meet. Composites nest. A statement naming a state of another composite or of the top
-///   level, concurrent regions (`--`) and a description or self-transition on a composite are
-///   refused.
+///   `Id` meet. Composites nest up to 11 deep, as far as Mermaid lays them out on their own. A
+///   statement naming a state of another composite or of the top level, concurrent regions
+///   (`--`) and a description or self-transition on a composite are refused.
 /// - `classDef`, `class` and `style` statements are skipped because the output has no colour.
 ///
 /// ```
@@ -83,6 +83,12 @@ struct Reader {
     entries: usize,
 }
 
+/// The deepest composite Mermaid lays out on its own, with its own `direction`.
+const MAX_DEPTH: usize = 11;
+
+const COMPOSITE_PLAIN: &str =
+    "is a composite state, which is drawn without descriptions or transitions to itself";
+
 fn valid_id(name: &str) -> bool {
     !name.is_empty() && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
 }
@@ -128,13 +134,14 @@ impl Reader {
     }
 
     fn node(&mut self, number: usize, key: &str, label: &str) -> Result<usize> {
-        // `[*]` is local to each composite, as Mermaid names it after the composite.
-        if !matches!(key, "__start__" | "__end__") {
+        // `[*]` is local to each composite, as Mermaid names it after the composite; its keys
+        // are no state's name.
+        if !key.starts_with("[*]") {
             let here = self.owner();
             let home = self.homes.entry(key.to_owned()).or_insert(here.clone());
             if *home != here {
                 return Err(format!(
-                    "Line {number}: {key} belongs to {}, not {}; transitions across a composite state's border are not supported",
+                    "Line {number}: {key} belongs to {}, not {}; naming a state across a composite state's border is not supported",
                     place(home.as_deref()),
                     place(here.as_deref())
                 ));
@@ -162,9 +169,7 @@ impl Reader {
         if node.body.is_empty() {
             return Ok(());
         }
-        Err(format!(
-            "Line {number}: {name} is a composite state, which is drawn without descriptions or transitions to itself"
-        ))
+        Err(format!("Line {number}: {name} {COMPOSITE_PLAIN}"))
     }
 
     fn open(&mut self, number: usize, id: usize, name: &str) -> Result<()> {
@@ -175,8 +180,11 @@ impl Reader {
             ));
         }
         if node.sections.len() > 1 || node.self_loop.is_some() {
+            return Err(format!("Line {number}: {name} {COMPOSITE_PLAIN}"));
+        }
+        if self.scopes.len() > MAX_DEPTH {
             return Err(format!(
-                "Line {number}: {name} is a composite state, which is drawn without descriptions or transitions to itself"
+                "Line {number}: composite states nest at most {MAX_DEPTH} deep"
             ));
         }
         self.scopes.push(Scope {
@@ -201,10 +209,19 @@ impl Reader {
             nodes: scope.nodes,
             links: scope.links,
         };
-        // The box's border and padding take 4 columns.
-        let inner = self.max_width.map(|width| width.saturating_sub(4).max(1));
-        let frame = layout_fitted(&graph, inner)
-            .map_err(|err| format!("Line {line}: composite state {name}: {err}"))?;
+        // Each enclosing box's border and padding take 4 columns. The drawing takes all the
+        // rest before its parent is laid out, so composites side by side under a narrow
+        // `--max-width` can be refused where narrower drawings would fit.
+        let borders = 4 * self.scopes.len();
+        let inner = self
+            .max_width
+            .map(|width| width.saturating_sub(borders).max(1));
+        let frame = layout_fitted(&graph, inner).map_err(|err| match self.max_width {
+            Some(width) if err.contains("cannot fit") => {
+                format!("Line {line}: composite state {name} cannot fit within {width} columns")
+            }
+            _ => format!("Line {line}: composite state {name}: {err}"),
+        })?;
         self.scope().nodes[id].body = frame.text().lines().map(str::to_owned).collect();
         Ok(())
     }
@@ -212,7 +229,7 @@ impl Reader {
     fn endpoint(&mut self, number: usize, raw: &str, start_side: bool) -> Result<usize> {
         let name = raw.trim();
         if name == "[*]" {
-            let key = if start_side { "__start__" } else { "__end__" };
+            let key = if start_side { "[*]" } else { "[*] end" };
             return self.node(number, key, "(*)");
         }
         if !valid_id(name) {
@@ -245,7 +262,9 @@ impl Reader {
             self.scope().flow = Some(parse_direction(number, dir)?);
             return Ok(());
         }
-        if let Some((left, right)) = stmt.split_once("-->") {
+        if let Some((left, right)) = stmt.split_once("-->")
+            && !(first == "state" && left.contains('{'))
+        {
             return self.transition(number, left, right);
         }
         if stmt.starts_with("--") && self.scopes.len() > 1 {
@@ -293,7 +312,12 @@ impl Reader {
             Some(name) => (name.trim_end(), true),
             None => (rest, false),
         };
-        if rest.contains(['{', '}']) {
+        // A brace in a quoted description is text.
+        let bare = rest
+            .strip_prefix('"')
+            .and_then(|quoted| quoted.split_once('"'))
+            .map_or(rest, |(_, tail)| tail);
+        if bare.contains(['{', '}']) {
             return Err(format!(
                 "Line {number}: a composite state opens with 'state Name {{' and closes with '}}' on a later line"
             ));
