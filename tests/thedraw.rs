@@ -121,6 +121,9 @@ fn a_colour_font_drops_its_colours_and_keeps_its_shapes() {
     // A & with cells after it in its row is a character of the letter and is drawn.
     let ampersand = font(2, 0, "Amp", &[(b'B', 4, 1, b"a\x07&\x07b\x07c\x07")]);
     assert_eq!(letter(&file(&[ampersand]), "B"), ["a&bc"]);
+    // The rule holds in a block font too, where a carriage return straight after & ends the row.
+    let block = font(1, 0, "Amp", &[(b'B', 3, 2, b"ab&\rc&d")]);
+    assert_eq!(letter(&file(&[block]), "B"), ["ab", "c&d"]);
 }
 
 #[test]
