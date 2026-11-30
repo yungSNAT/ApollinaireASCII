@@ -1,5 +1,5 @@
 ApollinaireASCII dependency notices
-Locked dependencies checked 24 November 2026. Includes native and browser dependencies.
+Locked dependencies checked 29 November 2026. Includes native and browser dependencies.
 
 # MIT License
 
@@ -4143,7 +4143,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ============================================================
-clap 4.6.7
+clap 4.6.9
 Licence: MIT OR Apache-2.0
 
 --- LICENSE-APACHE ---
@@ -4603,7 +4603,7 @@ SOFTWARE.
 
 
 ============================================================
-clap_complete 4.6.11
+clap_complete 4.6.12
 Licence: MIT OR Apache-2.0
 
 --- LICENSE-APACHE ---
@@ -4833,7 +4833,7 @@ SOFTWARE.
 
 
 ============================================================
-clap_derive 4.6.7
+clap_derive 4.6.9
 Licence: MIT OR Apache-2.0
 
 --- LICENSE-APACHE ---
@@ -5293,7 +5293,7 @@ SOFTWARE.
 
 
 ============================================================
-clap_mangen 0.3.3
+clap_mangen 0.3.4
 Licence: MIT OR Apache-2.0
 
 --- LICENSE-APACHE ---
@@ -5485,7 +5485,7 @@ Licence: MIT OR Apache-2.0
       same "printed page" as the copyright notice for easier
       identification within third-party archives.
 
-   Copyright {yyyy} {name of copyright owner}
+   Copyright Individual contributors
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -8997,7 +8997,7 @@ DEALINGS IN THE SOFTWARE.
 
 
 ============================================================
-flate2 1.1.10
+flate2 1.1.11
 Licence: MIT OR Apache-2.0
 
 --- LICENSE-APACHE ---
@@ -24060,7 +24060,7 @@ DEALINGS IN THE SOFTWARE.
 
 
 ============================================================
-syn 3.0.9
+syn 3.0.10
 Licence: MIT OR Apache-2.0
 
 --- LICENSE-APACHE ---
@@ -25857,7 +25857,7 @@ Licence: ISC
 
 
 ============================================================
-ureq 3.5.0
+ureq 3.5.2
 Licence: MIT OR Apache-2.0
 
 --- LICENSE-APACHE ---
@@ -26088,7 +26088,7 @@ SOFTWARE.
 
 
 ============================================================
-ureq-proto 0.6.5
+ureq-proto 0.7.1
 Licence: MIT OR Apache-2.0
 
 --- LICENSE-APACHE.txt ---

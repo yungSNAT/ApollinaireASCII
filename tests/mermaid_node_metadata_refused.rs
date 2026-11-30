@@ -84,6 +84,14 @@ fn node_metadata_outside_its_grammar_is_refused_with_its_line() {
             "A@{ label: \"a $$xy$$\" }",
             "Line 2: node metadata at column 2 has a label Mermaid draws as other than text",
         ),
+        (
+            "A@{ label: \"Revenue $$$$\" }",
+            "Line 2: node metadata at column 2 has a label Mermaid draws as other than text",
+        ),
+        (
+            "A@{ label: \"x fab:fa-y\" }",
+            "Line 2: node metadata at column 2 has a label Mermaid draws as other than text",
+        ),
         ("A@{ shape: Rect }", "Line 2: no such shape: Rect"),
         (
             "A@{ shape: lean_right }",

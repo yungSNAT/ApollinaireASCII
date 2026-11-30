@@ -267,7 +267,7 @@ fn gantt_refuses_invalid_charts() {
 fn gantt_skips_display_and_interaction_statements() {
     let plain = gantt("gantt\n  A :2026-01-01, 2d").unwrap();
     let decorated = gantt(
-        "gantt\n  todayMarker off\n  tickInterval 1week\n  weekday monday\n  topAxis\n  displayMode compact\n  accTitle: Plan\n  accDescr {\n    long\n    text\n  }\n  A :a, 2026-01-01, 2d\n  click a href \"https://example.com\"",
+        "gantt\n  todayMarker off\n  tickInterval 1week\n  weekday monday\n  topAxis\n  accTitle: Plan\n  accDescr {\n    long\n    text\n  }\n  A :a, 2026-01-01, 2d\n  click a href \"https://example.com\"",
     )
     .unwrap();
     assert_eq!(plain.text(), decorated.text());
@@ -432,4 +432,233 @@ fn gantt_skips_accessibility_lines_in_any_case_and_draws_tasks_named_like_them()
   accDescr2 :b, after a, 1d",
     );
     assert_eq!(drawn[..2], ["accTitleX =", "accDescr2  ="]);
+}
+
+#[test]
+fn gantt_reads_keywords_in_any_case_and_semicolons_as_mermaid_does() {
+    // As Mermaid 12.3.0's case-insensitive Gantt lexer reads them (its `getDiagramTitle`,
+    // `getTasks`, `getDateFormat` and `getExcludes`): `Title Plan: 2026-01-01, 1d` is a title.
+    let text = |source: &str| gantt(source).unwrap().text();
+    for (written, lower) in [
+        (
+            "Title Plan: 2026-01-01, 1d\n  T :2026-01-01, 1d",
+            "title Plan#58; 2026-01-01, 1d\n  T :2026-01-01, 1d",
+        ),
+        (
+            "SECTION S\n  DATEFORMAT DD-MM-YYYY\n  AxisFormat %d\n  T :01-02-2026, 3d",
+            "section S\n  dateFormat DD-MM-YYYY\n  axisFormat %d\n  T :01-02-2026, 3d",
+        ),
+        (
+            "Excludes weekends\n  Includes 2026-01-03\n  InclusiveEndDates\n  T :2026-01-01, 2026-01-05",
+            "excludes weekends\n  includes 2026-01-03\n  inclusiveEndDates\n  T :2026-01-01, 2026-01-05",
+        ),
+        (
+            "Weekend FRIDAY\n  excludes weekends\n  T :2026-01-01, 3d",
+            "weekend friday\n  excludes weekends\n  T :2026-01-01, 3d",
+        ),
+        // Only a task's metadata and a setting end at `;`: a title, section or name keep it.
+        (
+            "title a;b\n  section c;d\n  T;U :2026-01-01, 1d",
+            "title a#59;b\n  section c#59;d\n  T#59;U :2026-01-01, 1d",
+        ),
+        // Skipped lines: an entity code or a lone `#` is no `;`, nor is a `;` in a link or in
+        // call arguments (gantt.jison's `<href>[^"]*` and `<callbackargs>[^)]*`).
+        (
+            "T :t, 2026-01-01, 1d\n  Click t href \"https://example.com/#35;x#top\"",
+            "T :t, 2026-01-01, 1d",
+        ),
+        (
+            "TodayMarker stroke-width:5px,stroke:#0f0,opacity:0.5\n  T :2026-01-01, 1d",
+            "T :2026-01-01, 1d",
+        ),
+        (
+            "T :t, 2026-01-01, 1d\n  click t href \"https://example.com/?a=1;b=2\"",
+            "T :t, 2026-01-01, 1d",
+        ),
+        (
+            "T :t, 2026-01-01, 1d\n  click t call f(\"a;b\")\n  CLICK t CALL f() HREF \"x\"\n  click t href \"x\" call f(a)\n  click t href \"https://example.com\" %% docs\n  click t call f() % note\n  click t call () href \"x\"\n  click t href \"\" call f()",
+            "T :t, 2026-01-01, 1d",
+        ),
+        // `weekday` is a setting only before a day name; otherwise the line is a task, as is one
+        // starting `displayMode`, which gantt.jison has no token for.
+        (
+            "WEEKDAY Monday\n  weekday sunday\n  T :2026-01-01, 1d",
+            "T :2026-01-01, 1d",
+        ),
+        (
+            "A :2026-01-01, 1d\n  Weekday standup :2026-01-02, 1d",
+            "A :2026-01-01, 1d\n  Weekday#32;standup :2026-01-02, 1d",
+        ),
+        (
+            "Weekend plans :2026-01-01, 1d",
+            "Weekend#32;plans :2026-01-01, 1d",
+        ),
+        // The lexer's `weekday\s+monday\b` needs the day name to end at a word boundary.
+        (
+            "Weekday Mondays meeting :2026-01-01, 1d",
+            "Weekday#32;Mondays#32;meeting :2026-01-01, 1d",
+        ),
+        (
+            "weekend friday_x :2026-01-01, 1d",
+            "weekend#32;friday_x :2026-01-01, 1d",
+        ),
+        (
+            "Displaymode check :2026-01-01, 1d",
+            "Displaymode#32;check :2026-01-01, 1d",
+        ),
+        // `\d\d\d\d-\d\d-\d\d\b` and `href[\s]+["]` need the boundary and the quote.
+        (
+            "2026-01-01st launch :2026-01-01, 1d",
+            "2026-01-01st#32;launch :2026-01-01, 1d",
+        ),
+        ("href x :2026-01-01, 1d", "href#32;x :2026-01-01, 1d"),
+    ] {
+        assert_eq!(
+            text(&format!("gantt\n  {written}")),
+            text(&format!("gantt\n  {lower}")),
+            "{written}"
+        );
+    }
+    let call =
+        "Mermaid reads call only after click and a task id; start a task's name with another word";
+    let click = "click needs a task id, then href \"link\" or call name(); start a task's name with another word";
+    let unclosed_call = "Mermaid reads every later line into a call with no ( and ) after its name; add (), as in call name()";
+    let unclosed_href =
+        "Mermaid reads every later line into a link with no closing \"; end the link with \"";
+    let empty = "Mermaid reads no token for an empty call name or link; name the function, as in call name(), or write the link";
+    let next = "Mermaid reads the text after a click's call or href as the next statement; put the next statement on its own line";
+    let semicolon = "Mermaid ends a value or a task's metadata at a ;, so put each statement on its own line, or write #59; for a ; in text";
+    for (source, message) in [
+        // Mermaid ends the setting at `;` and reads `; T ` as a task's name.
+        (
+            "gantt\n  dateFormat YYYY-MM-DD; T :2026-01-01, 1d",
+            format!("Line 2: {semicolon}"),
+        ),
+        (
+            "gantt\n  A :2026-01-01, 1d; B :1d",
+            format!("Line 2: {semicolon}"),
+        ),
+        // Mermaid reads the next line as the title or section.
+        (
+            "gantt\n  title\n  A :2026-01-01, 1d",
+            "Line 2: title needs a value".to_owned(),
+        ),
+        (
+            "gantt\n  Section\n  A :2026-01-01, 1d",
+            "Line 2: Section needs a value".to_owned(),
+        ),
+        (
+            "gantt; A :2026-01-01, 1d",
+            "Line 1: a Gantt chart starts with gantt".to_owned(),
+        ),
+        // Mermaid's lexer reads `call` and `click` before a task's name and fails.
+        (
+            "gantt\n  Call client :2026-01-02, 1d",
+            format!("Line 2: {call}"),
+        ),
+        (
+            "gantt\n  T :t, 2026-01-01, 1d\n  Click me :2026-01-02, 1d",
+            format!("Line 3: {click}"),
+        ),
+        (
+            "gantt\n  T :t, 2026-01-01, 1d\n  click t",
+            format!("Line 3: {click}"),
+        ),
+        (
+            "gantt\n  T :t, 2026-01-01, 1d\n  click t call",
+            format!("Line 3: {click}"),
+        ),
+        (
+            "gantt\n  T :t, 2026-01-01, 1d\n  click t href x",
+            format!("Line 3: {click}"),
+        ),
+        // gantt.jison's `<callbackname>[^(]*`, `<callbackargs>[^)]*` and `<href>[^"]*` read
+        // every later line until their `(`, `)` or `"`, so those tasks vanish in Mermaid.
+        (
+            "gantt\n  T :t, 2026-01-01, 1d\n  click t call f\n  U :2026-01-02, 1d",
+            format!("Line 3: {unclosed_call}"),
+        ),
+        (
+            "gantt\n  T :t, 2026-01-01, 1d\n  click t call f(x\n  U :2026-01-02, 1d",
+            format!("Line 3: {unclosed_call}"),
+        ),
+        (
+            "gantt\n  T :t, 2026-01-01, 1d\n  click t href \"https://example.com\n  U :2026-01-02, 1d",
+            format!("Line 3: {unclosed_href}"),
+        ),
+        // Each clause is checked, not only the first.
+        (
+            "gantt\n  T :t, 2026-01-01, 1d\n  click t call f() href \"https://example.com\n  U :2026-01-02, 1d",
+            format!("Line 3: {unclosed_href}"),
+        ),
+        (
+            "gantt\n  T :t, 2026-01-01, 1d\n  click t href \"x\" call f\n  U :2026-01-02, 1d",
+            format!("Line 3: {unclosed_call}"),
+        ),
+        // gantt.jison's `clickStatement` takes `call` or `href` straight after the id, at most
+        // one of each; the lexer reads other words there as a task's name, and the parse fails.
+        (
+            "gantt\n  T :t, 2026-01-01, 1d\n  click t foo call f()",
+            format!("Line 3: {click}"),
+        ),
+        (
+            "gantt\n  T :t, 2026-01-01, 1d\n  click t call f() call g()",
+            format!("Line 3: {click}"),
+        ),
+        // `<callbackname>\([\s]*\)` and `<href>["]` return no token for an empty name or link,
+        // and `\(` before a name gives arguments with no name: `click` alone fails the parse.
+        (
+            "gantt\n  T :t, 2026-01-01, 1d\n  click t call ()",
+            format!("Line 3: {empty}"),
+        ),
+        (
+            "gantt\n  T :t, 2026-01-01, 1d\n  click t call (x)",
+            format!("Line 3: {empty}"),
+        ),
+        (
+            "gantt\n  T :t, 2026-01-01, 1d\n  click t href \"\"",
+            format!("Line 3: {empty}"),
+        ),
+        (
+            "gantt\n  T :t, 2026-01-01, 1d\n  click t call ( ) href \"\"",
+            format!("Line 3: {empty}"),
+        ),
+        // Text after the clauses is the lexer's next statement, unless a comment skips it.
+        (
+            "gantt\n  T :t, 2026-01-01, 1d\n  click t href \"x\" more",
+            format!("Line 3: {next}"),
+        ),
+        (
+            "gantt\n  T :t, 2026-01-01, 1d\n  click t call f() U :2026-01-02, 1d",
+            format!("Line 3: {next}"),
+        ),
+        (
+            "gantt\n  T :t, 2026-01-01, 1d\n  click t call f() %%{init: {}}%%",
+            format!("Line 3: {next}"),
+        ),
+        // The lexer reads a date or `href "` at a statement's start as a token no grammar rule
+        // takes there.
+        (
+            "gantt\n  2026-01-01 release :milestone, 2026-01-01, 0d",
+            "Line 2: Mermaid reads a date at a statement's start as no statement; start a task's name with another word".to_owned(),
+        ),
+        (
+            "gantt\n  HREF \"x\" :2026-01-01, 1d",
+            "Line 2: Mermaid reads href \" only after click and a task id; start a task's name with another word".to_owned(),
+        ),
+        (
+            "gantt\n  displayMode compact",
+            "Line 2: 'displayMode compact' is not a Gantt statement; a task is written Name : metadata".to_owned(),
+        ),
+        (
+            "gantt\n  Weekday Monday meeting :2026-01-01, 1d",
+            "Line 2: Mermaid reads Weekday Monday as a setting; put the rest on its own line".to_owned(),
+        ),
+        (
+            "gantt\n  weekday someday",
+            "Line 2: 'weekday someday' is not a Gantt statement; a task is written Name : metadata".to_owned(),
+        ),
+    ] {
+        assert_eq!(gantt(source).unwrap_err(), message, "{source}");
+    }
 }
