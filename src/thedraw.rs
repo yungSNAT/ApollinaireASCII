@@ -182,8 +182,15 @@ fn glyph(data: &[u8], offset: usize, kind: Kind, taken: &mut usize) -> Result<Ve
                 column = 0;
                 continue;
             }
-            // A descender mark draws nothing and takes no cell.
-            b'&' => None,
+            // A & that ends its row is TheDraw's descender mark: it draws nothing and takes no
+            // cell. Any other & is drawn.
+            b'&' if matches!(
+                data.get(at + usize::from(kind == Kind::Colour)),
+                Some(0 | b'\r')
+            ) =>
+            {
+                None
+            }
             0xff => Some(b' '),
             _ if kind == Kind::Outline => Some(outline(byte)),
             _ => Some(ascii(byte)),
