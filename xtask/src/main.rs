@@ -9,6 +9,7 @@ use std::{path::Path, process::ExitCode};
 mod corpus;
 mod deb;
 mod manifests;
+mod notices;
 mod rpm;
 mod shared;
 mod speed;
@@ -18,6 +19,7 @@ const USAGE: &str = "Usage:
   xtask deb <release folder> <version> <amd64|arm64> <output .deb>
   xtask rpm <release folder> <version> <x86_64|aarch64> <output .rpm>
   xtask manifests <tag> <SHA256SUMS.txt> <output folder>
+  xtask notices
   xtask speed <apollinaire> <ascii-image-converter> <chafa> [work folder]
   xtask editors <apollinaire>
   xtask code-exports <apollinaire>
@@ -35,6 +37,7 @@ fn main() -> ExitCode {
             rpm::build(Path::new(src), version, arch, Path::new(out))
         }
         ["manifests", tag, sums, out] => manifests::write(tag, Path::new(sums), Path::new(out)),
+        ["notices"] => notices::refresh(Path::new(".")),
         ["speed", apo, aic, chafa] => speed::run(apo, aic, chafa, None),
         ["speed", apo, aic, chafa, work] => speed::run(apo, aic, chafa, Some(Path::new(work))),
         ["editors", apo] => suites::editors(apo),
