@@ -1,0 +1,7 @@
++---------+   +-----------+
+|  Long   |   |           |
+| service |   | Secondary |
+|  label  +-->| destinati |
+|  that   |   |  on box   |
+|  wraps  |   |           |
++---------+   +-----------+

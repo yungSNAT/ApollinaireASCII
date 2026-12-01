@@ -462,6 +462,8 @@ fn every_diagram_refuses_entity_codes_mermaid_draws_as_other_text() {
         "timeline\n  2026 : x CODE",
         "mindmap\n  x CODE",
         "gitGraph\n  commit id: \"x CODE\"",
+        "block\n  A[\"x CODE\"]",
+        "architecture-beta\n  service a[x CODE]",
     ] {
         for (code, message) in [
             (

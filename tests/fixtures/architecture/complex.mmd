@@ -1,0 +1,15 @@
+architecture-beta
+    title Service Mesh
+    group edge[Edge]
+    group core(cloud)["Core Platform"] in edge
+    service gw(internet)[Gateway] in edge
+    service api(server)['API Server'] in core
+    junction bus in core
+    service db "DB"[Primary DB] in core
+    service cache(disk)[Cache]
+
+    gw:R --> L:api
+    api:R -- L:bus
+    bus:R -[sync]-> L:db
+    bus{group}:B --> T:cache
+    align column gw cache

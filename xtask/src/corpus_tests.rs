@@ -91,7 +91,11 @@ fn the_corpus_reads_fixtures_specs_and_pages_and_skips_other_kinds() {
     .unwrap();
     fs::write(specs.join("b.spec.ts"), "t(`timeline\n  2026 : a`);\n").unwrap();
     fs::write(specs.join("a.js"), "t(`pie\n`);").unwrap();
-    fs::write(pages.join("p.md"), "```mermaid\nmindmap\n  root\n```\n").unwrap();
+    fs::write(
+        pages.join("p.md"),
+        "```mermaid\nmindmap\n  root\n```\n\n```mermaid\nblock\n  a\n```\n\n```mermaid\narchitecture-beta\n  service a[A]\n```\n",
+    )
+    .unwrap();
     let diagrams = corpus(root).unwrap();
     let missing = corpus(&root.join("absent"));
     let places: Vec<_> = diagrams
@@ -106,6 +110,8 @@ fn the_corpus_reads_fixtures_specs_and_pages_and_skips_other_kinds() {
             ("e2e/rendering/sub/a.spec.js:1", "journey"),
             ("e2e/rendering/sub/b.spec.ts:1", "timeline"),
             ("packages/mermaid/src/docs/syntax/p.md:2", "mindmap"),
+            ("packages/mermaid/src/docs/syntax/p.md:7", "block"),
+            ("packages/mermaid/src/docs/syntax/p.md:12", "architecture"),
         ]
     );
     assert!(missing.is_err());
@@ -128,7 +134,11 @@ fn the_corpus_fails_naming_a_source_or_family_with_no_diagram() {
     );
     fs::write(pages.join("p.md"), "```mermaid\npie\n```\n").unwrap();
     assert_eq!(corpus(root), Err("no mindmap diagrams found".into()));
-    fs::write(pages.join("p.md"), "```mermaid\nmindmap\n  root\n```\n").unwrap();
+    fs::write(
+        pages.join("p.md"),
+        "```mermaid\nmindmap\n  root\n```\n\n```mermaid\nblock\n  a\n```\n\n```mermaid\narchitecture-beta\n  service a[A]\n```\n",
+    )
+    .unwrap();
     assert!(corpus(root).is_ok());
 }
 
