@@ -94,11 +94,12 @@ block
     assert!(text.contains("Updated sq"), "{text}");
     assert!(!text.contains("\n| sq |"), "{text}");
     assert!(text.contains("100%% valid"), "{text}");
-    assert!(
-        text.contains("^ a5") || text.contains("xy <-> ^v"),
-        "{text}"
-    );
-    assert!(text.contains("< a2") || text.contains("lf"), "{text}");
+    assert!(text.contains("| up ^ |"), "{text}");
+    assert!(text.contains("| < lf |"), "{text}");
+    assert!(text.contains("| rt > |"), "{text}");
+    assert!(text.contains("| dn v |"), "{text}");
+    assert!(text.contains("| xy <-> ^v |"), "{text}");
+    assert!(text.contains("| ^v |"), "{text}");
     assert_eq!(mermaid(source).unwrap().text(), text);
 
     // Inline header statements, semicolon statements, chained edges and Hanan obstacle detour.
@@ -112,7 +113,7 @@ block-beta; columns 3
   a1 <--> c3
   b1 o--o b3
   a3 x--x c1
-  c3 --- c3
+  b3 --- c3
 ";
     let detour_frame = block(detour).unwrap();
     assert_ascii(&detour_frame);
@@ -331,4 +332,124 @@ fn block_refuses_invalid_syntax_entities_and_limits() {
             .unwrap_err()
             .contains("cannot fit within 2 columns")
     );
+}
+
+#[test]
+fn block_enforces_bounds_brackets_tabs_ids_and_eof_directives() {
+    for bad in [
+        "block-beta\n  columns 513\n  a",
+        "block-beta\n  columns 18446744073709551615\n  a",
+    ] {
+        assert!(block(bad).unwrap_err().contains("columns"));
+    }
+    assert!(block("block-beta\n  a:513").unwrap_err().contains("span"));
+    assert!(
+        block("block-beta\n  a:2foo")
+            .unwrap_err()
+            .contains("unexpected")
+    );
+    assert!(
+        block("block-beta\n  a:500 b:20")
+            .unwrap_err()
+            .contains("1..=512 columns")
+    );
+
+    let mut tall = String::from("block-beta\n  columns 1\n");
+    for i in 0..90 {
+        tall.push_str(&format!("  n{i}\n"));
+    }
+    let tall_err = mermaid_with_max_width(&tall, 20).unwrap_err();
+    assert!(
+        !tall_err.contains("cannot fit within") && tall_err.contains("256 rows"),
+        "{tall_err}"
+    );
+
+    let mut many_cols = String::from("block-beta\n  columns 1\n");
+    for i in 0..260 {
+        many_cols.push_str(&format!("  n{i}\n"));
+    }
+    assert!(
+        block(&many_cols).unwrap_err().contains("1..=256 rows"),
+        "expected row bound error"
+    );
+
+    let wide = format!("block-beta\n  a[\"{}\"]", "w".repeat(520));
+    assert!(block(&wide).unwrap_err().contains("1..=512 columns"));
+    assert!(
+        mermaid_with_max_width("block-beta\n  a[\"Hello\"] b[\"World\"] c[\"Wide\"]", 10)
+            .unwrap_err()
+            .contains("cannot fit within 10 columns")
+    );
+
+    for tab_src in [
+        "block-beta\n  a[\"x\ty\"]",
+        "block-beta\n  block:g[\"x\ty\"]\n    a\n  end",
+        "block-beta\n  a b\n  a -- \"x\ty\" --> b",
+        "block-beta\n  a<[\"x\ty\"]>(x)",
+    ] {
+        assert!(block(tab_src).unwrap_err().contains("tab"), "{tab_src}");
+    }
+
+    assert!(
+        block("block-beta\n  block:g\n    a\n  end\n  block:g\n    b\n  end")
+            .unwrap_err()
+            .contains("duplicate")
+    );
+    assert!(
+        block("block-beta\n  a\n  block:a\n    b\n  end")
+            .unwrap_err()
+            .contains("duplicate")
+    );
+    assert!(
+        block("block-beta\n  block:g\n    a\n  end\n  g[\"leaf\"]")
+            .unwrap_err()
+            .contains("composite")
+    );
+    assert!(
+        block("block-beta\n  a\n  a --- a")
+            .unwrap_err()
+            .contains("to itself")
+    );
+    assert!(
+        block("block-beta\n  a[\"hi\"))")
+            .unwrap_err()
+            .contains("unclosed block shape")
+    );
+    assert!(block("block-beta\n  a --ox b").is_err());
+    assert!(
+        mermaid("%%{init: {}\nblock-beta\n  a")
+            .unwrap_err()
+            .contains("unclosed directive")
+    );
+    assert!(
+        block("block-beta\n  %%{init: {\"theme\":\"dark\"}\n  a")
+            .unwrap_err()
+            .contains("unclosed directive")
+    );
+    assert!(
+        block("block-beta\n  accDescr {\n    open")
+            .unwrap_err()
+            .contains("unclosed `accDescr {`")
+    );
+    assert!(
+        block("accTitle: early\nblock-beta\n  a")
+            .unwrap_err()
+            .contains("expected block")
+    );
+
+    // Multi-directive header, apostrophes near line comments, `o`/`x` boundary IDs and >72 Hanan coords.
+    let mut dense = String::from(
+        "%%{init: {\"a\": 1}}%% %%{wrap}%%\nblock-beta\n  columns 4\n  a[\"it's ok\"] %% don't drop\n  ok xbox\n  a ---ok\n  ok ---xbox\n",
+    );
+    for i in 0..18 {
+        dense.push_str(&format!("  n{i}\n"));
+    }
+    dense.push_str(
+        "  a -- \"label one\" --> n17\n  ok -- \"label two\" --> n17\n  xbox --> n15 --> n14\n",
+    );
+    let frame = block(&dense).unwrap();
+    let text = frame.text();
+    assert!(text.contains("it's ok"), "{text}");
+    assert!(text.contains("label one"), "{text}");
+    assert!(text.contains("label two"), "{text}");
 }

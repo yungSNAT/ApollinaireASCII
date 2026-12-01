@@ -3,25 +3,22 @@
 
 //! Hierarchical grid layout and placement for Mermaid `architecture-beta` diagrams.
 
-use super::super::grid::{BoxItem, GridEdge, GridScene, Rect, Stroke, fit_width, wrapped_lines};
-use super::{AlignAxis, ArchDoc, GroupData, NodeData};
-use crate::{Frame, Result};
+use super::super::grid::{
+    BoxItem, GridEdge, GridScene, GridSpec, Rect, Stroke, container_bounds, fit_width,
+    grid_origins, leaf_size, scope_padding, wrapped_lines,
+};
+use super::{AlignAxis, ArchDoc, Entry, GroupData, NodeData};
+use crate::{Frame, MAX_HEIGHT, MAX_WIDTH, Result};
 use std::collections::{HashMap, HashSet, VecDeque};
 
 pub(super) fn render_fitted(doc: &ArchDoc, max_width: Option<usize>) -> Result<Frame> {
     fit_width("architecture diagram", max_width, doc.max_text(), |wrap| {
-        render_doc(doc, wrap)
+        build_scene(doc, wrap)
     })
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
-enum Member {
-    Node(usize),
-    Group(usize),
-}
-
 struct ScopeLayout {
-    members: Vec<Member>,
+    members: Vec<Entry>,
     coords: Vec<(i32, i32)>,
     col_widths: Vec<i32>,
     row_heights: Vec<i32>,
@@ -31,44 +28,39 @@ struct ScopeLayout {
     total_h: i32,
 }
 
-#[derive(Clone, Copy)]
-struct ArchSpec {
-    gap_x: i32,
-    gap_y: i32,
-    pad_x: i32,
-    pad_y: i32,
-}
-
-type ScopeConstraints = HashMap<Option<usize>, Vec<(Member, Member, i32, i32)>>;
+type ScopeConstraints = HashMap<Option<usize>, Vec<(Entry, Entry, i32, i32)>>;
 
 struct LayoutCtx<'a> {
     doc: &'a ArchDoc,
     wrapped_groups: &'a [Vec<String>],
     wrapped_nodes: &'a [Vec<String>],
     constraints: &'a ScopeConstraints,
-    spec: ArchSpec,
+    spec: GridSpec,
 }
 
 struct PlaceCtx<'a> {
     doc: &'a ArchDoc,
     wrapped_nodes: &'a [Vec<String>],
-    spec: ArchSpec,
+    spec: GridSpec,
     out: &'a mut [Option<BoxItem>],
 }
 
 fn ancestor_path(
     groups: &[GroupData],
-    parent: Option<usize>,
-    child: Member,
-) -> Vec<(Option<usize>, Member)> {
+    nodes: &[NodeData],
+    member: Entry,
+) -> Vec<(Option<usize>, Entry)> {
     let mut chain = Vec::new();
-    let mut cur_member = child;
-    let mut cur_parent = parent;
+    let mut cur_member = member;
+    let mut cur_parent = match member {
+        Entry::Group(g) => groups[g].parent,
+        Entry::Node(n) => nodes[n].parent,
+    };
     loop {
         chain.push((cur_parent, cur_member));
         match cur_parent {
             Some(g) => {
-                cur_member = Member::Group(g);
+                cur_member = Entry::Group(g);
                 cur_parent = groups[g].parent;
             }
             None => break,
@@ -81,11 +73,12 @@ fn ancestor_path(
 fn lca_members(
     groups: &[GroupData],
     nodes: &[NodeData],
-    a: usize,
-    b: usize,
-) -> (Option<usize>, Member, Member) {
-    let ca = ancestor_path(groups, nodes[a].parent, Member::Node(a));
-    let cb = ancestor_path(groups, nodes[b].parent, Member::Node(b));
+    a: Entry,
+    b: Entry,
+) -> (Option<usize>, Entry, Entry) {
+    assert_ne!(a, b, "lca_members requires distinct endpoints");
+    let ca = ancestor_path(groups, nodes, a);
+    let cb = ancestor_path(groups, nodes, b);
     let mut idx = 0;
     while idx < ca.len() && idx < cb.len() && ca[idx] == cb[idx] {
         idx += 1;
@@ -93,7 +86,11 @@ fn lca_members(
     (ca[idx].0, ca[idx].1, cb[idx].1)
 }
 
-fn render_doc(doc: &ArchDoc, wrap: Option<usize>) -> Result<Frame> {
+fn build_scene(doc: &ArchDoc, wrap: Option<usize>) -> Result<GridScene> {
+    let title = match &doc.title {
+        Some(t) => wrapped_lines(t, wrap),
+        None => Vec::new(),
+    };
     let wrapped_groups: Vec<Vec<String>> = doc
         .groups
         .iter()
@@ -125,23 +122,7 @@ fn render_doc(doc: &ArchDoc, wrap: Option<usize>) -> Result<Frame> {
         })
         .collect();
 
-    let has_edges = !doc.edges.is_empty();
-    let max_edge_w = wrapped_edges
-        .iter()
-        .flatten()
-        .map(String::len)
-        .max()
-        .unwrap_or(0) as i32;
-    let spec = ArchSpec {
-        gap_x: if has_edges {
-            (max_edge_w + 2).max(3)
-        } else {
-            1
-        },
-        gap_y: if has_edges { 3 } else { 1 },
-        pad_x: if has_edges { 3 } else { 2 },
-        pad_y: if has_edges { 3 } else { 2 },
-    };
+    let spec = GridSpec::new(&wrapped_edges, !doc.edges.is_empty());
 
     let mut constraints: ScopeConstraints = HashMap::new();
     for align in &doc.aligns {
@@ -150,7 +131,12 @@ fn render_doc(doc: &ArchDoc, wrap: Option<usize>) -> Result<Frame> {
             AlignAxis::Column => (0, 1),
         };
         for pair in align.members.windows(2) {
-            let (scope, a_top, b_top) = lca_members(&doc.groups, &doc.nodes, pair[0], pair[1]);
+            let (scope, a_top, b_top) = lca_members(
+                &doc.groups,
+                &doc.nodes,
+                Entry::Node(pair[0]),
+                Entry::Node(pair[1]),
+            );
             if a_top != b_top {
                 constraints
                     .entry(scope)
@@ -185,7 +171,7 @@ fn render_doc(doc: &ArchDoc, wrap: Option<usize>) -> Result<Frame> {
         constraints: &constraints,
         spec,
     };
-    let root_layout = layout_scope(None, &layout_ctx);
+    let root_layout = layout_scope(None, &layout_ctx)?;
 
     let mut boxes: Vec<Option<BoxItem>> = (0..doc.groups.len() + doc.nodes.len())
         .map(|_| None)
@@ -199,14 +185,18 @@ fn render_doc(doc: &ArchDoc, wrap: Option<usize>) -> Result<Frame> {
     place_scope(None, &root_layout, (0, 0), &mut place_ctx);
 
     let node_offset = doc.groups.len();
+    let box_index = |entry| match entry {
+        Entry::Group(g) => g,
+        Entry::Node(n) => node_offset + n,
+    };
     let out_boxes: Vec<BoxItem> = boxes.into_iter().flatten().collect();
     let edges = doc
         .edges
         .iter()
         .zip(wrapped_edges)
         .map(|(edge, label)| GridEdge {
-            from: node_offset + edge.from,
-            to: node_offset + edge.to,
+            from: box_index(edge.from),
+            to: box_index(edge.to),
             from_side: Some(edge.from_side),
             to_side: Some(edge.to_side),
             tail: edge.tail,
@@ -216,24 +206,23 @@ fn render_doc(doc: &ArchDoc, wrap: Option<usize>) -> Result<Frame> {
         })
         .collect();
 
-    GridScene {
-        title: doc.title.clone(),
+    Ok(GridScene {
+        title,
         boxes: out_boxes,
         edges,
-    }
-    .render()
+    })
 }
 
-fn layout_scope(scope: Option<usize>, ctx: &LayoutCtx<'_>) -> ScopeLayout {
+fn layout_scope(scope: Option<usize>, ctx: &LayoutCtx<'_>) -> Result<ScopeLayout> {
     let mut members = Vec::new();
     for (g_idx, g) in ctx.doc.groups.iter().enumerate() {
         if g.parent == scope {
-            members.push(Member::Group(g_idx));
+            members.push(Entry::Group(g_idx));
         }
     }
     for (n_idx, n) in ctx.doc.nodes.iter().enumerate() {
         if n.parent == scope {
-            members.push(Member::Node(n_idx));
+            members.push(Entry::Node(n_idx));
         }
     }
 
@@ -241,25 +230,22 @@ fn layout_scope(scope: Option<usize>, ctx: &LayoutCtx<'_>) -> ScopeLayout {
     let mut member_sizes = Vec::with_capacity(members.len());
     for &member in &members {
         match member {
-            Member::Group(g_idx) => {
-                let sub = layout_scope(Some(g_idx), ctx);
+            Entry::Group(g_idx) => {
+                let sub = layout_scope(Some(g_idx), ctx)?;
                 member_sizes.push((sub.total_w, sub.total_h));
                 children.insert(g_idx, sub);
             }
-            Member::Node(n_idx) => {
+            Entry::Node(n_idx) => {
                 if ctx.doc.nodes[n_idx].junction {
                     member_sizes.push((3, 3));
                 } else {
-                    let lines = &ctx.wrapped_nodes[n_idx];
-                    let inner_w = lines.iter().map(String::len).max().unwrap_or(0).max(1) as i32;
-                    let inner_h = lines.len().max(1) as i32;
-                    member_sizes.push((inner_w + 4, inner_h + 2));
+                    member_sizes.push(leaf_size(&ctx.wrapped_nodes[n_idx]));
                 }
             }
         }
     }
 
-    let member_idx: HashMap<Member, usize> =
+    let member_idx: HashMap<Entry, usize> =
         members.iter().enumerate().map(|(i, &m)| (m, i)).collect();
     let mut adj: Vec<Vec<(usize, i32, i32)>> = vec![Vec::new(); members.len()];
     if let Some(edges) = ctx.constraints.get(&scope) {
@@ -335,6 +321,12 @@ fn layout_scope(scope: Option<usize>, ctx: &LayoutCtx<'_>) -> ScopeLayout {
         .map(|&(_, y)| y as usize + 1)
         .max()
         .unwrap_or(1);
+    if num_cols > MAX_WIDTH || num_rows > MAX_HEIGHT {
+        return Err(format!(
+            "Dimensions must be 1..={MAX_WIDTH} columns and 1..={MAX_HEIGHT} rows"
+        ));
+    }
+
     let mut col_widths = vec![3i32; num_cols];
     let mut row_heights = vec![3i32; num_rows];
     for (&(cx, cy), &(mw, mh)) in coords.iter().zip(&member_sizes) {
@@ -342,14 +334,20 @@ fn layout_scope(scope: Option<usize>, ctx: &LayoutCtx<'_>) -> ScopeLayout {
         row_heights[cy as usize] = row_heights[cy as usize].max(mh);
     }
 
-    let grid_w = col_widths.iter().sum::<i32>() + (num_cols as i32 - 1) * ctx.spec.gap_x;
-    let grid_h = row_heights.iter().sum::<i32>() + (num_rows as i32 - 1) * ctx.spec.gap_y;
+    let grid_w = col_widths
+        .iter()
+        .fold(0i32, |acc, &cw| acc.saturating_add(cw))
+        .saturating_add((num_cols as i32 - 1) * ctx.spec.gap_x);
+    let grid_h = row_heights
+        .iter()
+        .fold(0i32, |acc, &rh| acc.saturating_add(rh))
+        .saturating_add((num_rows as i32 - 1) * ctx.spec.gap_y);
 
     let header = scope
         .map(|g| ctx.wrapped_groups[g].clone())
         .unwrap_or_default();
     if scope.is_none() {
-        return ScopeLayout {
+        return Ok(ScopeLayout {
             members,
             coords,
             col_widths,
@@ -358,22 +356,11 @@ fn layout_scope(scope: Option<usize>, ctx: &LayoutCtx<'_>) -> ScopeLayout {
             children,
             total_w: grid_w,
             total_h: grid_h,
-        };
+        });
     }
 
-    let header_w = header
-        .iter()
-        .map(String::len)
-        .max()
-        .map_or(0, |w| w as i32 + 4);
-    let top_pad = if header.is_empty() {
-        ctx.spec.pad_y
-    } else {
-        1 + header.len() as i32 + 1
-    };
-    let total_w = (grid_w + 2 * ctx.spec.pad_x).max(header_w).max(5);
-    let total_h = (grid_h + top_pad + ctx.spec.pad_y).max(top_pad + 1);
-    ScopeLayout {
+    let (total_w, total_h) = container_bounds(grid_w, grid_h, &header, ctx.spec);
+    Ok(ScopeLayout {
         members,
         coords,
         col_widths,
@@ -382,7 +369,7 @@ fn layout_scope(scope: Option<usize>, ctx: &LayoutCtx<'_>) -> ScopeLayout {
         children,
         total_w,
         total_h,
-    }
+    })
 }
 
 fn find_free_cell(tx: i32, ty: i32, dir: (i32, i32), used: &HashSet<(i32, i32)>) -> (i32, i32) {
@@ -422,28 +409,15 @@ fn place_scope(
         });
     }
 
-    let top_pad = if scope.is_none() {
-        0
-    } else if layout.header.is_empty() {
-        ctx.spec.pad_y
-    } else {
-        1 + layout.header.len() as i32 + 1
-    };
-    let left_pad = if scope.is_none() { 0 } else { ctx.spec.pad_x };
-
-    let mut col_x = Vec::with_capacity(layout.col_widths.len());
-    let mut cx = x + left_pad;
-    for &cw in &layout.col_widths {
-        col_x.push(cx);
-        cx += cw + ctx.spec.gap_x;
-    }
-
-    let mut row_y = Vec::with_capacity(layout.row_heights.len());
-    let mut ry = y + top_pad;
-    for &rh in &layout.row_heights {
-        row_y.push(ry);
-        ry += rh + ctx.spec.gap_y;
-    }
+    let (left_pad, top_pad) = scope_padding(scope.is_some(), layout.header.len(), ctx.spec);
+    let (col_x, row_y) = grid_origins(
+        &layout.col_widths,
+        &layout.row_heights,
+        (x, y),
+        left_pad,
+        top_pad,
+        ctx.spec,
+    );
 
     let group_count = ctx.doc.groups.len();
     for (&member, &(mc, mr)) in layout.members.iter().zip(&layout.coords) {
@@ -452,13 +426,13 @@ fn place_scope(
         let cell_w = layout.col_widths[mc as usize];
         let cell_h = layout.row_heights[mr as usize];
         match member {
-            Member::Group(g_idx) => {
+            Entry::Group(g_idx) => {
                 let sub = &layout.children[&g_idx];
                 let gx = cell_x + (cell_w - sub.total_w) / 2;
                 let gy = cell_y + (cell_h - sub.total_h) / 2;
                 place_scope(Some(g_idx), sub, (gx, gy), ctx);
             }
-            Member::Node(n_idx) => {
+            Entry::Node(n_idx) => {
                 if ctx.doc.nodes[n_idx].junction {
                     ctx.out[group_count + n_idx] = Some(BoxItem {
                         rect: Rect {
@@ -472,10 +446,7 @@ fn place_scope(
                     });
                 } else {
                     let lines = ctx.wrapped_nodes[n_idx].clone();
-                    let inner_w = lines.iter().map(String::len).max().unwrap_or(0).max(1) as i32;
-                    let inner_h = lines.len().max(1) as i32;
-                    let bw = inner_w + 4;
-                    let bh = inner_h + 2;
+                    let (bw, bh) = leaf_size(&lines);
                     let bx = cell_x + (cell_w - bw) / 2;
                     let by = cell_y + (cell_h - bh) / 2;
                     ctx.out[group_count + n_idx] = Some(BoxItem {

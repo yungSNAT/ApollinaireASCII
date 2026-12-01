@@ -5,93 +5,18 @@
 //! block and architecture diagrams.
 
 use super::graph::{check_max_width, wrap_lines};
-use super::{case_sensitive_accessibility, decode};
-use crate::{Canvas, Frame, Result, dimensions};
+use crate::{Canvas, Frame, MAX_HEIGHT, MAX_WIDTH, Result, dimensions};
 use std::cmp::Reverse;
-use std::collections::HashMap;
 
+mod draw;
 mod route;
+mod scan;
+#[cfg(test)]
+mod tests;
 
-use route::{DrawEnv, PlacedEdge, RouteEnv, draw_box, draw_edges, place_label, route_edge};
-
-#[derive(Default)]
-pub(super) struct MermaidScanner {
-    in_directive: bool,
-    in_acc_descr: bool,
-}
-
-impl MermaidScanner {
-    pub(super) fn next_line<'a>(&mut self, number: usize, raw: &'a str) -> Result<Option<&'a str>> {
-        let mut line = raw.trim();
-        if self.in_directive {
-            if let Some(end) = line.find("}%%") {
-                line = line[end + 3..].trim();
-                self.in_directive = false;
-            } else {
-                return Ok(None);
-            }
-        }
-        if self.in_acc_descr {
-            let trimmed = decode(number, line)?;
-            if trimmed.contains('}') {
-                self.in_acc_descr = false;
-            }
-            return Ok(None);
-        }
-        if line.is_empty() {
-            return Ok(None);
-        }
-        if line.starts_with("%%{") {
-            if let Some(end) = line[3..].find("}%%") {
-                line = line[end + 6..].trim();
-            } else {
-                self.in_directive = true;
-                return Ok(None);
-            }
-        }
-        line = strip_line_comment(line);
-        if line.is_empty() {
-            return Ok(None);
-        }
-        if let Some(multiline) = case_sensitive_accessibility(line) {
-            if multiline {
-                let open = line.find('{').expect("multiline brace");
-                if !decode(number, &line[open + 1..])?.contains('}') {
-                    self.in_acc_descr = true;
-                }
-            } else {
-                let colon = line.find(':').expect("accessibility colon");
-                let _ = decode(number, line[colon + 1..].trim())?;
-            }
-            return Ok(None);
-        }
-        Ok(Some(line))
-    }
-}
-
-fn strip_line_comment(line: &str) -> &str {
-    let bytes = line.as_bytes();
-    let mut quote = 0u8;
-    let mut i = 0;
-    while i < bytes.len() {
-        let b = bytes[i];
-        if quote != 0 {
-            if b == b'\\' {
-                i += 2;
-                continue;
-            }
-            if b == quote {
-                quote = 0;
-            }
-        } else if b == b'"' || b == b'\'' {
-            quote = b;
-        } else if b == b'%' && bytes.get(i + 1) == Some(&b'%') {
-            return line[..i].trim_end();
-        }
-        i += 1;
-    }
-    line
-}
+use draw::{DrawEnv, LabelEnv, PlacedEdge, draw_box, draw_edges, place_label};
+use route::{RouteEnv, auto_sides, distribute_ports, route_edge};
+pub(super) use scan::{Cursor, MermaidScanner, decode_text};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Side {
@@ -143,8 +68,8 @@ impl Rect {
         self.y + self.h - 1
     }
 
-    pub(super) fn contains(self, x: i32, y: i32) -> bool {
-        x >= self.x && x <= self.right() && y >= self.y && y <= self.bottom()
+    pub(super) fn center(self) -> (i32, i32) {
+        (self.x + self.w / 2, self.y + self.h / 2)
     }
 
     fn encloses(self, inner: Self) -> bool {
@@ -154,13 +79,100 @@ impl Rect {
             && self.bottom() >= inner.bottom()
     }
 
-    fn center(self) -> (i32, i32) {
-        (self.x + self.w / 2, self.y + self.h / 2)
-    }
-
     fn is_junction(self) -> bool {
         self.w == 1 && self.h == 1
     }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct GridSpec {
+    pub(super) gap_x: i32,
+    pub(super) gap_y: i32,
+    pub(super) pad_x: i32,
+    pub(super) pad_y: i32,
+}
+
+impl GridSpec {
+    pub(super) fn new(wrapped_edges: &[Vec<String>], visible_edges: bool) -> Self {
+        let max_edge_w = wrapped_edges
+            .iter()
+            .flatten()
+            .map(String::len)
+            .max()
+            .unwrap_or(0) as i32;
+        Self {
+            gap_x: if visible_edges {
+                (max_edge_w + 2).max(3)
+            } else {
+                1
+            },
+            gap_y: if visible_edges { 3 } else { 1 },
+            pad_x: if visible_edges { 3 } else { 2 },
+            pad_y: if visible_edges { 3 } else { 2 },
+        }
+    }
+}
+
+pub(super) fn leaf_size(lines: &[String]) -> (i32, i32) {
+    let inner_w = lines.iter().map(String::len).max().unwrap_or(0).max(1) as i32;
+    let inner_h = lines.len().max(1) as i32;
+    (inner_w + 4, inner_h + 2)
+}
+
+pub(super) fn container_bounds(
+    grid_w: i32,
+    grid_h: i32,
+    header: &[String],
+    spec: GridSpec,
+) -> (i32, i32) {
+    let header_w = header
+        .iter()
+        .map(String::len)
+        .max()
+        .map_or(0, |w| w as i32 + 4);
+    let top_pad = if header.is_empty() {
+        spec.pad_y
+    } else {
+        1 + header.len() as i32 + 1
+    };
+    let total_w = (grid_w.saturating_add(2 * spec.pad_x)).max(header_w).max(5);
+    let total_h = (grid_h.saturating_add(top_pad).saturating_add(spec.pad_y)).max(top_pad + 1);
+    (total_w, total_h)
+}
+
+pub(super) fn scope_padding(has_box: bool, header_len: usize, spec: GridSpec) -> (i32, i32) {
+    if !has_box {
+        return (0, 0);
+    }
+    let top_pad = if header_len == 0 {
+        spec.pad_y
+    } else {
+        1 + header_len as i32 + 1
+    };
+    (spec.pad_x, top_pad)
+}
+
+pub(super) fn grid_origins(
+    col_widths: &[i32],
+    row_heights: &[i32],
+    origin: (i32, i32),
+    left_pad: i32,
+    top_pad: i32,
+    spec: GridSpec,
+) -> (Vec<i32>, Vec<i32>) {
+    let mut col_x = Vec::with_capacity(col_widths.len());
+    let mut cx = origin.0.saturating_add(left_pad);
+    for &cw in col_widths {
+        col_x.push(cx);
+        cx = cx.saturating_add(cw).saturating_add(spec.gap_x);
+    }
+    let mut row_y = Vec::with_capacity(row_heights.len());
+    let mut ry = origin.1.saturating_add(top_pad);
+    for &rh in row_heights {
+        row_y.push(ry);
+        ry = ry.saturating_add(rh).saturating_add(spec.gap_y);
+    }
+    (col_x, row_y)
 }
 
 pub(super) struct BoxItem {
@@ -181,38 +193,60 @@ pub(super) struct GridEdge {
 }
 
 pub(super) struct GridScene {
-    pub(super) title: Option<String>,
+    pub(super) title: Vec<String>,
     pub(super) boxes: Vec<BoxItem>,
     pub(super) edges: Vec<GridEdge>,
 }
 
-/// Binary-search a line-wrapping width so `build` produces a frame within `max_width` columns.
+enum FitFail {
+    TooWide(String),
+    TooTall(String),
+    Fatal(String),
+}
+
+impl FitFail {
+    fn into_message(self) -> String {
+        match self {
+            Self::TooWide(msg) | Self::TooTall(msg) | Self::Fatal(msg) => msg,
+        }
+    }
+}
+
+/// Binary-search a line-wrapping width so `build` renders a scene within `max_width` columns.
 pub(super) fn fit_width(
     kind: &str,
     max_width: Option<usize>,
     max_text: usize,
-    build: impl Fn(Option<usize>) -> Result<Frame>,
+    build: impl Fn(Option<usize>) -> Result<GridScene>,
 ) -> Result<Frame> {
     let Some(limit) = max_width else {
-        return build(None);
+        return build(None)?
+            .render_within(None)
+            .map_err(FitFail::into_message);
     };
     check_max_width(limit)?;
-    if let Ok(frame) = build(None)
-        && frame.width() <= limit
-    {
-        return Ok(frame);
+    match build(None)?.render_within(Some(limit)) {
+        Ok(frame) => return Ok(frame),
+        Err(FitFail::TooTall(err) | FitFail::Fatal(err)) => return Err(err),
+        Err(FitFail::TooWide(_)) => {}
     }
     let mut lo = 1usize;
     let mut hi = max_text.max(1).min(limit.max(1));
     let mut best: Option<Frame> = None;
+    let mut last_tall: Option<String> = None;
     while lo <= hi {
         let mid = lo + (hi - lo) / 2;
-        match build(Some(mid)) {
-            Ok(frame) if frame.width() <= limit => {
+        match build(Some(mid))?.render_within(Some(limit)) {
+            Ok(frame) => {
                 best = Some(frame);
                 lo = mid + 1;
             }
-            _ => {
+            Err(FitFail::TooTall(err)) => {
+                last_tall = Some(err);
+                lo = mid + 1;
+            }
+            Err(FitFail::Fatal(err)) => return Err(err),
+            Err(FitFail::TooWide(_)) => {
                 if mid == 1 {
                     break;
                 }
@@ -220,7 +254,9 @@ pub(super) fn fit_width(
             }
         }
     }
-    best.ok_or_else(|| format!("The {kind} cannot fit within {limit} columns"))
+    best.ok_or_else(|| {
+        last_tall.unwrap_or_else(|| format!("The {kind} cannot fit within {limit} columns"))
+    })
 }
 
 /// Wrap raw text (splitting existing newlines first) to `wrap_width` columns.
@@ -239,7 +275,41 @@ pub(super) fn wrapped_lines(text: &str, wrap_width: Option<usize>) -> Vec<String
 }
 
 impl GridScene {
-    pub(super) fn render(&self) -> Result<Frame> {
+    fn render_within(&self, width_limit: Option<usize>) -> std::result::Result<Frame, FitFail> {
+        let (box_min_x, box_min_y, box_max_x, box_max_y) = if self.boxes.is_empty() {
+            (0, 0, -1, -1)
+        } else {
+            let (mut min_x, mut min_y, mut max_x, mut max_y) =
+                (i32::MAX, i32::MAX, i32::MIN, i32::MIN);
+            for b in &self.boxes {
+                min_x = min_x.min(b.rect.x);
+                min_y = min_y.min(b.rect.y);
+                max_x = max_x.max(b.rect.right());
+                max_y = max_y.max(b.rect.bottom());
+            }
+            (min_x, min_y, max_x, max_y)
+        };
+        let title_w = self.title.iter().map(String::len).max().unwrap_or(0) as i32;
+        let title_h = if self.title.is_empty() {
+            0
+        } else {
+            self.title.len() as i32 + 1
+        };
+        let pre_w = usize::try_from((box_max_x - box_min_x + 1).max(title_w)).unwrap_or(usize::MAX);
+        let pre_h = usize::try_from(box_max_y - box_min_y + 1 + title_h).unwrap_or(usize::MAX);
+        if pre_h == 0 || pre_h > MAX_HEIGHT {
+            return Err(FitFail::TooTall(
+                dimensions(pre_w.clamp(1, MAX_WIDTH), pre_h).unwrap_err(),
+            ));
+        }
+        if let Some(limit) = width_limit {
+            if pre_w > limit {
+                return Err(FitFail::TooWide(String::new()));
+            }
+        } else if pre_w == 0 || pre_w > MAX_WIDTH {
+            return Err(FitFail::Fatal(dimensions(pre_w, pre_h).unwrap_err()));
+        }
+
         let mut enclosed_by = vec![Vec::new(); self.boxes.len()];
         for (i, inner) in self.boxes.iter().enumerate() {
             for (c, outer) in self.boxes.iter().enumerate() {
@@ -255,15 +325,6 @@ impl GridScene {
             .map(|edge| auto_sides(&self.boxes[edge.from].rect, &self.boxes[edge.to].rect, edge))
             .collect();
         let ports = distribute_ports(&self.boxes, &self.edges, &sides);
-
-        let (mut box_min_x, mut box_min_y, mut box_max_x, mut box_max_y) =
-            (i32::MAX, i32::MAX, i32::MIN, i32::MIN);
-        for b in &self.boxes {
-            box_min_x = box_min_x.min(b.rect.x);
-            box_min_y = box_min_y.min(b.rect.y);
-            box_max_x = box_max_x.max(b.rect.right());
-            box_max_y = box_max_y.max(b.rect.bottom());
-        }
 
         let mut used_h: Vec<(i32, i32, i32)> = Vec::new();
         let mut used_v: Vec<(i32, i32, i32)> = Vec::new();
@@ -300,7 +361,6 @@ impl GridScene {
                     ));
                 }
             }
-            let label_pos = place_label(&points, &edge.label, &self.boxes);
             placed.push(PlacedEdge {
                 points,
                 from_border,
@@ -313,8 +373,27 @@ impl GridScene {
                 head: edge.head,
                 stroke: edge.stroke,
                 label: edge.label.clone(),
-                label_pos,
+                label_pos: None,
             });
+        }
+
+        let mut label_rects: Vec<Rect> = Vec::new();
+        for edge in &mut placed {
+            let lenv = LabelEnv {
+                boxes: &self.boxes,
+                used_h: &used_h,
+                used_v: &used_v,
+                placed: &label_rects,
+            };
+            edge.label_pos = place_label(&edge.points, &edge.label, &lenv);
+            if let Some((lx, ly, lw)) = edge.label_pos {
+                label_rects.push(Rect {
+                    x: lx,
+                    y: ly,
+                    w: lw as i32,
+                    h: edge.label.len() as i32,
+                });
+            }
         }
 
         let (mut min_x, mut min_y, mut max_x, mut max_y) =
@@ -333,24 +412,35 @@ impl GridScene {
                 max_y = max_y.max(ly + edge.label.len() as i32 - 1);
             }
         }
-        let title_offset = if let Some(title) = &self.title {
-            min_y -= 2;
-            max_x = max_x.max(min_x + title.len() as i32 - 1);
-            true
-        } else {
-            false
-        };
+        if !self.title.is_empty() {
+            min_y -= title_h;
+            let content_w = max_x - min_x + 1;
+            if title_w > content_w {
+                min_x -= (title_w - content_w) / 2;
+                max_x = min_x + title_w - 1;
+            }
+        }
 
         let width = usize::try_from(max_x - min_x + 1).unwrap_or(usize::MAX);
         let height = usize::try_from(max_y - min_y + 1).unwrap_or(usize::MAX);
-        dimensions(width, height)?;
+        if height > MAX_HEIGHT {
+            return Err(FitFail::TooTall(
+                dimensions(width.clamp(1, MAX_WIDTH), height).unwrap_err(),
+            ));
+        }
+        if let Some(limit) = width_limit
+            && width > limit
+        {
+            return Err(FitFail::TooWide(String::new()));
+        }
+        dimensions(width, height).map_err(FitFail::Fatal)?;
 
         let ox = -min_x;
         let oy = -min_y;
-        let mut canvas = Canvas::new(width, height)?;
-        if title_offset && let Some(title) = &self.title {
-            let tx = ((width - title.len()) / 2) as i32;
-            canvas.text(tx, 0, title)?;
+        let mut canvas = Canvas::new(width, height).map_err(FitFail::Fatal)?;
+        for (row, line) in self.title.iter().enumerate() {
+            let tx = ((width - line.len()) / 2) as i32;
+            canvas.text(tx, row as i32, line).map_err(FitFail::Fatal)?;
         }
 
         let mut order: Vec<usize> = (0..self.boxes.len()).collect();
@@ -362,7 +452,7 @@ impl GridScene {
             )
         });
         for idx in order {
-            draw_box(&mut canvas, &self.boxes[idx], ox, oy)?;
+            draw_box(&mut canvas, &self.boxes[idx], ox, oy).map_err(FitFail::Fatal)?;
         }
         let draw_env = DrawEnv {
             width,
@@ -370,134 +460,7 @@ impl GridScene {
             ox,
             oy,
         };
-        draw_edges(&mut canvas, &placed, &draw_env)?;
+        draw_edges(&mut canvas, &placed, &draw_env).map_err(FitFail::Fatal)?;
         Ok(canvas.finish())
     }
-}
-
-fn auto_sides(from: &Rect, to: &Rect, edge: &GridEdge) -> (Side, Side) {
-    let x_overlap = from.x <= to.right() && to.x <= from.right();
-    let y_overlap = from.y <= to.bottom() && to.y <= from.bottom();
-    let default = if x_overlap && !y_overlap {
-        if to.y > from.bottom() {
-            (Side::Bottom, Side::Top)
-        } else {
-            (Side::Top, Side::Bottom)
-        }
-    } else if y_overlap && !x_overlap {
-        if to.x > from.right() {
-            (Side::Right, Side::Left)
-        } else {
-            (Side::Left, Side::Right)
-        }
-    } else {
-        let (fcx, fcy) = from.center();
-        let (tcx, tcy) = to.center();
-        let (dx, dy) = (tcx - fcx, tcy - fcy);
-        if dx.abs() >= dy.abs() {
-            if dx >= 0 {
-                (Side::Right, Side::Left)
-            } else {
-                (Side::Left, Side::Right)
-            }
-        } else if dy >= 0 {
-            (Side::Bottom, Side::Top)
-        } else {
-            (Side::Top, Side::Bottom)
-        }
-    };
-    (
-        edge.from_side.unwrap_or(default.0),
-        edge.to_side.unwrap_or(default.1),
-    )
-}
-
-struct PortRef {
-    other_coord: i32,
-    edge_idx: usize,
-    is_from: bool,
-}
-
-fn distribute_ports(
-    boxes: &[BoxItem],
-    edges: &[GridEdge],
-    sides: &[(Side, Side)],
-) -> Vec<((i32, i32), (i32, i32))> {
-    let mut ports = vec![((0, 0), (0, 0)); edges.len()];
-    let mut groups: HashMap<(usize, u8), Vec<PortRef>> = HashMap::new();
-    let side_key = |s: Side| match s {
-        Side::Left => 0,
-        Side::Right => 1,
-        Side::Top => 2,
-        Side::Bottom => 3,
-    };
-    for (idx, (edge, &(fs, ts))) in edges.iter().zip(sides).enumerate() {
-        let fc = boxes[edge.from].rect.center();
-        let tc = boxes[edge.to].rect.center();
-        let key_coord = |side: Side, other: (i32, i32)| match side {
-            Side::Left | Side::Right => other.1,
-            Side::Top | Side::Bottom => other.0,
-        };
-        groups
-            .entry((edge.from, side_key(fs)))
-            .or_default()
-            .push(PortRef {
-                other_coord: key_coord(fs, tc),
-                edge_idx: idx,
-                is_from: true,
-            });
-        groups
-            .entry((edge.to, side_key(ts)))
-            .or_default()
-            .push(PortRef {
-                other_coord: key_coord(ts, fc),
-                edge_idx: idx,
-                is_from: false,
-            });
-    }
-
-    for ((box_idx, sk), mut list) in groups {
-        list.sort_by_key(|p| (p.other_coord, p.edge_idx, p.is_from));
-        let rect = boxes[box_idx].rect;
-        let side = [Side::Left, Side::Right, Side::Top, Side::Bottom][sk as usize];
-        let count = list.len();
-        for (rank, port) in list.iter().enumerate() {
-            let pt = if rect.is_junction() {
-                (rect.x, rect.y)
-            } else {
-                match side {
-                    Side::Left | Side::Right => {
-                        let x = if side == Side::Left {
-                            rect.x
-                        } else {
-                            rect.right()
-                        };
-                        let span = (rect.h - 2).max(1) as usize;
-                        let offset =
-                            ((rank * 2 + 1) * span.saturating_sub(1) / (2 * count)).min(span - 1);
-                        let y = rect.y + 1 + offset as i32;
-                        (x, y)
-                    }
-                    Side::Top | Side::Bottom => {
-                        let y = if side == Side::Top {
-                            rect.y
-                        } else {
-                            rect.bottom()
-                        };
-                        let span = (rect.w - 2).max(1) as usize;
-                        let offset =
-                            ((rank * 2 + 1) * span.saturating_sub(1) / (2 * count)).min(span - 1);
-                        let x = rect.x + 1 + offset as i32;
-                        (x, y)
-                    }
-                }
-            };
-            if port.is_from {
-                ports[port.edge_idx].0 = pt;
-            } else {
-                ports[port.edge_idx].1 = pt;
-            }
-        }
-    }
-    ports
 }

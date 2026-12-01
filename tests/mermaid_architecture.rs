@@ -86,7 +86,7 @@ architecture-beta title Platform Topology
   s2:T -- T:s4
   s2:R -[ok]-> L:j1
   j1:B --> T:s3
-  s4:R --> L:s3{group}
+  s4{group}:R --> L:s3
   align row s1 s2 s3 s4
   align column s1 s4
   service d1
@@ -232,7 +232,7 @@ fn architecture_refuses_invalid_syntax_and_limits() {
     assert!(
         architecture("architecture-beta\n  service a\n  align row a")
             .unwrap_err()
-            .contains("at least two")
+            .contains("at least 2")
     );
     assert!(
         architecture("architecture-beta\n  service a\n  a")
@@ -311,4 +311,122 @@ fn architecture_refuses_invalid_syntax_and_limits() {
             .unwrap_err()
             .contains("cannot fit within 2 columns")
     );
+}
+
+#[test]
+fn architecture_wraps_titles_validates_arrows_groups_tabs_and_bounds() {
+    let wrapped = mermaid_with_max_width(
+        "architecture-beta\n  title Very Long Platform Architecture Title\n  service a[Svc]",
+        18,
+    )
+    .unwrap();
+    let wt = wrapped.text();
+    assert!(wrapped.width() <= 18, "{wt}");
+    assert!(wt.contains("Very Long"), "{wt}");
+    assert!(wt.contains("Title"), "{wt}");
+
+    let wide_title = architecture(
+        "architecture-beta\n  title Super Wide Centered Architecture Header\n  service a[A]",
+    )
+    .unwrap();
+    let line_box = wide_title
+        .text()
+        .lines()
+        .find(|line| line.contains("| A |"))
+        .unwrap()
+        .to_owned();
+    let left_pad = line_box.bytes().take_while(|&b| b == b' ').count();
+    assert!(left_pad > 5, "{wide_title:?}");
+
+    let mut tall = String::from("architecture-beta\n");
+    for i in 0..70 {
+        tall.push_str(&format!("  service s{i}\n"));
+    }
+    for i in 0..69 {
+        tall.push_str(&format!("  s{i}:B --> T:s{}\n", i + 1));
+    }
+    let tall_err = mermaid_with_max_width(&tall, 30).unwrap_err();
+    assert!(
+        !tall_err.contains("cannot fit within") && tall_err.contains("256 rows"),
+        "{tall_err}"
+    );
+
+    let mut wide_row = String::from("architecture-beta\n");
+    for i in 0..520 {
+        wide_row.push_str(&format!("  service w{i}\n"));
+    }
+    wide_row.push_str("  align row");
+    for i in 0..520 {
+        wide_row.push_str(&format!(" w{i}"));
+    }
+    assert!(
+        architecture(&wide_row)
+            .unwrap_err()
+            .contains("1..=512 columns")
+    );
+
+    for bad_arrow in [
+        "architecture-beta\n  service a\n  service b\n  a:R >-- L:b",
+        "architecture-beta\n  service a\n  service b\n  a:R --< L:b",
+        "architecture-beta\n  service a\n  service b\n  a:R >--< L:b",
+    ] {
+        assert!(architecture(bad_arrow).is_err(), "{bad_arrow}");
+    }
+
+    assert!(
+        architecture(
+            "architecture-beta\n  group g\n  service a in g\n  service b\n  a:R --> L:b{group}"
+        )
+        .unwrap_err()
+        .contains("belong to a group")
+    );
+    assert!(
+        architecture(
+            "architecture-beta\n  group outer\n  group inner in outer\n  service a in outer\n  service b in inner\n  a{group}:R --> L:b"
+        )
+        .unwrap_err()
+        .contains("different groups")
+    );
+    assert!(
+        architecture(
+            "architecture-beta\n  group outer\n  group inner in outer\n  service a in outer\n  service b in inner\n  a{group}:R --> L:b{group}"
+        )
+        .unwrap_err()
+        .contains("different groups")
+    );
+
+    for tab_src in [
+        "architecture-beta\n  service a[\"x\ty\"]",
+        "architecture-beta\n  title a\tb\n  service a",
+        "architecture-beta\n  service a\n  service b\n  a:R -[\"x\ty\"]-> L:b",
+    ] {
+        assert!(
+            architecture(tab_src).unwrap_err().contains("tab"),
+            "{tab_src}"
+        );
+    }
+
+    assert!(
+        architecture("architecture-beta\n  %%{init: {}\n  service a")
+            .unwrap_err()
+            .contains("unclosed directive")
+    );
+    assert!(
+        architecture("architecture-beta\n  accDescr {\n    open")
+            .unwrap_err()
+            .contains("unclosed `accDescr {`")
+    );
+    assert!(
+        architecture("accTitle: early\narchitecture-beta\n  service a")
+            .unwrap_err()
+            .contains("expected architecture-beta")
+    );
+
+    let arrows_and_quotes = architecture(
+        "architecture-beta\n  service a[\"Worker's DB\"] %% isn't ignored\n  service b\n  a:R <-- L:b",
+    )
+    .unwrap();
+    let txt = arrows_and_quotes.text();
+    assert!(txt.contains("Worker's DB"), "{txt}");
+    assert!(txt.contains('<'), "{txt}");
 }

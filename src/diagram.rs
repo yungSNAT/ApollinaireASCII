@@ -96,24 +96,27 @@ pub(crate) fn mermaid_fitted(source: &str, max_width: Option<usize>) -> Result<c
     // A bad byte, unclosed front matter or a code fence that is unclosed, tagged otherwise or
     // followed by text is reported before the diagram type. The type is read from the first
     // statement; one that is a timeline comment defers to the next statement that is not.
-    let (mut first, mut after_comment, mut in_directive) = (None, None, false);
+    let (mut first, mut after_comment, mut directive_line) = (None, None, None::<usize>);
     mermaid_lines(source, |number, text| {
         let mut line = text.trim();
-        if in_directive {
-            if let Some(end) = line.find("}%%") {
-                line = line[end + 3..].trim();
-                in_directive = false;
-            } else {
+        loop {
+            if directive_line.is_some() {
+                if let Some(end) = line.find("}%%") {
+                    line = line[end + 3..].trim();
+                    directive_line = None;
+                    continue;
+                }
                 return Ok(());
             }
-        }
-        if line.starts_with("%%{") {
-            if let Some(end) = line[3..].find("}%%") {
-                line = line[end + 6..].trim();
-            } else {
-                in_directive = true;
+            if line.starts_with("%%{") {
+                if let Some(end) = line[3..].find("}%%") {
+                    line = line[end + 6..].trim();
+                    continue;
+                }
+                directive_line = Some(number);
                 return Ok(());
             }
+            break;
         }
         if line.is_empty() || line.starts_with("%%") {
             return Ok(());
@@ -129,6 +132,9 @@ pub(crate) fn mermaid_fitted(source: &str, max_width: Option<usize>) -> Result<c
         }
         Ok(())
     })?;
+    if let Some(open) = directive_line {
+        return Err(format!("Line {open}: unclosed directive `%%{{`"));
+    }
     let Some((number, line)) = first else {
         return Err(format!("The text is empty: {KINDS}"));
     };

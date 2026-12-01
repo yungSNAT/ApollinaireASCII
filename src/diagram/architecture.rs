@@ -41,7 +41,7 @@ pub(super) fn architecture_fitted(source: &str, max_width: Option<usize>) -> Res
 
 // ---- AST ----
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub(super) enum Entry {
     Group(usize),
     Node(usize),
@@ -59,10 +59,10 @@ pub(super) struct NodeData {
 }
 
 pub(super) struct EdgeData {
-    pub(super) from: usize,
+    pub(super) from: Entry,
     pub(super) from_side: Side,
     pub(super) tail: Option<EndMark>,
-    pub(super) to: usize,
+    pub(super) to: Entry,
     pub(super) to_side: Side,
     pub(super) head: Option<EndMark>,
     pub(super) label: String,
@@ -166,5 +166,22 @@ impl ArchBuilder {
             return Err(format!("Line {number}: duplicate identifier `{id}`"));
         }
         Ok(())
+    }
+
+    pub(super) fn encloses(&self, outer: Entry, inner: Entry) -> bool {
+        let Entry::Group(target) = outer else {
+            return false;
+        };
+        let mut cur = match inner {
+            Entry::Node(n) => self.nodes[n].parent,
+            Entry::Group(g) => self.groups[g].parent,
+        };
+        while let Some(g) = cur {
+            if g == target {
+                return true;
+            }
+            cur = self.groups[g].parent;
+        }
+        false
     }
 }

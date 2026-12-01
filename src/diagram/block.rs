@@ -3,15 +3,15 @@
 
 //! Mermaid block diagrams laid out on nested column grids in printable ASCII; see [`block`].
 
-use super::grid::{EndMark, MermaidScanner, Stroke};
+use super::grid::{Cursor, EndMark, MermaidScanner, Stroke};
 use super::{mermaid_lines, split_statements};
-use crate::{Frame, MAX_INPUT_BYTES, Result};
+use crate::{Frame, MAX_INPUT_BYTES, MAX_WIDTH, Result};
 use std::collections::HashMap;
 
 mod layout;
 mod parse;
 
-use parse::{parse_node, try_parse_link};
+use parse::{ParsedNode, parse_node, try_parse_link};
 
 const MAX_ITEMS: usize = 1024;
 const MAX_EDGES: usize = 4096;
@@ -131,7 +131,6 @@ struct Builder {
     edges: Vec<EdgeData>,
     stack: Vec<(usize, Scope)>,
     item_count: usize,
-    synth_counter: usize,
 }
 
 impl Builder {
@@ -149,7 +148,6 @@ impl Builder {
                 },
             )],
             item_count: 0,
-            synth_counter: 0,
         }
     }
 
@@ -167,25 +165,74 @@ impl Builder {
         &mut self.stack.last_mut().expect("root scope").1.items
     }
 
-    fn register_node(&mut self, number: usize, id: String, node: NodeData) -> Result<usize> {
-        if let Some(&idx) = self.by_id.get(&id) {
-            if node.explicit_label {
-                self.nodes[idx].label = node.label;
+    fn add_anonymous_container(&mut self, number: usize) -> Result<usize> {
+        self.count_item(number)?;
+        let idx = self.nodes.len();
+        self.nodes.push(NodeData {
+            label: String::new(),
+            explicit_label: false,
+            container: true,
+            span: 1,
+            dirs: Vec::new(),
+        });
+        Ok(idx)
+    }
+
+    fn add_named_container(&mut self, number: usize, parsed: ParsedNode) -> Result<usize> {
+        if self.by_id.contains_key(&parsed.id) {
+            return Err(format!(
+                "Line {number}: duplicate block identifier `{}`",
+                parsed.id
+            ));
+        }
+        self.count_item(number)?;
+        let idx = self.nodes.len();
+        self.by_id.insert(parsed.id, idx);
+        self.nodes.push(NodeData {
+            label: parsed.label.unwrap_or_default(),
+            explicit_label: parsed.explicit_label,
+            container: true,
+            span: parsed.span,
+            dirs: parsed.dirs,
+        });
+        Ok(idx)
+    }
+
+    fn register_leaf(&mut self, number: usize, parsed: ParsedNode, in_edge: bool) -> Result<usize> {
+        if let Some(&idx) = self.by_id.get(&parsed.id) {
+            if self.nodes[idx].container {
+                if !in_edge || parsed.explicit_label || !parsed.dirs.is_empty() || parsed.span != 1
+                {
+                    return Err(format!(
+                        "Line {number}: `{}` is already a composite block",
+                        parsed.id
+                    ));
+                }
+                return Ok(idx);
+            }
+            if parsed.explicit_label
+                && let Some(label) = parsed.label
+            {
+                self.nodes[idx].label = label;
                 self.nodes[idx].explicit_label = true;
             }
-            if !node.dirs.is_empty() {
-                self.nodes[idx].dirs = node.dirs;
+            if !parsed.dirs.is_empty() {
+                self.nodes[idx].dirs = parsed.dirs;
             }
             return Ok(idx);
         }
         self.count_item(number)?;
         let idx = self.nodes.len();
-        let container = node.container;
-        self.by_id.insert(id, idx);
-        self.nodes.push(node);
-        if !container {
-            self.current_items().push(Item::Node(idx));
-        }
+        let id = parsed.id;
+        self.by_id.insert(id.clone(), idx);
+        self.nodes.push(NodeData {
+            label: parsed.label.unwrap_or(id),
+            explicit_label: parsed.explicit_label,
+            container: false,
+            span: parsed.span,
+            dirs: parsed.dirs,
+        });
+        self.current_items().push(Item::Node(idx));
         Ok(idx)
     }
 }
@@ -196,7 +243,7 @@ fn parse(source: &str) -> Result<BlockDoc> {
     let mut builder = Builder::new();
 
     mermaid_lines(source, |number, raw| {
-        let Some(line) = scanner.next_line(number, raw)? else {
+        let Some(line) = scanner.next_line(number, raw, header_line.is_some())? else {
             return Ok(());
         };
 
@@ -220,6 +267,7 @@ fn parse(source: &str) -> Result<BlockDoc> {
 
         parse_line_statements(number, line, &mut builder)
     })?;
+    scanner.finish()?;
 
     let first_line = header_line.ok_or("A block diagram is empty")?;
     if builder.stack.len() > 1 {
@@ -267,49 +315,6 @@ fn parse_line_statements(number: usize, line: &str, builder: &mut Builder) -> Re
     Ok(())
 }
 
-pub(super) struct Cursor<'a> {
-    pub(super) src: &'a str,
-    pub(super) at: usize,
-    pub(super) number: usize,
-}
-
-impl<'a> Cursor<'a> {
-    pub(super) fn rest(&self) -> &'a str {
-        &self.src[self.at..]
-    }
-
-    pub(super) fn skip_ws(&mut self) {
-        while let Some(&b) = self.rest().as_bytes().first() {
-            if matches!(b, b' ' | b'\t') {
-                self.at += 1;
-            } else {
-                break;
-            }
-        }
-    }
-
-    fn eof(&self) -> bool {
-        self.at >= self.src.len()
-    }
-
-    fn take_word(&mut self) -> &'a str {
-        let start = self.at;
-        while let Some(&b) = self.rest().as_bytes().first() {
-            if matches!(b, b' ' | b'\t') {
-                break;
-            }
-            self.at += 1;
-        }
-        &self.src[start..self.at]
-    }
-
-    fn take_keyword(&self, kw: &str) -> bool {
-        self.rest()
-            .strip_prefix(kw)
-            .is_some_and(|after| after.is_empty() || after.starts_with([' ', '\t']))
-    }
-}
-
 fn parse_statement(number: usize, stmt: &str, builder: &mut Builder) -> Result<()> {
     let mut cur = Cursor {
         src: stmt,
@@ -322,7 +327,6 @@ fn parse_statement(number: usize, stmt: &str, builder: &mut Builder) -> Result<(
             return Ok(());
         }
         if cur.take_keyword("columns") {
-            cur.at += "columns".len();
             cur.skip_ws();
             let arg = cur.take_word();
             let cols = if arg == "auto" {
@@ -331,9 +335,11 @@ fn parse_statement(number: usize, stmt: &str, builder: &mut Builder) -> Result<(
                 let n = arg
                     .parse::<usize>()
                     .ok()
-                    .filter(|&n| n >= 1)
+                    .filter(|&n| (1..=MAX_WIDTH).contains(&n))
                     .ok_or_else(|| {
-                        format!("Line {number}: columns takes auto or a positive integer")
+                        format!(
+                            "Line {number}: columns takes auto or an integer between 1 and {MAX_WIDTH}"
+                        )
                     })?;
                 Columns::Fixed(n)
             };
@@ -341,7 +347,6 @@ fn parse_statement(number: usize, stmt: &str, builder: &mut Builder) -> Result<(
             continue;
         }
         if cur.take_keyword("space") {
-            cur.at += "space".len();
             builder.count_item(number)?;
             builder.current_items().push(Item::Space);
             continue;
@@ -352,7 +357,7 @@ fn parse_statement(number: usize, stmt: &str, builder: &mut Builder) -> Result<(
             let count = arg
                 .parse::<usize>()
                 .ok()
-                .filter(|&n| n >= 1)
+                .filter(|&n| (1..=MAX_ITEMS).contains(&n))
                 .ok_or_else(|| format!("Line {number}: space count must be a positive integer"))?;
             for _ in 0..count {
                 builder.count_item(number)?;
@@ -361,7 +366,6 @@ fn parse_statement(number: usize, stmt: &str, builder: &mut Builder) -> Result<(
             continue;
         }
         if cur.take_keyword("end") {
-            cur.at += "end".len();
             if builder.stack.len() <= 1 {
                 return Err(format!("Line {number}: unexpected end"));
             }
@@ -370,25 +374,12 @@ fn parse_statement(number: usize, stmt: &str, builder: &mut Builder) -> Result<(
             continue;
         }
         if cur.take_keyword("block") {
-            cur.at += "block".len();
             if builder.stack.len() >= MAX_NESTING {
                 return Err(format!(
                     "Line {number}: block nesting exceeds {MAX_NESTING} levels"
                 ));
             }
-            builder.synth_counter += 1;
-            let synth_id = format!("__block_{}", builder.synth_counter);
-            let idx = builder.register_node(
-                number,
-                synth_id,
-                NodeData {
-                    label: String::new(),
-                    explicit_label: false,
-                    container: true,
-                    span: 1,
-                    dirs: Vec::new(),
-                },
-            )?;
+            let idx = builder.add_anonymous_container(number)?;
             builder.stack.push((
                 number,
                 Scope {
@@ -408,17 +399,7 @@ fn parse_statement(number: usize, stmt: &str, builder: &mut Builder) -> Result<(
                 ));
             }
             let parsed = parse_node(&mut cur, true)?;
-            let idx = builder.register_node(
-                number,
-                parsed.id,
-                NodeData {
-                    label: parsed.label.unwrap_or_default(),
-                    explicit_label: parsed.explicit_label,
-                    container: true,
-                    span: parsed.span,
-                    dirs: parsed.dirs,
-                },
-            )?;
+            let idx = builder.add_named_container(number, parsed)?;
             builder.stack.push((
                 number,
                 Scope {
@@ -431,55 +412,46 @@ fn parse_statement(number: usize, stmt: &str, builder: &mut Builder) -> Result<(
         }
 
         let first = parse_node(&mut cur, true)?;
-        let first_id = first.id.clone();
-        let mut prev_idx = builder.register_node(
-            number,
-            first.id,
-            NodeData {
-                label: first.label.unwrap_or(first_id),
-                explicit_label: first.explicit_label,
-                container: false,
-                span: first.span,
-                dirs: first.dirs,
-            },
-        )?;
+        let saved = cur.at;
+        cur.skip_ws();
+        let first_link = try_parse_link(&mut cur)?;
+        let mut prev_idx = builder.register_leaf(number, first, first_link.is_some())?;
+        let Some(mut link) = first_link else {
+            cur.at = saved;
+            continue;
+        };
         loop {
-            let saved = cur.at;
             cur.skip_ws();
-            if let Some(link) = try_parse_link(&mut cur)? {
-                cur.skip_ws();
-                let next = parse_node(&mut cur, false)?;
-                let next_id = next.id.clone();
-                let next_idx = builder.register_node(
-                    number,
-                    next.id,
-                    NodeData {
-                        label: next.label.unwrap_or(next_id),
-                        explicit_label: next.explicit_label,
-                        container: false,
-                        span: next.span,
-                        dirs: next.dirs,
-                    },
-                )?;
-                if builder.edges.len() >= MAX_EDGES {
-                    return Err(format!(
-                        "Line {number}: a block diagram has at most {MAX_EDGES} links"
-                    ));
-                }
-                builder.edges.push(EdgeData {
-                    from: prev_idx,
-                    to: next_idx,
-                    tail: link.tail,
-                    head: link.head,
-                    stroke: link.stroke,
-                    label: link.label,
-                    invisible: link.invisible,
-                });
-                prev_idx = next_idx;
-            } else {
-                cur.at = saved;
-                break;
+            let next = parse_node(&mut cur, false)?;
+            let next_id = next.id.clone();
+            let next_idx = builder.register_leaf(number, next, true)?;
+            if prev_idx == next_idx {
+                return Err(format!(
+                    "Line {number}: cannot connect `{next_id}` to itself"
+                ));
             }
+            if builder.edges.len() >= MAX_EDGES {
+                return Err(format!(
+                    "Line {number}: a block diagram has at most {MAX_EDGES} links"
+                ));
+            }
+            builder.edges.push(EdgeData {
+                from: prev_idx,
+                to: next_idx,
+                tail: link.tail,
+                head: link.head,
+                stroke: link.stroke,
+                label: link.label,
+                invisible: link.invisible,
+            });
+            prev_idx = next_idx;
+            let chain_saved = cur.at;
+            cur.skip_ws();
+            let Some(next_link) = try_parse_link(&mut cur)? else {
+                cur.at = chain_saved;
+                break;
+            };
+            link = next_link;
         }
     }
 }

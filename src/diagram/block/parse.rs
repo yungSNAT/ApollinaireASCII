@@ -3,10 +3,8 @@
 
 //! Node, shape, block-arrow and link token parsers for Mermaid block diagrams.
 
-use super::super::decode;
-use super::super::grid::{EndMark, Stroke};
-use super::Cursor;
-use crate::Result;
+use super::super::grid::{Cursor, EndMark, Stroke, decode_text};
+use crate::{MAX_WIDTH, Result};
 
 pub(super) struct ParsedNode {
     pub(super) id: String,
@@ -16,14 +14,24 @@ pub(super) struct ParsedNode {
     pub(super) dirs: Vec<&'static str>,
 }
 
-const DSTART: &[&str] = &[
-    "-)", "(-", "(((", "((", ")))", "))", ")", "{{", "{", ">", "([", "(", "[[", "[|", "[(", "[\\",
-    "[/", "[",
-];
-
-const DEND: &[&str] = &[
-    ")))", "(((", "))", "}}", "}", "(-", "-)", "((", "]]", "(", "])", "\\]", "/]", "|]", ")]", ")",
-    "]>", "]",
+const SHAPES: &[(&str, &[&str])] = &[
+    ("(((", &[")))"]),
+    ("((", &["))"]),
+    ("(-", &["-)"]),
+    ("([", &["])"]),
+    ("[[", &["]]"]),
+    ("[(", &[")]"]),
+    ("[|", &["|]"]),
+    ("[\\", &["\\]", "/]"]),
+    ("[/", &["/]", "\\]"]),
+    ("{{", &["}}"]),
+    (")))", &["((("]),
+    ("))", &["(("]),
+    (")", &["("]),
+    ("(", &[")"]),
+    ("{", &["}"]),
+    (">", &["]"]),
+    ("[", &["]"]),
 ];
 
 fn is_id_byte(b: u8) -> bool {
@@ -80,10 +88,12 @@ pub(super) fn parse_node(cur: &mut Cursor<'_>, allow_span: bool) -> Result<Parse
         dirs = parse_dirs(cur)?;
         label = Some(text);
         explicit_label = true;
-    } else if let Some(opener) = DSTART.iter().find(|&&d| cur.rest().starts_with(d)) {
+    } else if let Some(&(opener, closers)) =
+        SHAPES.iter().find(|&&(d, _)| cur.rest().starts_with(d))
+    {
         cur.at += opener.len();
         let text = read_quoted_label(cur)?;
-        let closer = DEND
+        let closer = closers
             .iter()
             .find(|&&d| cur.rest().starts_with(d))
             .ok_or_else(|| format!("Line {number}: unclosed block shape on `{id}`"))?;
@@ -98,9 +108,17 @@ pub(super) fn parse_node(cur: &mut Cursor<'_>, allow_span: bool) -> Result<Parse
         let n = digits
             .parse::<usize>()
             .ok()
-            .filter(|&n| n >= 1)
-            .ok_or_else(|| format!("Line {number}: block span must be a positive integer"))?;
+            .filter(|&n| (1..=MAX_WIDTH).contains(&n))
+            .ok_or_else(|| {
+                format!("Line {number}: block span must be an integer between 1 and {MAX_WIDTH}")
+            })?;
         cur.at += 1 + digits.len();
+        if !cur.rest().is_empty() && !cur.rest().starts_with([' ', '\t']) {
+            return Err(format!(
+                "Line {number}: unexpected `{}` after block span",
+                cur.rest()
+            ));
+        }
         span = n;
     }
 
@@ -129,7 +147,7 @@ fn read_quoted_label(cur: &mut Cursor<'_>) -> Result<String> {
         .ok_or_else(|| format!("Line {number}: unterminated quoted block label"))?;
     let raw = &cur.src[start..start + end];
     cur.at = start + end + 1;
-    decode(number, raw)
+    decode_text(number, raw)
 }
 
 fn parse_dirs(cur: &mut Cursor<'_>) -> Result<Vec<&'static str>> {
@@ -258,6 +276,13 @@ fn parse_mark(b: u8, open: bool) -> Option<EndMark> {
     }
 }
 
+fn has_mark_boundary(bytes: &[u8], pos: usize, b: u8) -> bool {
+    !matches!(b, b'o' | b'x')
+        || !bytes
+            .get(pos + 1)
+            .is_some_and(|n| n.is_ascii_alphanumeric() || *n == b'_')
+}
+
 fn scan_link_token(s: &str) -> Option<ScannedLink> {
     let bytes = s.as_bytes();
     let (tail, pos) = match bytes.first().copied().and_then(|b| parse_mark(b, true)) {
@@ -293,7 +318,10 @@ fn scan_link_token(s: &str) -> Option<ScannedLink> {
 
     let end_pos = pos + body_len;
     let end_byte = bytes.get(end_pos).copied();
-    if let Some(head) = end_byte.and_then(|b| parse_mark(b, false)) {
+    if let Some(b) = end_byte
+        && has_mark_boundary(bytes, end_pos, b)
+        && let Some(head) = parse_mark(b, false)
+    {
         return Some(ScannedLink {
             len: end_pos + 1,
             tail,

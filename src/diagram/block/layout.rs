@@ -3,13 +3,16 @@
 
 //! Nested column-grid sizing, placement and scene assembly for Mermaid block diagrams.
 
-use super::super::grid::{BoxItem, GridEdge, GridScene, Rect, fit_width, wrapped_lines};
+use super::super::grid::{
+    BoxItem, GridEdge, GridScene, GridSpec, Rect, container_bounds, fit_width, grid_origins,
+    leaf_size, scope_padding, wrapped_lines,
+};
 use super::{BlockDoc, Columns, Item, NodeData, Scope, display_label};
-use crate::{Frame, Result};
+use crate::{Frame, MAX_HEIGHT, MAX_WIDTH, Result};
 
 pub(super) fn render_fitted(doc: &BlockDoc, max_width: Option<usize>) -> Result<Frame> {
     fit_width("block diagram", max_width, doc.max_text(), |wrap| {
-        render_doc(doc, wrap)
+        build_scene(doc, wrap)
     })
 }
 
@@ -31,21 +34,13 @@ struct ScopeLayout {
     total_h: i32,
 }
 
-#[derive(Clone, Copy)]
-struct BlockSpec {
-    gap_x: i32,
-    gap_y: i32,
-    pad_x: i32,
-    pad_y: i32,
-}
-
 struct PlaceCtx<'a> {
     wrapped: &'a [Vec<String>],
-    spec: BlockSpec,
+    spec: GridSpec,
     out: &'a mut [Option<BoxItem>],
 }
 
-fn render_doc(doc: &BlockDoc, wrap: Option<usize>) -> Result<Frame> {
+fn build_scene(doc: &BlockDoc, wrap: Option<usize>) -> Result<GridScene> {
     let wrapped_nodes: Vec<Vec<String>> = doc
         .nodes
         .iter()
@@ -70,24 +65,9 @@ fn render_doc(doc: &BlockDoc, wrap: Option<usize>) -> Result<Frame> {
         .collect();
 
     let visible_edges = doc.edges.iter().any(|e| !e.invisible);
-    let max_edge_w = wrapped_edges
-        .iter()
-        .flatten()
-        .map(String::len)
-        .max()
-        .unwrap_or(0) as i32;
-    let spec = BlockSpec {
-        gap_x: if visible_edges {
-            (max_edge_w + 2).max(3)
-        } else {
-            1
-        },
-        gap_y: if visible_edges { 3 } else { 1 },
-        pad_x: if visible_edges { 3 } else { 2 },
-        pad_y: if visible_edges { 3 } else { 2 },
-    };
+    let spec = GridSpec::new(&wrapped_edges, visible_edges);
 
-    let root_layout = layout_scope(&doc.root, &doc.nodes, &wrapped_nodes, spec, true);
+    let root_layout = layout_scope(&doc.root, &doc.nodes, &wrapped_nodes, spec, true)?;
 
     let mut boxes: Vec<Option<BoxItem>> = (0..doc.nodes.len()).map(|_| None).collect();
     let mut ctx = PlaceCtx {
@@ -110,7 +90,6 @@ fn render_doc(doc: &BlockDoc, wrap: Option<usize>) -> Result<Frame> {
     for (edge, label) in doc.edges.iter().zip(wrapped_edges) {
         if !edge.invisible
             && let (Some(from), Some(to)) = (index_map[edge.from], index_map[edge.to])
-            && from != to
         {
             edges.push(GridEdge {
                 from,
@@ -125,36 +104,33 @@ fn render_doc(doc: &BlockDoc, wrap: Option<usize>) -> Result<Frame> {
         }
     }
 
-    GridScene {
-        title: None,
+    Ok(GridScene {
+        title: Vec::new(),
         boxes: out_boxes,
         edges,
-    }
-    .render()
+    })
 }
 
 fn layout_scope(
     scope: &Scope,
     nodes: &[NodeData],
     wrapped: &[Vec<String>],
-    spec: BlockSpec,
+    spec: GridSpec,
     is_root: bool,
-) -> ScopeLayout {
+) -> Result<ScopeLayout> {
     let mut children = Vec::with_capacity(scope.items.len());
     for item in &scope.items {
         match item {
             Item::Node(idx) => {
-                let lines = &wrapped[*idx];
-                let inner_w = lines.iter().map(String::len).max().unwrap_or(0).max(1) as i32;
-                let inner_h = lines.len().max(1) as i32;
-                children.push((nodes[*idx].span, inner_w + 4, inner_h + 2, None));
+                let (w, h) = leaf_size(&wrapped[*idx]);
+                children.push((nodes[*idx].span, w, h, None));
             }
             Item::Space => {
                 children.push((1, 1, 1, None));
             }
             Item::Composite(sub) => {
                 let span = sub.box_node.map_or(1, |idx| nodes[idx].span);
-                let sub_layout = layout_scope(sub, nodes, wrapped, spec, false);
+                let sub_layout = layout_scope(sub, nodes, wrapped, spec, false)?;
                 children.push((
                     span,
                     sub_layout.total_w,
@@ -166,8 +142,8 @@ fn layout_scope(
     }
 
     let col_limit = match scope.columns {
-        Some(Columns::Fixed(c)) => c,
-        _ => usize::MAX,
+        Some(Columns::Fixed(c)) => Some(c),
+        _ => None,
     };
 
     let mut placements = Vec::with_capacity(scope.items.len());
@@ -176,17 +152,22 @@ fn layout_scope(
     let mut max_rows = 1usize;
 
     for (span_req, w, h, sub) in children {
-        let (col, row, used) = if col_limit == usize::MAX {
-            let c = col_pos;
-            col_pos += span_req;
-            (c, 0, span_req)
-        } else {
-            let c = col_pos % col_limit;
-            let r = col_pos / col_limit;
-            let rem = col_limit - c;
-            let used = span_req.min(rem).max(1);
-            col_pos += used;
-            (c, r, used)
+        let (col, row, used) = match col_limit {
+            None => {
+                let c = col_pos;
+                col_pos = col_pos
+                    .checked_add(span_req)
+                    .ok_or("Block diagram column count exceeds limit")?;
+                (c, 0, span_req)
+            }
+            Some(limit) => {
+                let c = col_pos % limit;
+                let r = col_pos / limit;
+                let rem = limit - c;
+                let used = span_req.min(rem).max(1);
+                col_pos += used;
+                (c, r, used)
+            }
         };
         max_cols = max_cols.max(col + used);
         max_rows = max_rows.max(row + 1);
@@ -200,6 +181,12 @@ fn layout_scope(
         });
     }
 
+    if max_cols > MAX_WIDTH || max_rows > MAX_HEIGHT {
+        return Err(format!(
+            "Dimensions must be 1..={MAX_WIDTH} columns and 1..={MAX_HEIGHT} rows"
+        ));
+    }
+
     let mut col_widths = vec![1i32; max_cols];
     let mut row_heights = vec![3i32; max_rows];
     for p in &placements {
@@ -210,57 +197,55 @@ fn layout_scope(
     }
     for p in &placements {
         if p.span > 1 {
-            let span_sum: i32 = col_widths[p.col..p.col + p.span].iter().sum::<i32>()
-                + (p.span as i32 - 1) * spec.gap_x;
+            let span_sum: i32 = col_widths[p.col..p.col + p.span]
+                .iter()
+                .fold(0i32, |acc, &cw| acc.saturating_add(cw))
+                .saturating_add((p.span as i32 - 1) * spec.gap_x);
             if p.width > span_sum {
                 let deficit = p.width - span_sum;
                 let base = deficit / p.span as i32;
                 let rem = deficit % p.span as i32;
                 for offset in 0..p.span {
-                    col_widths[p.col + offset] += base + i32::from((offset as i32) < rem);
+                    col_widths[p.col + offset] = col_widths[p.col + offset]
+                        .saturating_add(base + i32::from((offset as i32) < rem));
                 }
             }
         }
     }
 
-    let grid_w = col_widths.iter().sum::<i32>() + (max_cols as i32 - 1).max(0) * spec.gap_x;
-    let grid_h = row_heights.iter().sum::<i32>() + (max_rows as i32 - 1).max(0) * spec.gap_y;
+    let grid_w = col_widths
+        .iter()
+        .fold(0i32, |acc, &cw| acc.saturating_add(cw))
+        .saturating_add((max_cols as i32 - 1).max(0) * spec.gap_x);
+    let grid_h = row_heights
+        .iter()
+        .fold(0i32, |acc, &rh| acc.saturating_add(rh))
+        .saturating_add((max_rows as i32 - 1).max(0) * spec.gap_y);
 
     let header = scope
         .box_node
         .map(|idx| wrapped[idx].clone())
         .unwrap_or_default();
     if is_root {
-        return ScopeLayout {
+        return Ok(ScopeLayout {
             col_widths,
             row_heights,
             header,
             placements,
             total_w: grid_w,
             total_h: grid_h,
-        };
+        });
     }
 
-    let header_w = header
-        .iter()
-        .map(String::len)
-        .max()
-        .map_or(0, |w| w as i32 + 4);
-    let top_pad = if header.is_empty() {
-        spec.pad_y
-    } else {
-        1 + header.len() as i32 + 1
-    };
-    let total_w = (grid_w + 2 * spec.pad_x).max(header_w).max(5);
-    let total_h = (grid_h + top_pad + spec.pad_y).max(top_pad + 1);
-    ScopeLayout {
+    let (total_w, total_h) = container_bounds(grid_w, grid_h, &header, spec);
+    Ok(ScopeLayout {
         col_widths,
         row_heights,
         header,
         placements,
         total_w,
         total_h,
-    }
+    })
 }
 
 fn place_boxes(
@@ -285,32 +270,16 @@ fn place_boxes(
         });
     }
 
-    let top_pad = if scope.box_node.is_none() {
-        0
-    } else if layout.header.is_empty() {
-        ctx.spec.pad_y
-    } else {
-        1 + layout.header.len() as i32 + 1
-    };
-    let left_pad = if scope.box_node.is_none() {
-        0
-    } else {
-        ctx.spec.pad_x
-    };
-
-    let mut col_x = Vec::with_capacity(layout.col_widths.len());
-    let mut cx = x + left_pad;
-    for &cw in &layout.col_widths {
-        col_x.push(cx);
-        cx += cw + ctx.spec.gap_x;
-    }
-
-    let mut row_y = Vec::with_capacity(layout.row_heights.len());
-    let mut ry = y + top_pad;
-    for &rh in &layout.row_heights {
-        row_y.push(ry);
-        ry += rh + ctx.spec.gap_y;
-    }
+    let (left_pad, top_pad) =
+        scope_padding(scope.box_node.is_some(), layout.header.len(), ctx.spec);
+    let (col_x, row_y) = grid_origins(
+        &layout.col_widths,
+        &layout.row_heights,
+        (x, y),
+        left_pad,
+        top_pad,
+        ctx.spec,
+    );
 
     for (item, place) in scope.items.iter().zip(&layout.placements) {
         let bx = col_x[place.col];

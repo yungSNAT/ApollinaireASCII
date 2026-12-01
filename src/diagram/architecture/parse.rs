@@ -3,8 +3,8 @@
 
 //! Parser for Mermaid `architecture-beta` statements, groups, services, junctions and edges.
 
-use super::super::grid::{EndMark, MermaidScanner, Side};
-use super::super::{decode, mermaid_lines};
+use super::super::grid::{Cursor, EndMark, MermaidScanner, Side, decode_text};
+use super::super::mermaid_lines;
 use super::{
     AlignAxis, AlignData, ArchBuilder, ArchDoc, EdgeData, Entry, GroupData, MAX_EDGES, NodeData,
 };
@@ -17,7 +17,7 @@ pub(super) fn parse(source: &str) -> Result<ArchDoc> {
     let mut builder = ArchBuilder::new();
 
     mermaid_lines(source, |number, raw| {
-        let Some(line) = scanner.next_line(number, raw)? else {
+        let Some(line) = scanner.next_line(number, raw, header_line.is_some())? else {
             return Ok(());
         };
         if header_line.is_none() {
@@ -36,6 +36,7 @@ pub(super) fn parse(source: &str) -> Result<ArchDoc> {
         }
         parse_line(number, line, &mut builder)
     })?;
+    scanner.finish()?;
 
     let first = header_line.ok_or("An architecture diagram is empty")?;
     if builder.groups.is_empty() && builder.nodes.is_empty() {
@@ -52,111 +53,67 @@ pub(super) fn parse(source: &str) -> Result<ArchDoc> {
     })
 }
 
-struct Cursor<'a> {
-    src: &'a str,
-    at: usize,
-    number: usize,
+fn take_id(cur: &mut Cursor<'_>) -> Result<String> {
+    let number = cur.number;
+    let start = cur.at;
+    while let Some(&b) = cur.rest().as_bytes().first() {
+        if b.is_ascii_alphanumeric() || b == b'_' || b == b'-' {
+            cur.at += 1;
+        } else {
+            break;
+        }
+    }
+    let id = &cur.src[start..cur.at];
+    if id.is_empty() || id.starts_with('-') || id.ends_with('-') {
+        return Err(format!("Line {number}: expected architecture identifier"));
+    }
+    if matches!(id, "align" | "row" | "column") {
+        return Err(format!("Line {number}: `{id}` is a reserved keyword"));
+    }
+    Ok(id.to_owned())
 }
 
-impl<'a> Cursor<'a> {
-    fn rest(&self) -> &'a str {
-        &self.src[self.at..]
+fn take_optional_icon_or_string(cur: &mut Cursor<'_>, allow_string: bool) -> Result<()> {
+    let number = cur.number;
+    if allow_string && cur.rest().starts_with(['"', '\'']) {
+        let _ = read_quoted_string(cur)?;
+        return Ok(());
     }
-
-    fn skip_ws(&mut self) {
-        while let Some(&b) = self.rest().as_bytes().first() {
-            if matches!(b, b' ' | b'\t') {
-                self.at += 1;
-            } else {
-                break;
-            }
-        }
-    }
-
-    fn take_keyword(&mut self, kw: &str) -> bool {
-        if let Some(after) = self.rest().strip_prefix(kw)
-            && (after.is_empty() || after.starts_with([' ', '\t']))
+    if cur.rest().starts_with('(') {
+        cur.at += 1;
+        let start = cur.at;
+        let end = cur
+            .rest()
+            .find(')')
+            .ok_or_else(|| format!("Line {number}: unclosed icon `(...)`"))?;
+        let inner = &cur.src[start..start + end];
+        if inner.is_empty()
+            || !inner
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b':'))
         {
-            self.at += kw.len();
-            true
-        } else {
-            false
+            return Err(format!("Line {number}: invalid icon `({inner})`"));
         }
+        cur.at = start + end + 1;
     }
+    Ok(())
+}
 
-    fn take_id(&mut self) -> Result<String> {
-        let number = self.number;
-        let start = self.at;
-        while let Some(&b) = self.rest().as_bytes().first() {
-            if b.is_ascii_alphanumeric() || b == b'_' || b == b'-' {
-                self.at += 1;
-            } else {
-                break;
-            }
-        }
-        let id = &self.src[start..self.at];
-        if id.is_empty() || id.starts_with('-') || id.ends_with('-') {
-            return Err(format!("Line {number}: expected architecture identifier"));
-        }
-        if matches!(id, "align" | "row" | "column") {
-            return Err(format!("Line {number}: `{id}` is a reserved keyword"));
-        }
-        Ok(id.to_owned())
+fn take_optional_parent(cur: &mut Cursor<'_>) -> Result<Option<String>> {
+    cur.skip_ws();
+    if cur.take_keyword("in") {
+        cur.skip_ws();
+        return Ok(Some(take_id(cur)?));
     }
+    Ok(None)
+}
 
-    fn take_optional_icon_or_string(&mut self, allow_string: bool) -> Result<()> {
-        let number = self.number;
-        if allow_string && self.rest().starts_with(['"', '\'']) {
-            let _ = read_quoted_string(self)?;
-            return Ok(());
-        }
-        if self.rest().starts_with('(') {
-            self.at += 1;
-            let start = self.at;
-            let end = self
-                .rest()
-                .find(')')
-                .ok_or_else(|| format!("Line {number}: unclosed icon `(...)`"))?;
-            let inner = &self.src[start..start + end];
-            if inner.is_empty()
-                || !inner
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b':'))
-            {
-                return Err(format!("Line {number}: invalid icon `({inner})`"));
-            }
-            self.at = start + end + 1;
-        }
-        Ok(())
+fn expect_eol(cur: &mut Cursor<'_>) -> Result<()> {
+    cur.skip_ws();
+    if !cur.eof() {
+        return Err(format!("Line {}: unexpected `{}`", cur.number, cur.rest()));
     }
-
-    fn take_optional_title(&mut self) -> Result<Option<String>> {
-        if !self.rest().starts_with('[') {
-            return Ok(None);
-        }
-        Ok(Some(read_bracket_title(self)?))
-    }
-
-    fn take_optional_parent(&mut self) -> Result<Option<String>> {
-        self.skip_ws();
-        if self.take_keyword("in") {
-            self.skip_ws();
-            return Ok(Some(self.take_id()?));
-        }
-        Ok(None)
-    }
-
-    fn expect_eol(&mut self) -> Result<()> {
-        self.skip_ws();
-        if !self.rest().is_empty() {
-            return Err(format!(
-                "Line {}: unexpected `{}`",
-                self.number,
-                self.rest()
-            ));
-        }
-        Ok(())
-    }
+    Ok(())
 }
 
 fn read_quoted_string(cur: &mut Cursor<'_>) -> Result<String> {
@@ -175,7 +132,7 @@ fn read_quoted_string(cur: &mut Cursor<'_>) -> Result<String> {
             cur.at += 2;
         } else if b == quote {
             cur.at += 1;
-            return decode(number, &out);
+            return decode_text(number, &out);
         } else {
             out.push(char::from(b));
             cur.at += 1;
@@ -202,7 +159,7 @@ fn read_bracket_title(cur: &mut Cursor<'_>) -> Result<String> {
             .ok_or_else(|| format!("Line {number}: unclosed `[title]`"))?;
         let raw = cur.src[start..start + end].trim();
         cur.at = start + end + 1;
-        decode(number, raw)?
+        decode_text(number, raw)?
     };
     Ok(text)
 }
@@ -215,7 +172,7 @@ fn parse_line(number: usize, line: &str, builder: &mut ArchBuilder) -> Result<()
     };
     if cur.take_keyword("title") {
         cur.skip_ws();
-        let text = decode(number, cur.rest().trim())?;
+        let text = decode_text(number, cur.rest().trim())?;
         if !text.is_empty() {
             builder.title = Some(text);
         }
@@ -224,14 +181,18 @@ fn parse_line(number: usize, line: &str, builder: &mut ArchBuilder) -> Result<()
     if cur.take_keyword("group") {
         builder.count_item(number)?;
         cur.skip_ws();
-        let id = cur.take_id()?;
+        let id = take_id(&mut cur)?;
         builder.ensure_unused(number, &id)?;
         cur.skip_ws();
-        cur.take_optional_icon_or_string(false)?;
+        take_optional_icon_or_string(&mut cur, false)?;
         cur.skip_ws();
-        let title = cur.take_optional_title()?;
-        let parent_id = cur.take_optional_parent()?;
-        cur.expect_eol()?;
+        let title = cur
+            .rest()
+            .starts_with('[')
+            .then(|| read_bracket_title(&mut cur))
+            .transpose()?;
+        let parent_id = take_optional_parent(&mut cur)?;
+        expect_eol(&mut cur)?;
         let parent = builder.resolve_parent(number, &id, parent_id.as_deref())?;
         let idx = builder.groups.len();
         builder.by_id.insert(id, Entry::Group(idx));
@@ -241,14 +202,18 @@ fn parse_line(number: usize, line: &str, builder: &mut ArchBuilder) -> Result<()
     if cur.take_keyword("service") {
         builder.count_item(number)?;
         cur.skip_ws();
-        let id = cur.take_id()?;
+        let id = take_id(&mut cur)?;
         builder.ensure_unused(number, &id)?;
         cur.skip_ws();
-        cur.take_optional_icon_or_string(true)?;
+        take_optional_icon_or_string(&mut cur, true)?;
         cur.skip_ws();
-        let title = cur.take_optional_title()?.unwrap_or_else(|| id.clone());
-        let parent_id = cur.take_optional_parent()?;
-        cur.expect_eol()?;
+        let title = if cur.rest().starts_with('[') {
+            read_bracket_title(&mut cur)?
+        } else {
+            id.clone()
+        };
+        let parent_id = take_optional_parent(&mut cur)?;
+        expect_eol(&mut cur)?;
         let parent = builder.resolve_parent(number, &id, parent_id.as_deref())?;
         let idx = builder.nodes.len();
         builder.by_id.insert(id, Entry::Node(idx));
@@ -262,10 +227,10 @@ fn parse_line(number: usize, line: &str, builder: &mut ArchBuilder) -> Result<()
     if cur.take_keyword("junction") {
         builder.count_item(number)?;
         cur.skip_ws();
-        let id = cur.take_id()?;
+        let id = take_id(&mut cur)?;
         builder.ensure_unused(number, &id)?;
-        let parent_id = cur.take_optional_parent()?;
-        cur.expect_eol()?;
+        let parent_id = take_optional_parent(&mut cur)?;
+        expect_eol(&mut cur)?;
         let parent = builder.resolve_parent(number, &id, parent_id.as_deref())?;
         let idx = builder.nodes.len();
         builder.by_id.insert(id, Entry::Node(idx));
@@ -291,10 +256,10 @@ fn parse_line(number: usize, line: &str, builder: &mut ArchBuilder) -> Result<()
         let mut seen = HashSet::new();
         loop {
             cur.skip_ws();
-            if cur.rest().is_empty() {
+            if cur.eof() {
                 break;
             }
-            let id = cur.take_id()?;
+            let id = take_id(&mut cur)?;
             let Some(&Entry::Node(node_idx)) = builder.by_id.get(&id) else {
                 return Err(format!(
                     "Line {number}: align target `{id}` must be a declared service or junction"
@@ -306,9 +271,7 @@ fn parse_line(number: usize, line: &str, builder: &mut ArchBuilder) -> Result<()
             members.push(node_idx);
         }
         if members.len() < 2 {
-            return Err(format!(
-                "Line {number}: align requires at least two members"
-            ));
+            return Err(format!("Line {number}: align requires at least 2 members"));
         }
         builder.aligns.push(AlignData { axis, members });
         return Ok(());
@@ -329,9 +292,29 @@ fn parse_side(number: usize, byte: Option<u8>) -> Result<Side> {
     }
 }
 
+fn resolve_endpoint(
+    builder: &ArchBuilder,
+    number: usize,
+    id: &str,
+    as_group: bool,
+) -> Result<Entry> {
+    let Some(&Entry::Node(idx)) = builder.by_id.get(id) else {
+        return Err(format!(
+            "Line {number}: `{id}` must be a declared service or junction"
+        ));
+    };
+    if as_group {
+        let g = builder.nodes[idx].parent.ok_or_else(|| {
+            format!("Line {number}: `{id}{{group}}` requires `{id}` to belong to a group")
+        })?;
+        return Ok(Entry::Group(g));
+    }
+    Ok(Entry::Node(idx))
+}
+
 fn parse_edge(cur: &mut Cursor<'_>, builder: &mut ArchBuilder) -> Result<()> {
     let number = cur.number;
-    let lhs_id = cur.take_id()?;
+    let lhs_id = take_id(cur)?;
     let lhs_group = cur.rest().starts_with("{group}");
     if lhs_group {
         cur.at += "{group}".len();
@@ -344,10 +327,9 @@ fn parse_edge(cur: &mut Cursor<'_>, builder: &mut ArchBuilder) -> Result<()> {
     cur.at += 1;
 
     cur.skip_ws();
-    let tail = if cur.rest().starts_with(['<', '>']) {
-        let ch = cur.rest().as_bytes()[0];
+    let tail = if cur.rest().starts_with('<') {
         cur.at += 1;
-        Some(ch)
+        Some(EndMark::Arrow)
     } else {
         None
     };
@@ -367,10 +349,9 @@ fn parse_edge(cur: &mut Cursor<'_>, builder: &mut ArchBuilder) -> Result<()> {
         return Err(format!("Line {number}: expected `--` or `-[label]-`"));
     };
 
-    let head = if cur.rest().starts_with(['<', '>']) {
-        let ch = cur.rest().as_bytes()[0];
+    let head = if cur.rest().starts_with('>') {
         cur.at += 1;
-        Some(ch)
+        Some(EndMark::Arrow)
     } else {
         None
     };
@@ -382,31 +363,21 @@ fn parse_edge(cur: &mut Cursor<'_>, builder: &mut ArchBuilder) -> Result<()> {
         return Err(format!("Line {number}: expected `:` after port direction"));
     }
     cur.at += 1;
-    let rhs_id = cur.take_id()?;
+    let rhs_id = take_id(cur)?;
     let rhs_group = cur.rest().starts_with("{group}");
     if rhs_group {
         cur.at += "{group}".len();
     }
-    cur.expect_eol()?;
+    expect_eol(cur)?;
 
-    let Some(&Entry::Node(from)) = builder.by_id.get(&lhs_id) else {
-        return Err(format!(
-            "Line {number}: `{lhs_id}` must be a declared service or junction"
-        ));
-    };
-    let Some(&Entry::Node(to)) = builder.by_id.get(&rhs_id) else {
-        return Err(format!(
-            "Line {number}: `{rhs_id}` must be a declared service or junction"
-        ));
-    };
-    if from == to {
+    let from = resolve_endpoint(builder, number, &lhs_id, lhs_group)?;
+    let to = resolve_endpoint(builder, number, &rhs_id, rhs_group)?;
+    if lhs_id == rhs_id {
         return Err(format!(
             "Line {number}: cannot connect `{lhs_id}` to itself"
         ));
     }
-    let from_parent = builder.nodes[from].parent;
-    let to_parent = builder.nodes[to].parent;
-    if (lhs_group || rhs_group) && from_parent.is_some() && from_parent == to_parent {
+    if from == to || builder.encloses(from, to) || builder.encloses(to, from) {
         return Err(format!(
             "Line {number}: `{{group}}` requires endpoints in different groups"
         ));
@@ -420,10 +391,10 @@ fn parse_edge(cur: &mut Cursor<'_>, builder: &mut ArchBuilder) -> Result<()> {
     builder.edges.push(EdgeData {
         from,
         from_side,
-        tail: tail.map(|_| EndMark::Arrow),
+        tail,
         to,
         to_side,
-        head: head.map(|_| EndMark::Arrow),
+        head,
         label,
     });
     Ok(())
