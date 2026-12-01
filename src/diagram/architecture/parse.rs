@@ -6,7 +6,8 @@
 use super::super::grid::{Cursor, EndMark, MermaidScanner, Side, decode_text};
 use super::super::mermaid_lines;
 use super::{
-    AlignAxis, AlignData, ArchBuilder, ArchDoc, EdgeData, Entry, GroupData, MAX_EDGES, NodeData,
+    AlignAxis, AlignData, ArchBuilder, ArchDoc, EdgeData, Entry, GroupData, MAX_ALIGN_PAIRS,
+    MAX_EDGES, NodeData,
 };
 use crate::Result;
 use std::collections::HashSet;
@@ -273,6 +274,13 @@ fn parse_line(number: usize, line: &str, builder: &mut ArchBuilder) -> Result<()
         if members.len() < 2 {
             return Err(format!("Line {number}: align requires at least 2 members"));
         }
+        let pairs = members.len() - 1;
+        if builder.align_pairs.saturating_add(pairs) > MAX_ALIGN_PAIRS {
+            return Err(format!(
+                "Line {number}: an architecture diagram has at most {MAX_ALIGN_PAIRS} alignment pairs"
+            ));
+        }
+        builder.align_pairs += pairs;
         builder.aligns.push(AlignData { axis, members });
         return Ok(());
     }

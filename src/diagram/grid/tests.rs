@@ -4,6 +4,7 @@
 use super::draw::{DrawEnv, LabelEnv, PlacedEdge, draw_box, draw_edges, place_label};
 use super::route::{RouteEnv, route_edge, segment_cost};
 use super::*;
+use std::collections::BTreeMap;
 
 fn box_at(x: i32, y: i32, w: i32, h: i32, container: bool, lines: Vec<&str>) -> BoxItem {
     BoxItem {
@@ -30,20 +31,24 @@ fn route_edge_place_label_and_draw_edges_handle_degenerate_and_occupied_endpoint
         stroke: Stroke::Solid,
         label: vec!["ok".into()],
     };
+    let hull = (-3, -3, 12, 5);
+    let box_index = BoxIndex::new(&boxes, hull);
+    let empty_segs = BTreeMap::new();
     let env = RouteEnv {
         boxes: &boxes,
+        box_index: &box_index,
         enclosed_by: &enclosed_by,
-        hull: (-3, -3, 12, 5),
-        used_h: &[],
-        used_v: &[],
+        hull,
+        used_h: &empty_segs,
+        used_v: &empty_segs,
     };
     let pts = route_edge(&env, &edge, (Side::Right, Side::Left), (5, 1), (5, 1));
     assert_eq!(pts, vec![(5, 1), (5, 1)]);
 
     let empty_lenv = LabelEnv {
         boxes: &boxes,
-        used_h: &[],
-        used_v: &[],
+        used_h: &empty_segs,
+        used_v: &empty_segs,
         placed: &[],
     };
     assert_eq!(place_label(&[], &["ok".into()], &empty_lenv), None);
@@ -111,12 +116,16 @@ fn segment_cost_handles_untitled_container_and_wide_unobstructed_direct_edge() {
         stroke: Stroke::Solid,
         label: Vec::new(),
     };
+    let hull = (-3, -3, 560, 10);
+    let box_index = BoxIndex::new(&boxes, hull);
+    let empty_segs = BTreeMap::new();
     let env = RouteEnv {
         boxes: &boxes,
+        box_index: &box_index,
         enclosed_by: &enclosed_by,
-        hull: (-3, -3, 560, 10),
-        used_h: &[],
-        used_v: &[],
+        hull,
+        used_h: &empty_segs,
+        used_v: &empty_segs,
     };
     assert_eq!(segment_cost(&env, &edge, (19, 4), (549, 4)), 532);
     assert!(segment_cost(&env, &edge, (0, 1), (0, 4)) >= 400_000);
@@ -133,10 +142,12 @@ fn place_label_scores_placed_label_overlaps_and_fit_width_covers_search_paths() 
         w: 8,
         h: 5,
     }];
+    let used_h = BTreeMap::from([(1, vec![(0, 11)])]);
+    let empty_v = BTreeMap::new();
     let lenv = LabelEnv {
         boxes: &boxes,
-        used_h: &[(1, 0, 11)],
-        used_v: &[],
+        used_h: &used_h,
+        used_v: &empty_v,
         placed: &placed,
     };
     let scored = place_label(&[(0, 1), (11, 1)], &["tag".into()], &lenv);
@@ -236,4 +247,150 @@ fn place_label_scores_placed_label_overlaps_and_fit_width_covers_search_paths() 
             .unwrap_err()
             .contains("cannot fit within 7 columns")
     );
+}
+
+#[test]
+fn checked_helpers_clamp_and_reject_i32_overflow() {
+    assert!(checked_i32(usize::MAX).is_err());
+    assert!(checked_add(i32::MAX, 1).is_err());
+    assert!(checked_mul(i32::MAX, 2).is_err());
+    assert!(checked_span(&[i32::MAX, 1], 2, 1).is_err());
+
+    let extreme = Rect {
+        x: i32::MAX - 2,
+        y: i32::MAX - 2,
+        w: 10,
+        h: 10,
+    };
+    assert_eq!(extreme.right(), i32::MAX);
+    assert_eq!(extreme.bottom(), i32::MAX);
+    assert_eq!(extreme.center(), (i32::MAX, i32::MAX));
+    assert!(!extreme.encloses(Rect {
+        x: 0,
+        y: 0,
+        w: i32::MAX,
+        h: 10
+    }));
+
+    let spec = GridSpec::new(&[], true).unwrap();
+    assert!(container_bounds(i32::MAX, 10, &[], spec).is_err());
+    assert!(scope_padding(true, usize::MAX, spec).is_err());
+    assert!(grid_origins(&[i32::MAX], &[3], (0, 0), 3, 3, spec).is_err());
+    let wide_scene = GridScene {
+        title: Vec::new(),
+        boxes: vec![box_at(i32::MIN + 10, 0, i32::MAX, 3, false, vec!["A"])],
+        edges: Vec::new(),
+    };
+    assert!(wide_scene.render_within(None).is_err());
+}
+
+#[test]
+fn draw_edges_draws_and_preserves_orthogonal_crossings() {
+    let make_edge = |points, from_border, to_border, from_step, to_step, stroke| PlacedEdge {
+        points,
+        from_border,
+        to_border,
+        from_is_junction: false,
+        to_is_junction: false,
+        from_step,
+        to_step,
+        tail: None,
+        head: None,
+        stroke,
+        label: Vec::new(),
+        label_pos: None,
+    };
+    let draw_env = DrawEnv {
+        width: 11,
+        height: 7,
+        ox: 0,
+        oy: 0,
+    };
+
+    let mut c1 = Canvas::new(11, 7).unwrap();
+    let hv = vec![
+        make_edge(
+            vec![(1, 3), (9, 3)],
+            (1, 3),
+            (9, 3),
+            (1, 0),
+            (-1, 0),
+            Stroke::Solid,
+        ),
+        make_edge(
+            vec![(5, 1), (5, 5)],
+            (5, 1),
+            (5, 5),
+            (0, 1),
+            (0, -1),
+            Stroke::Solid,
+        ),
+        make_edge(
+            vec![(1, 3), (9, 3)],
+            (1, 3),
+            (9, 3),
+            (1, 0),
+            (-1, 0),
+            Stroke::Dotted,
+        ),
+    ];
+    draw_edges(&mut c1, &hv, &draw_env).unwrap();
+    assert_eq!(c1.get(5, 3), Some(b'+'));
+
+    let mut c2 = Canvas::new(11, 7).unwrap();
+    let vh = vec![
+        make_edge(
+            vec![(5, 1), (5, 5)],
+            (5, 1),
+            (5, 5),
+            (0, 1),
+            (0, -1),
+            Stroke::Solid,
+        ),
+        make_edge(
+            vec![(1, 3), (9, 3)],
+            (1, 3),
+            (9, 3),
+            (1, 0),
+            (-1, 0),
+            Stroke::Thick,
+        ),
+    ];
+    draw_edges(&mut c2, &vh, &draw_env).unwrap();
+    assert_eq!(c2.get(5, 3), Some(b'+'));
+}
+
+#[test]
+fn route_edge_trims_excess_hanan_coordinates_cleanly() {
+    let mut boxes = vec![
+        box_at(0, 0, 5, 3, false, vec!["S"]),
+        box_at(380, 0, 5, 3, false, vec!["T"]),
+    ];
+    for i in 0..45 {
+        boxes.push(box_at(10 + i * 8, 5 + (i % 5) * 4, 5, 3, false, vec!["O"]));
+    }
+    let enclosed_by = vec![Vec::new(); boxes.len()];
+    let hull = (-4, -4, 392, 40);
+    let box_index = BoxIndex::new(&boxes, hull);
+    let empty_segs = BTreeMap::new();
+    let env = RouteEnv {
+        boxes: &boxes,
+        box_index: &box_index,
+        enclosed_by: &enclosed_by,
+        hull,
+        used_h: &empty_segs,
+        used_v: &empty_segs,
+    };
+    let edge = GridEdge {
+        from: 0,
+        to: 1,
+        from_side: None,
+        to_side: None,
+        tail: None,
+        head: Some(EndMark::Arrow),
+        stroke: Stroke::Solid,
+        label: Vec::new(),
+    };
+    let pts = route_edge(&env, &edge, (Side::Right, Side::Left), (5, 1), (379, 1));
+    assert!(pts.len() >= 2);
 }

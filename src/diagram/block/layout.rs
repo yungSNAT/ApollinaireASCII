@@ -4,8 +4,8 @@
 //! Nested column-grid sizing, placement and scene assembly for Mermaid block diagrams.
 
 use super::super::grid::{
-    BoxItem, GridEdge, GridScene, GridSpec, Rect, container_bounds, fit_width, grid_origins,
-    leaf_size, scope_padding, wrapped_lines,
+    BoxItem, GridEdge, GridScene, GridSpec, Rect, checked_add, checked_span, container_bounds,
+    fit_width, grid_origins, leaf_size, scope_padding, wrapped_lines,
 };
 use super::{BlockDoc, Columns, Item, NodeData, Scope, display_label};
 use crate::{Frame, MAX_HEIGHT, MAX_WIDTH, Result};
@@ -65,7 +65,7 @@ fn build_scene(doc: &BlockDoc, wrap: Option<usize>) -> Result<GridScene> {
         .collect();
 
     let visible_edges = doc.edges.iter().any(|e| !e.invisible);
-    let spec = GridSpec::new(&wrapped_edges, visible_edges);
+    let spec = GridSpec::new(&wrapped_edges, visible_edges)?;
 
     let root_layout = layout_scope(&doc.root, &doc.nodes, &wrapped_nodes, spec, true)?;
 
@@ -75,7 +75,7 @@ fn build_scene(doc: &BlockDoc, wrap: Option<usize>) -> Result<GridScene> {
         spec,
         out: &mut boxes,
     };
-    place_boxes(&doc.root, &root_layout, (0, 0), None, &mut ctx);
+    place_boxes(&doc.root, &root_layout, (0, 0), None, &mut ctx)?;
 
     let mut out_boxes = Vec::with_capacity(doc.nodes.len());
     let mut index_map = vec![None; doc.nodes.len()];
@@ -122,7 +122,7 @@ fn layout_scope(
     for item in &scope.items {
         match item {
             Item::Node(idx) => {
-                let (w, h) = leaf_size(&wrapped[*idx]);
+                let (w, h) = leaf_size(&wrapped[*idx])?;
                 children.push((nodes[*idx].span, w, h, None));
             }
             Item::Space => {
@@ -197,30 +197,21 @@ fn layout_scope(
     }
     for p in &placements {
         if p.span > 1 {
-            let span_sum: i32 = col_widths[p.col..p.col + p.span]
-                .iter()
-                .fold(0i32, |acc, &cw| acc.saturating_add(cw))
-                .saturating_add((p.span as i32 - 1) * spec.gap_x);
+            let span_sum = checked_span(&col_widths[p.col..p.col + p.span], p.span, spec.gap_x)?;
             if p.width > span_sum {
                 let deficit = p.width - span_sum;
                 let base = deficit / p.span as i32;
                 let rem = deficit % p.span as i32;
                 for offset in 0..p.span {
-                    col_widths[p.col + offset] = col_widths[p.col + offset]
-                        .saturating_add(base + i32::from((offset as i32) < rem));
+                    let inc = base + i32::from((offset as i32) < rem);
+                    col_widths[p.col + offset] = checked_add(col_widths[p.col + offset], inc)?;
                 }
             }
         }
     }
 
-    let grid_w = col_widths
-        .iter()
-        .fold(0i32, |acc, &cw| acc.saturating_add(cw))
-        .saturating_add((max_cols as i32 - 1).max(0) * spec.gap_x);
-    let grid_h = row_heights
-        .iter()
-        .fold(0i32, |acc, &rh| acc.saturating_add(rh))
-        .saturating_add((max_rows as i32 - 1).max(0) * spec.gap_y);
+    let grid_w = checked_span(&col_widths, max_cols, spec.gap_x)?;
+    let grid_h = checked_span(&row_heights, max_rows, spec.gap_y)?;
 
     let header = scope
         .box_node
@@ -237,7 +228,7 @@ fn layout_scope(
         });
     }
 
-    let (total_w, total_h) = container_bounds(grid_w, grid_h, &header, spec);
+    let (total_w, total_h) = container_bounds(grid_w, grid_h, &header, spec)?;
     Ok(ScopeLayout {
         col_widths,
         row_heights,
@@ -254,7 +245,7 @@ fn place_boxes(
     origin: (i32, i32),
     allocated_size: Option<(i32, i32)>,
     ctx: &mut PlaceCtx<'_>,
-) {
+) -> Result<()> {
     let (x, y) = origin;
     let (box_w, box_h) = allocated_size.unwrap_or((layout.total_w, layout.total_h));
     if let Some(idx) = scope.box_node {
@@ -271,26 +262,18 @@ fn place_boxes(
     }
 
     let (left_pad, top_pad) =
-        scope_padding(scope.box_node.is_some(), layout.header.len(), ctx.spec);
-    let (col_x, row_y) = grid_origins(
-        &layout.col_widths,
-        &layout.row_heights,
-        (x, y),
-        left_pad,
-        top_pad,
-        ctx.spec,
-    );
+        scope_padding(scope.box_node.is_some(), layout.header.len(), ctx.spec)?;
+    let (cw, rh) = (&layout.col_widths, &layout.row_heights);
+    let (col_x, row_y) = grid_origins(cw, rh, origin, left_pad, top_pad, ctx.spec)?;
 
     for (item, place) in scope.items.iter().zip(&layout.placements) {
         let bx = col_x[place.col];
         let by = row_y[place.row];
-        let bw = layout.col_widths[place.col..place.col + place.span]
-            .iter()
-            .sum::<i32>()
-            + (place.span as i32 - 1) * ctx.spec.gap_x;
-        let bh = layout.row_heights[place.row];
-        match item {
-            Item::Node(idx) => {
+        let span = &cw[place.col..place.col + place.span];
+        let bw = checked_span(span, place.span, ctx.spec.gap_x)?;
+        let bh = rh[place.row];
+        match (item, &place.layout) {
+            (Item::Node(idx), _) => {
                 ctx.out[*idx] = Some(BoxItem {
                     rect: Rect {
                         x: bx,
@@ -302,12 +285,11 @@ fn place_boxes(
                     container: false,
                 });
             }
-            Item::Space => {}
-            Item::Composite(sub) => {
-                if let Some(sub_layout) = &place.layout {
-                    place_boxes(sub, sub_layout, (bx, by), Some((bw, bh)), ctx);
-                }
+            (Item::Composite(sub), Some(sub_layout)) => {
+                place_boxes(sub, sub_layout, (bx, by), Some((bw, bh)), ctx)?;
             }
+            _ => {}
         }
     }
+    Ok(())
 }

@@ -4,8 +4,8 @@
 //! Hierarchical grid layout and placement for Mermaid `architecture-beta` diagrams.
 
 use super::super::grid::{
-    BoxItem, GridEdge, GridScene, GridSpec, Rect, Stroke, container_bounds, fit_width,
-    grid_origins, leaf_size, scope_padding, wrapped_lines,
+    BoxItem, GridEdge, GridScene, GridSpec, Rect, Stroke, checked_span, container_bounds,
+    fit_width, grid_origins, leaf_size, scope_padding, wrapped_lines,
 };
 use super::{AlignAxis, ArchDoc, Entry, GroupData, NodeData};
 use crate::{Frame, MAX_HEIGHT, MAX_WIDTH, Result};
@@ -122,7 +122,7 @@ fn build_scene(doc: &ArchDoc, wrap: Option<usize>) -> Result<GridScene> {
         })
         .collect();
 
-    let spec = GridSpec::new(&wrapped_edges, !doc.edges.is_empty());
+    let spec = GridSpec::new(&wrapped_edges, !doc.edges.is_empty())?;
 
     let mut constraints: ScopeConstraints = HashMap::new();
     for align in &doc.aligns {
@@ -182,7 +182,7 @@ fn build_scene(doc: &ArchDoc, wrap: Option<usize>) -> Result<GridScene> {
         spec,
         out: &mut boxes,
     };
-    place_scope(None, &root_layout, (0, 0), &mut place_ctx);
+    place_scope(None, &root_layout, (0, 0), &mut place_ctx)?;
 
     let node_offset = doc.groups.len();
     let box_index = |entry| match entry {
@@ -239,7 +239,7 @@ fn layout_scope(scope: Option<usize>, ctx: &LayoutCtx<'_>) -> Result<ScopeLayout
                 if ctx.doc.nodes[n_idx].junction {
                     member_sizes.push((3, 3));
                 } else {
-                    member_sizes.push(leaf_size(&ctx.wrapped_nodes[n_idx]));
+                    member_sizes.push(leaf_size(&ctx.wrapped_nodes[n_idx])?);
                 }
             }
         }
@@ -334,14 +334,8 @@ fn layout_scope(scope: Option<usize>, ctx: &LayoutCtx<'_>) -> Result<ScopeLayout
         row_heights[cy as usize] = row_heights[cy as usize].max(mh);
     }
 
-    let grid_w = col_widths
-        .iter()
-        .fold(0i32, |acc, &cw| acc.saturating_add(cw))
-        .saturating_add((num_cols as i32 - 1) * ctx.spec.gap_x);
-    let grid_h = row_heights
-        .iter()
-        .fold(0i32, |acc, &rh| acc.saturating_add(rh))
-        .saturating_add((num_rows as i32 - 1) * ctx.spec.gap_y);
+    let grid_w = checked_span(&col_widths, num_cols, ctx.spec.gap_x)?;
+    let grid_h = checked_span(&row_heights, num_rows, ctx.spec.gap_y)?;
 
     let header = scope
         .map(|g| ctx.wrapped_groups[g].clone())
@@ -359,7 +353,7 @@ fn layout_scope(scope: Option<usize>, ctx: &LayoutCtx<'_>) -> Result<ScopeLayout
         });
     }
 
-    let (total_w, total_h) = container_bounds(grid_w, grid_h, &header, ctx.spec);
+    let (total_w, total_h) = container_bounds(grid_w, grid_h, &header, ctx.spec)?;
     Ok(ScopeLayout {
         members,
         coords,
@@ -394,7 +388,7 @@ fn place_scope(
     layout: &ScopeLayout,
     origin: (i32, i32),
     ctx: &mut PlaceCtx<'_>,
-) {
+) -> Result<()> {
     let (x, y) = origin;
     if let Some(g) = scope {
         ctx.out[g] = Some(BoxItem {
@@ -409,15 +403,9 @@ fn place_scope(
         });
     }
 
-    let (left_pad, top_pad) = scope_padding(scope.is_some(), layout.header.len(), ctx.spec);
-    let (col_x, row_y) = grid_origins(
-        &layout.col_widths,
-        &layout.row_heights,
-        (x, y),
-        left_pad,
-        top_pad,
-        ctx.spec,
-    );
+    let (left_pad, top_pad) = scope_padding(scope.is_some(), layout.header.len(), ctx.spec)?;
+    let (cw, rh) = (&layout.col_widths, &layout.row_heights);
+    let (col_x, row_y) = grid_origins(cw, rh, origin, left_pad, top_pad, ctx.spec)?;
 
     let group_count = ctx.doc.groups.len();
     for (&member, &(mc, mr)) in layout.members.iter().zip(&layout.coords) {
@@ -430,7 +418,7 @@ fn place_scope(
                 let sub = &layout.children[&g_idx];
                 let gx = cell_x + (cell_w - sub.total_w) / 2;
                 let gy = cell_y + (cell_h - sub.total_h) / 2;
-                place_scope(Some(g_idx), sub, (gx, gy), ctx);
+                place_scope(Some(g_idx), sub, (gx, gy), ctx)?;
             }
             Entry::Node(n_idx) => {
                 if ctx.doc.nodes[n_idx].junction {
@@ -446,7 +434,7 @@ fn place_scope(
                     });
                 } else {
                     let lines = ctx.wrapped_nodes[n_idx].clone();
-                    let (bw, bh) = leaf_size(&lines);
+                    let (bw, bh) = leaf_size(&lines)?;
                     let bx = cell_x + (cell_w - bw) / 2;
                     let by = cell_y + (cell_h - bh) / 2;
                     ctx.out[group_count + n_idx] = Some(BoxItem {
@@ -463,4 +451,5 @@ fn place_scope(
             }
         }
     }
+    Ok(())
 }

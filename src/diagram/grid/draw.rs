@@ -6,14 +6,15 @@
 use super::{BoxItem, EndMark, Rect, Stroke};
 use crate::{Canvas, Result};
 use std::cmp::Reverse;
+use std::collections::BTreeMap;
 
 type LabelScore = (usize, usize, usize, usize);
 type SegCand = (usize, (i32, i32), (i32, i32));
 
 pub(super) struct LabelEnv<'a> {
     pub(super) boxes: &'a [BoxItem],
-    pub(super) used_h: &'a [(i32, i32, i32)],
-    pub(super) used_v: &'a [(i32, i32, i32)],
+    pub(super) used_h: &'a BTreeMap<i32, Vec<(i32, i32)>>,
+    pub(super) used_v: &'a BTreeMap<i32, Vec<(i32, i32)>>,
     pub(super) placed: &'a [Rect],
 }
 
@@ -62,19 +63,23 @@ fn label_score(cand: Rect, inline_row: Option<i32>, env: &LabelEnv<'_>) -> Label
     }
     let mut wire_hits = 0usize;
     let mut inline_hits = 0usize;
-    for &(y, x0, x1) in env.used_h {
-        if y >= cand.y && y <= cand.bottom() && cand.x <= x1 && x0 <= cand.right() {
-            let overlap = (x1.min(cand.right()) - x0.max(cand.x) + 1) as usize;
-            if inline_row == Some(y) {
-                inline_hits += overlap;
-            } else {
-                wire_hits += overlap;
+    for (&y, spans) in env.used_h.range(cand.y..=cand.bottom()) {
+        for &(x0, x1) in spans {
+            if cand.x <= x1 && x0 <= cand.right() {
+                let overlap = (x1.min(cand.right()) - x0.max(cand.x) + 1) as usize;
+                if inline_row == Some(y) {
+                    inline_hits += overlap;
+                } else {
+                    wire_hits += overlap;
+                }
             }
         }
     }
-    for &(x, y0, y1) in env.used_v {
-        if x >= cand.x && x <= cand.right() && cand.y <= y1 && y0 <= cand.bottom() {
-            wire_hits += (y1.min(cand.bottom()) - y0.max(cand.y) + 1) as usize;
+    for (_, spans) in env.used_v.range(cand.x..=cand.right()) {
+        for &(y0, y1) in spans {
+            if cand.y <= y1 && y0 <= cand.bottom() {
+                wire_hits += (y1.min(cand.bottom()) - y0.max(cand.y) + 1) as usize;
+            }
         }
     }
     let mut label_hits = 0usize;
@@ -245,9 +250,12 @@ pub(super) fn draw_edges(canvas: &mut Canvas, edges: &[PlacedEdge], env: &DrawEn
             let mut cur = pair[0];
             loop {
                 let idx = cur.1 as usize * env.width + cur.0 as usize;
-                if !matches!(layer[idx], b'|' | b':') {
-                    layer[idx] = stroke;
-                }
+                layer[idx] = match (layer[idx], stroke) {
+                    (b'+', _)
+                    | (b'-' | b'=' | b'.', b'|' | b':')
+                    | (b'|' | b':', b'-' | b'=' | b'.') => b'+',
+                    _ => stroke,
+                };
                 if cur == pair[1] {
                     break;
                 }

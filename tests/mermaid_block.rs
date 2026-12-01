@@ -122,6 +122,7 @@ block-beta; columns 3
     assert!(dt.contains("bypass"), "{dt}");
     assert!(dt.contains('o'), "{dt}");
     assert!(dt.contains('x'), "{dt}");
+    assert_eq!(mermaid(detour).unwrap().text(), dt);
 
     // Bare composite `block` (anonymous) without explicit label and labeled `block:g["Grp"]`.
     let nested = block(
@@ -280,17 +281,33 @@ fn block_refuses_invalid_syntax_entities_and_limits() {
             .contains("decimal")
     );
 
-    let mut deep = String::from("block-beta\n");
-    for _ in 0..70 {
-        deep.push_str("  block\n");
-    }
-    assert!(block(&deep).unwrap_err().contains("nesting exceeds"));
-
-    let mut deep_id = String::from("block-beta\n");
-    for i in 0..70 {
-        deep_id.push_str(&format!("  block:g{i}\n"));
-    }
-    assert!(block(&deep_id).unwrap_err().contains("nesting exceeds"));
+    let nested = |depth: usize, named: bool| {
+        let mut s = String::from("block-beta\n");
+        for i in 0..depth {
+            s.push_str(&if named {
+                format!("  block:g{i}\n")
+            } else {
+                "  block\n".to_owned()
+            });
+        }
+        s.push_str("  a\n");
+        for _ in 0..depth {
+            s.push_str("  end\n");
+        }
+        s
+    };
+    assert!(block(&nested(63, false)).is_ok());
+    assert!(
+        block(&nested(64, false))
+            .unwrap_err()
+            .contains("nesting exceeds")
+    );
+    assert!(block(&nested(63, true)).is_ok());
+    assert!(
+        block(&nested(64, true))
+            .unwrap_err()
+            .contains("nesting exceeds")
+    );
 
     let mut too_many = String::from("block-beta\n");
     for i in 0..1026 {
@@ -390,46 +407,34 @@ fn block_enforces_bounds_brackets_tabs_ids_and_eof_directives() {
         assert!(block(tab_src).unwrap_err().contains("tab"), "{tab_src}");
     }
 
-    assert!(
-        block("block-beta\n  block:g\n    a\n  end\n  block:g\n    b\n  end")
-            .unwrap_err()
-            .contains("duplicate")
-    );
-    assert!(
-        block("block-beta\n  a\n  block:a\n    b\n  end")
-            .unwrap_err()
-            .contains("duplicate")
-    );
-    assert!(
-        block("block-beta\n  block:g\n    a\n  end\n  g[\"leaf\"]")
-            .unwrap_err()
-            .contains("composite")
-    );
-    assert!(
-        block("block-beta\n  a\n  a --- a")
-            .unwrap_err()
-            .contains("to itself")
-    );
-    assert!(
-        block("block-beta\n  a[\"hi\"))")
-            .unwrap_err()
-            .contains("unclosed block shape")
-    );
+    for (src, expected) in [
+        (
+            "block-beta\n  block:g\n    a\n  end\n  block:g\n    b\n  end",
+            "duplicate",
+        ),
+        ("block-beta\n  a\n  block:a\n    b\n  end", "duplicate"),
+        (
+            "block-beta\n  block:g\n    a\n  end\n  g[\"leaf\"]",
+            "composite",
+        ),
+        ("block-beta\n  a\n  a --- a", "to itself"),
+        ("block-beta\n  a[\"hi\"))", "unclosed block shape"),
+        (
+            "block-beta\n  %%{init: {\"theme\":\"dark\"}\n  a",
+            "unclosed directive",
+        ),
+        (
+            "block-beta\n  accDescr {\n    open",
+            "unclosed `accDescr {`",
+        ),
+    ] {
+        assert!(block(src).unwrap_err().contains(expected), "{src}");
+    }
     assert!(block("block-beta\n  a --ox b").is_err());
     assert!(
         mermaid("%%{init: {}\nblock-beta\n  a")
             .unwrap_err()
             .contains("unclosed directive")
-    );
-    assert!(
-        block("block-beta\n  %%{init: {\"theme\":\"dark\"}\n  a")
-            .unwrap_err()
-            .contains("unclosed directive")
-    );
-    assert!(
-        block("block-beta\n  accDescr {\n    open")
-            .unwrap_err()
-            .contains("unclosed `accDescr {`")
     );
     assert!(
         block("accTitle: early\nblock-beta\n  a")
@@ -452,4 +457,36 @@ fn block_enforces_bounds_brackets_tabs_ids_and_eof_directives() {
     assert!(text.contains("it's ok"), "{text}");
     assert!(text.contains("label one"), "{text}");
     assert!(text.contains("label two"), "{text}");
+}
+
+#[test]
+fn block_rejects_gap_overflow_and_bounds_crossing_and_dense_routing() {
+    let ovf = format!(
+        "block-beta\n  columns 512\n  a:510 b c\n  a -- \"{}\" --> c\n",
+        "x".repeat(4_300_000)
+    );
+    assert!(block(&ovf).unwrap_err().contains("512 columns"));
+    assert!(
+        mermaid_with_max_width(&ovf, 80)
+            .unwrap_err()
+            .contains("512 columns")
+    );
+
+    let cross = block("block-beta\n  columns 3\n  space n space\n  w space e\n  space s space\n  w --> e\n  n --> s\n").unwrap();
+    assert_ascii(&cross);
+    let ct = cross.text();
+    for ch in ['n', 'w', 'e', 's', '>', 'v'] {
+        assert!(ct.contains(ch), "{ct}");
+    }
+
+    let mut dense = String::from("block-beta\n  columns 32\n");
+    for i in 0..1024 {
+        dense.push_str(&format!("  n{i}[\"a\"]\n"));
+    }
+    for i in 0..4096 {
+        let a = i % 1024;
+        let b = (a + 1 + 32 * (i / 1024 + 1)) % 1024;
+        dense.push_str(&format!("  n{a} --> n{b}\n"));
+    }
+    assert_ascii(&block(&dense).unwrap());
 }

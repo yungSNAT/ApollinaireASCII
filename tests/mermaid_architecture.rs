@@ -430,3 +430,18 @@ fn architecture_wraps_titles_validates_arrows_groups_tabs_and_bounds() {
     assert!(txt.contains("Worker's DB"), "{txt}");
     assert!(txt.contains('<'), "{txt}");
 }
+
+#[test]
+fn architecture_enforces_alignment_pair_limit() {
+    let mut ok_align = String::from("architecture-beta\n  service a\n  service b\n");
+    for _ in 0..4096 {
+        ok_align.push_str("  align row a b\n");
+    }
+    assert!(architecture(&ok_align).is_ok());
+
+    let mut over_align = ok_align;
+    over_align.push_str("  align row a b\n");
+    let err = architecture(&over_align).unwrap_err();
+    assert!(err.contains("Line 4100:"), "{err}");
+    assert!(err.contains("4096 alignment pairs"), "{err}");
+}

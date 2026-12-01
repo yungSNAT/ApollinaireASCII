@@ -13,6 +13,7 @@ mod parse;
 
 const MAX_ITEMS: usize = 1024;
 const MAX_EDGES: usize = 4096;
+pub(super) const MAX_ALIGN_PAIRS: usize = 4096;
 
 /// Lay out a Mermaid `architecture-beta` diagram as groups, services, junctions and directional
 /// links in printable ASCII.
@@ -117,6 +118,7 @@ pub(super) struct ArchBuilder {
     pub(super) by_id: HashMap<String, Entry>,
     pub(super) edges: Vec<EdgeData>,
     pub(super) aligns: Vec<AlignData>,
+    pub(super) align_pairs: usize,
 }
 
 impl ArchBuilder {
@@ -128,6 +130,7 @@ impl ArchBuilder {
             by_id: HashMap::new(),
             edges: Vec::new(),
             aligns: Vec::new(),
+            align_pairs: 0,
         }
     }
 

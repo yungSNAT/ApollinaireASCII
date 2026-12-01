@@ -3,16 +3,19 @@
 
 //! Orthogonal edge routing, label placement and canvas drawing for grid diagrams.
 
-use super::{BoxItem, GridEdge, Rect, Side};
+use super::{BoxIndex, BoxItem, GridEdge, Rect, Side};
 use std::cmp::Reverse;
-use std::collections::{BinaryHeap, HashMap};
+use std::collections::{BTreeMap, BinaryHeap, HashMap};
+
+const MAX_ROUTE_COORDS: usize = 72;
 
 pub(super) struct RouteEnv<'a> {
     pub(super) boxes: &'a [BoxItem],
+    pub(super) box_index: &'a BoxIndex,
     pub(super) enclosed_by: &'a [Vec<usize>],
     pub(super) hull: (i32, i32, i32, i32),
-    pub(super) used_h: &'a [(i32, i32, i32)],
-    pub(super) used_v: &'a [(i32, i32, i32)],
+    pub(super) used_h: &'a BTreeMap<i32, Vec<(i32, i32)>>,
+    pub(super) used_v: &'a BTreeMap<i32, Vec<(i32, i32)>>,
 }
 
 fn container_segment_cost(
@@ -75,7 +78,13 @@ pub(super) fn segment_cost(
     let (y0, y1) = (a.1.min(b.1), a.1.max(b.1));
     let mut cost = dist;
 
-    for (bi, box_item) in env.boxes.iter().enumerate() {
+    let box_ids = if horizontal {
+        env.box_index.at_row(a.1)
+    } else {
+        env.box_index.at_col(a.0)
+    };
+    for &bi in box_ids {
+        let box_item = &env.boxes[bi];
         let r = box_item.rect;
         if x1 < r.x || x0 > r.right() || y1 < r.y || y0 > r.bottom() {
             continue;
@@ -99,25 +108,33 @@ pub(super) fn segment_cost(
     }
 
     if horizontal {
-        for &(y, ux0, ux1) in env.used_h {
-            if y == a.1 && x0 <= ux1 && ux0 <= x1 {
-                cost += (x1.min(ux1) - x0.max(ux0) + 1) as u64 * 500;
+        if let Some(spans) = env.used_h.get(&a.1) {
+            for &(ux0, ux1) in spans {
+                if x0 <= ux1 && ux0 <= x1 {
+                    cost += (x1.min(ux1) - x0.max(ux0) + 1) as u64 * 500;
+                }
             }
         }
-        for &(vx, uy0, uy1) in env.used_v {
-            if vx >= x0 && vx <= x1 && a.1 >= uy0 && a.1 <= uy1 {
-                cost += 4;
+        for (_, spans) in env.used_v.range(x0..=x1) {
+            for &(uy0, uy1) in spans {
+                if a.1 >= uy0 && a.1 <= uy1 {
+                    cost += 600;
+                }
             }
         }
     } else {
-        for &(x, uy0, uy1) in env.used_v {
-            if x == a.0 && y0 <= uy1 && uy0 <= y1 {
-                cost += (y1.min(uy1) - y0.max(uy0) + 1) as u64 * 500;
+        if let Some(spans) = env.used_v.get(&a.0) {
+            for &(uy0, uy1) in spans {
+                if y0 <= uy1 && uy0 <= y1 {
+                    cost += (y1.min(uy1) - y0.max(uy0) + 1) as u64 * 500;
+                }
             }
         }
-        for &(hy, ux0, ux1) in env.used_h {
-            if hy >= y0 && hy <= y1 && a.0 >= ux0 && a.0 <= ux1 {
-                cost += 4;
+        for (_, spans) in env.used_h.range(y0..=y1) {
+            for &(ux0, ux1) in spans {
+                if a.0 >= ux0 && a.0 <= ux1 {
+                    cost += 600;
+                }
             }
         }
     }
@@ -125,18 +142,37 @@ pub(super) fn segment_cost(
 }
 
 fn trim_coords(coords: &mut Vec<i32>, limits: (i32, i32), span: (i32, i32), mid: i32) {
-    if coords.len() > 72 {
-        let (lo, hi) = limits;
-        let (a, b) = span;
-        coords.retain(|&v| {
-            v == lo
-                || v == hi
-                || v == a
-                || v == b
-                || v == mid
-                || (v >= a.min(b) - 6 && v <= a.max(b) + 6)
-        });
+    if coords.len() <= MAX_ROUTE_COORDS {
+        return;
     }
+    let (lo, hi) = limits;
+    let (a, b) = span;
+    coords.retain(|&v| {
+        v == lo
+            || v == hi
+            || v == a
+            || v == b
+            || v == mid
+            || (v >= a.min(b) - 6 && v <= a.max(b) + 6)
+    });
+    if coords.len() <= MAX_ROUTE_COORDS {
+        return;
+    }
+    let anchors = [lo, hi, a, b, mid];
+    let mut kept: Vec<i32> = coords
+        .iter()
+        .copied()
+        .filter(|v| anchors.contains(v))
+        .collect();
+    let step = coords.len().div_ceil(MAX_ROUTE_COORDS - kept.len());
+    for (i, &v) in coords.iter().enumerate() {
+        if i % step == 0 && !anchors.contains(&v) {
+            kept.push(v);
+        }
+    }
+    kept.sort_unstable();
+    kept.dedup();
+    *coords = kept;
 }
 
 pub(super) fn route_edge(
@@ -231,15 +267,18 @@ pub(super) fn route_edge(
     let mut prev = vec![usize::MAX; states];
     let mut heap = BinaryHeap::new();
     let idx = |x: usize, y: usize, dir: usize| (y * w + x) * 2 + dir;
+    let heuristic =
+        |pt: (i32, i32)| pt.0.abs_diff(end_pt.0) as u64 + pt.1.abs_diff(end_pt.1) as u64;
+    let h_start = heuristic(start_pt);
 
     for dir in 0..2 {
         let s = idx(sx, sy, dir);
         let init = if dir == from_dir { 0 } else { 20 };
         dist[s] = init;
-        heap.push((Reverse(init), s));
+        heap.push((Reverse(init + h_start), Reverse(init), s));
     }
 
-    while let Some((Reverse(cost), state)) = heap.pop() {
+    while let Some((Reverse(_f), Reverse(cost), state)) = heap.pop() {
         if cost != dist[state] {
             continue;
         }
@@ -247,7 +286,7 @@ pub(super) fn route_edge(
         let y = (state / 2) / w;
         let dir = state % 2;
         if (x, y) == (gx, gy) {
-            continue;
+            break;
         }
         let cur_pt = (xs[x], ys[y]);
         let neighbors = [
@@ -273,7 +312,11 @@ pub(super) fn route_edge(
             if next_cost < dist[ns] {
                 dist[ns] = next_cost;
                 prev[ns] = state;
-                heap.push((Reverse(next_cost), ns));
+                heap.push((
+                    Reverse(next_cost + heuristic(next_pt)),
+                    Reverse(next_cost),
+                    ns,
+                ));
             }
         }
     }

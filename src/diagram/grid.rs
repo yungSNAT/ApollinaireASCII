@@ -7,16 +7,19 @@
 use super::graph::{check_max_width, wrap_lines};
 use crate::{Canvas, Frame, MAX_HEIGHT, MAX_WIDTH, Result, dimensions};
 use std::cmp::Reverse;
+use std::collections::BTreeMap;
 
 mod draw;
 mod route;
 mod scan;
+mod spec;
 #[cfg(test)]
 mod tests;
 
 use draw::{DrawEnv, LabelEnv, PlacedEdge, draw_box, draw_edges, place_label};
 use route::{RouteEnv, auto_sides, distribute_ports, route_edge};
 pub(super) use scan::{Cursor, MermaidScanner, decode_text};
+pub(super) use spec::*;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Side {
@@ -59,120 +62,36 @@ pub(super) struct Rect {
     pub(super) h: i32,
 }
 
+fn clamp_i32(v: i64) -> i32 {
+    v.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32
+}
+
 impl Rect {
     pub(super) fn right(self) -> i32 {
-        self.x + self.w - 1
+        clamp_i32(i64::from(self.x) + i64::from(self.w) - 1)
     }
 
     pub(super) fn bottom(self) -> i32 {
-        self.y + self.h - 1
+        clamp_i32(i64::from(self.y) + i64::from(self.h) - 1)
     }
 
     pub(super) fn center(self) -> (i32, i32) {
-        (self.x + self.w / 2, self.y + self.h / 2)
+        (
+            clamp_i32(i64::from(self.x) + i64::from(self.w) / 2),
+            clamp_i32(i64::from(self.y) + i64::from(self.h) / 2),
+        )
     }
 
     fn encloses(self, inner: Self) -> bool {
-        self.x <= inner.x
-            && self.right() >= inner.right()
-            && self.y <= inner.y
-            && self.bottom() >= inner.bottom()
+        i64::from(self.x) <= i64::from(inner.x)
+            && i64::from(self.x) + i64::from(self.w) >= i64::from(inner.x) + i64::from(inner.w)
+            && i64::from(self.y) <= i64::from(inner.y)
+            && i64::from(self.y) + i64::from(self.h) >= i64::from(inner.y) + i64::from(inner.h)
     }
 
     fn is_junction(self) -> bool {
         self.w == 1 && self.h == 1
     }
-}
-
-#[derive(Clone, Copy)]
-pub(super) struct GridSpec {
-    pub(super) gap_x: i32,
-    pub(super) gap_y: i32,
-    pub(super) pad_x: i32,
-    pub(super) pad_y: i32,
-}
-
-impl GridSpec {
-    pub(super) fn new(wrapped_edges: &[Vec<String>], visible_edges: bool) -> Self {
-        let max_edge_w = wrapped_edges
-            .iter()
-            .flatten()
-            .map(String::len)
-            .max()
-            .unwrap_or(0) as i32;
-        Self {
-            gap_x: if visible_edges {
-                (max_edge_w + 2).max(3)
-            } else {
-                1
-            },
-            gap_y: if visible_edges { 3 } else { 1 },
-            pad_x: if visible_edges { 3 } else { 2 },
-            pad_y: if visible_edges { 3 } else { 2 },
-        }
-    }
-}
-
-pub(super) fn leaf_size(lines: &[String]) -> (i32, i32) {
-    let inner_w = lines.iter().map(String::len).max().unwrap_or(0).max(1) as i32;
-    let inner_h = lines.len().max(1) as i32;
-    (inner_w + 4, inner_h + 2)
-}
-
-pub(super) fn container_bounds(
-    grid_w: i32,
-    grid_h: i32,
-    header: &[String],
-    spec: GridSpec,
-) -> (i32, i32) {
-    let header_w = header
-        .iter()
-        .map(String::len)
-        .max()
-        .map_or(0, |w| w as i32 + 4);
-    let top_pad = if header.is_empty() {
-        spec.pad_y
-    } else {
-        1 + header.len() as i32 + 1
-    };
-    let total_w = (grid_w.saturating_add(2 * spec.pad_x)).max(header_w).max(5);
-    let total_h = (grid_h.saturating_add(top_pad).saturating_add(spec.pad_y)).max(top_pad + 1);
-    (total_w, total_h)
-}
-
-pub(super) fn scope_padding(has_box: bool, header_len: usize, spec: GridSpec) -> (i32, i32) {
-    if !has_box {
-        return (0, 0);
-    }
-    let top_pad = if header_len == 0 {
-        spec.pad_y
-    } else {
-        1 + header_len as i32 + 1
-    };
-    (spec.pad_x, top_pad)
-}
-
-pub(super) fn grid_origins(
-    col_widths: &[i32],
-    row_heights: &[i32],
-    origin: (i32, i32),
-    left_pad: i32,
-    top_pad: i32,
-    spec: GridSpec,
-) -> (Vec<i32>, Vec<i32>) {
-    let mut col_x = Vec::with_capacity(col_widths.len());
-    let mut cx = origin.0.saturating_add(left_pad);
-    for &cw in col_widths {
-        col_x.push(cx);
-        cx = cx.saturating_add(cw).saturating_add(spec.gap_x);
-    }
-    let mut row_y = Vec::with_capacity(row_heights.len());
-    let mut ry = origin.1.saturating_add(top_pad);
-    for &rh in row_heights {
-        row_y.push(ry);
-        ry = ry.saturating_add(rh).saturating_add(spec.gap_y);
-    }
-    (col_x, row_y)
 }
 
 pub(super) struct BoxItem {
@@ -277,23 +196,24 @@ pub(super) fn wrapped_lines(text: &str, wrap_width: Option<usize>) -> Vec<String
 impl GridScene {
     fn render_within(&self, width_limit: Option<usize>) -> std::result::Result<Frame, FitFail> {
         let (box_min_x, box_min_y, box_max_x, box_max_y) = if self.boxes.is_empty() {
-            (0, 0, -1, -1)
+            (0i64, 0i64, -1i64, -1i64)
         } else {
             let (mut min_x, mut min_y, mut max_x, mut max_y) =
-                (i32::MAX, i32::MAX, i32::MIN, i32::MIN);
+                (i64::MAX, i64::MAX, i64::MIN, i64::MIN);
             for b in &self.boxes {
-                min_x = min_x.min(b.rect.x);
-                min_y = min_y.min(b.rect.y);
-                max_x = max_x.max(b.rect.right());
-                max_y = max_y.max(b.rect.bottom());
+                min_x = min_x.min(i64::from(b.rect.x));
+                min_y = min_y.min(i64::from(b.rect.y));
+                max_x = max_x.max(i64::from(b.rect.x) + i64::from(b.rect.w) - 1);
+                max_y = max_y.max(i64::from(b.rect.y) + i64::from(b.rect.h) - 1);
             }
             (min_x, min_y, max_x, max_y)
         };
-        let title_w = self.title.iter().map(String::len).max().unwrap_or(0) as i32;
+        let title_w = i64::try_from(self.title.iter().map(String::len).max().unwrap_or(0))
+            .unwrap_or(i64::MAX);
         let title_h = if self.title.is_empty() {
-            0
+            0i64
         } else {
-            self.title.len() as i32 + 1
+            i64::try_from(self.title.len()).unwrap_or(i64::MAX - 1) + 1
         };
         let pre_w = usize::try_from((box_max_x - box_min_x + 1).max(title_w)).unwrap_or(usize::MAX);
         let pre_h = usize::try_from(box_max_y - box_min_y + 1 + title_h).unwrap_or(usize::MAX);
@@ -309,6 +229,12 @@ impl GridScene {
         } else if pre_w == 0 || pre_w > MAX_WIDTH {
             return Err(FitFail::Fatal(dimensions(pre_w, pre_h).unwrap_err()));
         }
+        let hull = (
+            i32::try_from(box_min_x - 3).map_err(|_| FitFail::Fatal(grid_overflow()))?,
+            i32::try_from(box_min_y - 3).map_err(|_| FitFail::Fatal(grid_overflow()))?,
+            i32::try_from(box_max_x + 3).map_err(|_| FitFail::Fatal(grid_overflow()))?,
+            i32::try_from(box_max_y + 3).map_err(|_| FitFail::Fatal(grid_overflow()))?,
+        );
 
         let mut enclosed_by = vec![Vec::new(); self.boxes.len()];
         for (i, inner) in self.boxes.iter().enumerate() {
@@ -325,9 +251,10 @@ impl GridScene {
             .map(|edge| auto_sides(&self.boxes[edge.from].rect, &self.boxes[edge.to].rect, edge))
             .collect();
         let ports = distribute_ports(&self.boxes, &self.edges, &sides);
+        let box_index = BoxIndex::new(&self.boxes, hull);
 
-        let mut used_h: Vec<(i32, i32, i32)> = Vec::new();
-        let mut used_v: Vec<(i32, i32, i32)> = Vec::new();
+        let mut used_h: BTreeMap<i32, Vec<(i32, i32)>> = BTreeMap::new();
+        let mut used_v: BTreeMap<i32, Vec<(i32, i32)>> = BTreeMap::new();
         let mut placed = Vec::with_capacity(self.edges.len());
 
         for (index, edge) in self.edges.iter().enumerate() {
@@ -340,25 +267,24 @@ impl GridScene {
 
             let env = RouteEnv {
                 boxes: &self.boxes,
+                box_index: &box_index,
                 enclosed_by: &enclosed_by,
-                hull: (box_min_x - 3, box_min_y - 3, box_max_x + 3, box_max_y + 3),
+                hull,
                 used_h: &used_h,
                 used_v: &used_v,
             };
             let points = route_edge(&env, edge, (from_side, to_side), start_pt, end_pt);
             for pair in points.windows(2) {
                 if pair[0].1 == pair[1].1 {
-                    used_h.push((
-                        pair[0].1,
-                        pair[0].0.min(pair[1].0),
-                        pair[0].0.max(pair[1].0),
-                    ));
+                    used_h
+                        .entry(pair[0].1)
+                        .or_default()
+                        .push((pair[0].0.min(pair[1].0), pair[0].0.max(pair[1].0)));
                 } else {
-                    used_v.push((
-                        pair[0].0,
-                        pair[0].1.min(pair[1].1),
-                        pair[0].1.max(pair[1].1),
-                    ));
+                    used_v
+                        .entry(pair[0].0)
+                        .or_default()
+                        .push((pair[0].1.min(pair[1].1), pair[0].1.max(pair[1].1)));
                 }
             }
             placed.push(PlacedEdge {
@@ -400,16 +326,16 @@ impl GridScene {
             (box_min_x, box_min_y, box_max_x, box_max_y);
         for edge in &placed {
             for &(x, y) in &edge.points {
-                min_x = min_x.min(x);
-                min_y = min_y.min(y);
-                max_x = max_x.max(x);
-                max_y = max_y.max(y);
+                min_x = min_x.min(i64::from(x));
+                min_y = min_y.min(i64::from(y));
+                max_x = max_x.max(i64::from(x));
+                max_y = max_y.max(i64::from(y));
             }
             if let Some((lx, ly, lw)) = edge.label_pos {
-                min_x = min_x.min(lx);
-                min_y = min_y.min(ly);
-                max_x = max_x.max(lx + lw as i32 - 1);
-                max_y = max_y.max(ly + edge.label.len() as i32 - 1);
+                min_x = min_x.min(i64::from(lx));
+                min_y = min_y.min(i64::from(ly));
+                max_x = max_x.max(i64::from(lx) + lw as i64 - 1);
+                max_y = max_y.max(i64::from(ly) + edge.label.len() as i64 - 1);
             }
         }
         if !self.title.is_empty() {
@@ -435,8 +361,8 @@ impl GridScene {
         }
         dimensions(width, height).map_err(FitFail::Fatal)?;
 
-        let ox = -min_x;
-        let oy = -min_y;
+        let ox = i32::try_from(-min_x).map_err(|_| FitFail::Fatal(grid_overflow()))?;
+        let oy = i32::try_from(-min_y).map_err(|_| FitFail::Fatal(grid_overflow()))?;
         let mut canvas = Canvas::new(width, height).map_err(FitFail::Fatal)?;
         for (row, line) in self.title.iter().enumerate() {
             let tx = ((width - line.len()) / 2) as i32;
@@ -445,9 +371,10 @@ impl GridScene {
 
         let mut order: Vec<usize> = (0..self.boxes.len()).collect();
         order.sort_by_key(|&i| {
+            let r = self.boxes[i].rect;
             (
                 !self.boxes[i].container,
-                Reverse(self.boxes[i].rect.w * self.boxes[i].rect.h),
+                Reverse(i64::from(r.w) * i64::from(r.h)),
                 i,
             )
         });
