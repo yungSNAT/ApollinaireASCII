@@ -22,12 +22,15 @@
 
 use crate::{Canvas, Result, canvas::bounds, printable};
 
+mod architecture;
+mod block;
 mod class;
 mod er;
 mod flowchart;
 mod gantt;
 mod git_graph;
 mod graph;
+mod grid;
 mod journey;
 mod markdown;
 mod mindmap;
@@ -35,6 +38,8 @@ mod pie;
 mod sequence;
 mod state;
 mod timeline;
+pub use architecture::architecture;
+pub use block::block;
 pub use class::class_diagram;
 pub use er::er_diagram;
 pub use flowchart::flowchart;
@@ -51,10 +56,11 @@ pub use state::state_diagram;
 pub use timeline::timeline;
 
 /// Lay out Mermaid text as a [`flowchart`], [`sequence`], [`state_diagram`], [`class_diagram`],
-/// [`er_diagram`], [`gantt`] or [`pie`] chart, [`git_graph`], [`timeline`], user [`journey`] or
-/// [`mindmap`], chosen by its first statement: `flowchart` or `graph`, `sequenceDiagram`,
-/// `stateDiagram-v2` (or `stateDiagram`), `classDiagram`, `erDiagram`, `gantt`, `pie`, `gitGraph`,
-/// `timeline`, `journey` or `mindmap`.
+/// [`er_diagram`], [`gantt`] or [`pie`] chart, [`git_graph`], [`timeline`], user [`journey`],
+/// [`mindmap`], [`block`] diagram or [`architecture`] diagram, chosen by its first statement:
+/// `flowchart` or `graph`, `sequenceDiagram`, `stateDiagram-v2` (or `stateDiagram`), `classDiagram`,
+/// `erDiagram`, `gantt`, `pie`, `gitGraph`, `timeline`, `journey`, `mindmap`, `block` (or
+/// `block-beta`) or `architecture-beta`.
 ///
 /// ```
 /// use apollinaire_ascii::diagram::mermaid;
@@ -83,16 +89,35 @@ pub fn mermaid_with_max_width(source: &str, max_width: usize) -> Result<crate::F
 }
 
 pub(crate) fn mermaid_fitted(source: &str, max_width: Option<usize>) -> Result<crate::Frame> {
-    const KINDS: &str = "a Mermaid diagram starts with flowchart, graph, sequenceDiagram, stateDiagram-v2, classDiagram, erDiagram, gantt, pie, gitGraph, timeline, journey or mindmap";
+    const KINDS: &str = "a Mermaid diagram starts with flowchart, graph, sequenceDiagram, stateDiagram-v2, classDiagram, erDiagram, gantt, pie, gitGraph, timeline, journey, mindmap, block or architecture-beta";
     if let Some(limit) = max_width {
         graph::check_max_width(limit)?;
     }
     // A bad byte, unclosed front matter or a code fence that is unclosed, tagged otherwise or
     // followed by text is reported before the diagram type. The type is read from the first
     // statement; one that is a timeline comment defers to the next statement that is not.
-    let (mut first, mut after_comment) = (None, None);
+    let (mut first, mut after_comment, mut directive_line) = (None, None, None::<usize>);
     mermaid_lines(source, |number, text| {
-        let line = text.trim();
+        let mut line = text.trim();
+        loop {
+            if directive_line.is_some() {
+                if let Some(end) = line.find("}%%") {
+                    line = line[end + 3..].trim();
+                    directive_line = None;
+                    continue;
+                }
+                return Ok(());
+            }
+            if line.starts_with("%%{") {
+                if let Some(end) = line[3..].find("}%%") {
+                    line = line[end + 6..].trim();
+                    continue;
+                }
+                directive_line = Some(number);
+                return Ok(());
+            }
+            break;
+        }
         if line.is_empty() || line.starts_with("%%") {
             return Ok(());
         }
@@ -107,6 +132,9 @@ pub(crate) fn mermaid_fitted(source: &str, max_width: Option<usize>) -> Result<c
         }
         Ok(())
     })?;
+    if let Some(open) = directive_line {
+        return Err(format!("Line {open}: unclosed directive `%%{{`"));
+    }
     let Some((number, line)) = first else {
         return Err(format!("The text is empty: {KINDS}"));
     };
@@ -124,6 +152,8 @@ pub(crate) fn mermaid_fitted(source: &str, max_width: Option<usize>) -> Result<c
         Some("timeline") => timeline::timeline_fitted(source, max_width),
         Some("journey") => journey::journey_fitted(source, max_width),
         Some("mindmap") => mindmap::mindmap_fitted(source, max_width),
+        Some("block" | "block-beta") => block::block_fitted(source, max_width),
+        Some("architecture-beta") => architecture::architecture_fitted(source, max_width),
         _ if timeline::header(line) => timeline::timeline_fitted(source, max_width),
         // Another diagram type is named as such; anything else gets the flowchart's own error.
         Some(word)

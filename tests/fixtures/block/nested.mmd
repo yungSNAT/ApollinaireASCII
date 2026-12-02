@@ -1,0 +1,14 @@
+block-beta
+  columns 3
+  a["Lead"]:2 b["Side"]
+  space:2 c["Tail"]
+  block:sub["Group"]:2
+    columns 2
+    x["Left"] y["Right"]
+  end
+  d<["Flow"]>(x)
+  a ==> d
+  x -. "async" .-> b
+  c --o d
+  b --x c
+  a ~~~ x

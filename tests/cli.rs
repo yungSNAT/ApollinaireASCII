@@ -1638,7 +1638,7 @@ fn diagram_lays_out_a_mermaid_flowchart_from_a_file_or_stdin() {
     );
     refused(
         &cli_stdin(&["diagram", "-"], b"quadrantChart\n"),
-        "Line 1: a Mermaid diagram starts with flowchart, graph, sequenceDiagram, stateDiagram-v2, classDiagram, erDiagram, gantt, pie, gitGraph, timeline, journey or mindmap",
+        "Line 1: a Mermaid diagram starts with flowchart, graph, sequenceDiagram, stateDiagram-v2, classDiagram, erDiagram, gantt, pie, gitGraph, timeline, journey, mindmap, block or architecture-beta",
     );
     let state = cli_stdin(&["diagram", "-"], b"stateDiagram-v2\n  [*] --> Ready\n");
     assert!(
@@ -1676,6 +1676,24 @@ fn diagram_lays_out_a_mermaid_flowchart_from_a_file_or_stdin() {
 ",
         "{}",
         text(&gantt.stderr)
+    );
+    let block_out = cli_stdin(
+        &["diagram", "-"],
+        b"block-beta\n  columns 2\n  a[\"Alpha\"] b[\"Beta\"]\n",
+    );
+    assert!(
+        text(&block_out.stdout).contains("Alpha") && text(&block_out.stdout).contains("Beta"),
+        "{}",
+        text(&block_out.stderr)
+    );
+    let arch_out = cli_stdin(
+        &["diagram", "-"],
+        b"architecture-beta\n  service api[API]\n  service db[DB]\n  api:R --> L:db\n",
+    );
+    assert!(
+        text(&arch_out.stdout).contains("API") && text(&arch_out.stdout).contains("DB"),
+        "{}",
+        text(&arch_out.stderr)
     );
     let narrow = cli_stdin(
         &["diagram", "--max-width", "20", "-"],

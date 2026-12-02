@@ -1,6 +1,6 @@
 ---
 name: mermaid-ascii
-description: Render Mermaid flowcharts, sequence, state, class and ER diagrams, Gantt and pie charts, Git graphs, timelines, user journeys, mindmaps or fenced Mermaid blocks in Markdown to pure printable ASCII using apollinaire without Node.js or a browser.
+description: Render Mermaid flowcharts, sequence, state, class and ER diagrams, Gantt and pie charts, Git graphs, timelines, user journeys, mindmaps, block diagrams, architecture diagrams or fenced Mermaid blocks in Markdown to pure printable ASCII using apollinaire without Node.js or a browser.
 ---
 
 # Inline Mermaid to pure printable ASCII
@@ -20,6 +20,8 @@ Use `apollinaire` to render Mermaid diagrams to pure printable ASCII (bytes 32 t
 - Timelines (`timeline`), drawn as periods down an axis with their events beside them
 - User journeys (`journey`), drawn as scored task rows
 - Mindmaps (`mindmap`), drawn as a tree
+- Block diagrams (`block` and `block-beta`), drawn as nested column grids and links
+- Architecture diagrams (`architecture-beta`), drawn as grouped services, junctions and directional links
 
 ## Commands
 
