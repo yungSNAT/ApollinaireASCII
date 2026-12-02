@@ -315,7 +315,7 @@ fn place_label_scores_placed_label_overlaps_and_fit_width_covers_search_paths() 
     let wrapped_cross = fit_width("block diagram", Some(22), 2, build_tall_cross).unwrap();
     assert_eq!((wrapped_cross.width(), wrapped_cross.height()), (22, 256));
     let wct = wrapped_cross.text();
-    for ch in ['n', 'w', 'e', 'z', 'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'] {
+    for ch in ['n', 'w', 'e', 'z', 'a', 'b', 'c', 'd', 'f', 'g', 'h'] {
         assert!(wct.contains(ch), "{wct}");
     }
 }

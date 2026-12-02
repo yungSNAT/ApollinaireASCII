@@ -510,6 +510,14 @@ fn block_rejects_gap_overflow_and_bounds_crossing_and_dense_routing() {
     assert_ascii(&tall_cross);
     assert_eq!((tall_cross.width(), tall_cross.height()), (22, 256));
 
+    let mixed_overflow = mermaid_with_max_width(
+        "block-beta\n  columns 3\n  space n space\n  w space e\n  space:3\n  space s space\n  space space a\n  space:9\n  space space b\n  space:90\n  space N space\n  space:3\n  W space E\n  space S space\n  n --> s\n  w --> e\n  N --> S\n  W --> E\n  a -- \"abcdef\" --> b\n",
+        31,
+    )
+    .unwrap();
+    assert_ascii(&mixed_overflow);
+    assert!(mixed_overflow.width() <= 31 && mixed_overflow.height() <= 256);
+
     let mut dense = String::from("block-beta\n  columns 32\n");
     for i in 0..1024 {
         dense.push_str(&format!("  n{i}[\"a\"]\n"));

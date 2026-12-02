@@ -400,7 +400,13 @@ impl GridScene {
             .route_and_measure(&ctx, width_limit, 600)
             .or_else(|first| {
                 self.route_and_measure(&ctx, width_limit, 4)
-                    .map_err(|_| first)
+                    .map_err(|second| {
+                        if matches!(second, FitFail::TooWide(_)) {
+                            second
+                        } else {
+                            first
+                        }
+                    })
             })?;
 
         let ox = i32::try_from(-min_x).map_err(|_| FitFail::Fatal(grid_overflow()))?;
