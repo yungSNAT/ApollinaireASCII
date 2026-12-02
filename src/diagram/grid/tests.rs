@@ -41,6 +41,7 @@ fn route_edge_place_label_and_draw_edges_handle_degenerate_and_occupied_endpoint
         hull,
         used_h: &empty_segs,
         used_v: &empty_segs,
+        crossing_cost: 600,
     };
     let pts = route_edge(&env, &edge, (Side::Right, Side::Left), (5, 1), (5, 1));
     assert_eq!(pts, vec![(5, 1), (5, 1)]);
@@ -126,6 +127,7 @@ fn segment_cost_handles_untitled_container_and_wide_unobstructed_direct_edge() {
         hull,
         used_h: &empty_segs,
         used_v: &empty_segs,
+        crossing_cost: 600,
     };
     assert_eq!(segment_cost(&env, &edge, (19, 4), (549, 4)), 532);
     assert!(segment_cost(&env, &edge, (0, 1), (0, 4)) >= 400_000);
@@ -367,7 +369,8 @@ fn route_edge_trims_excess_hanan_coordinates_cleanly() {
         box_at(380, 0, 5, 3, false, vec!["T"]),
     ];
     for i in 0..45 {
-        boxes.push(box_at(10 + i * 8, 5 + (i % 5) * 4, 5, 3, false, vec!["O"]));
+        let y = if i == 22 { 0 } else { 5 + (i % 5) * 4 };
+        boxes.push(box_at(10 + i * 8, y, 5, 3, false, vec!["O"]));
     }
     let enclosed_by = vec![Vec::new(); boxes.len()];
     let hull = (-4, -4, 392, 40);
@@ -380,6 +383,7 @@ fn route_edge_trims_excess_hanan_coordinates_cleanly() {
         hull,
         used_h: &empty_segs,
         used_v: &empty_segs,
+        crossing_cost: 600,
     };
     let edge = GridEdge {
         from: 0,
@@ -392,5 +396,17 @@ fn route_edge_trims_excess_hanan_coordinates_cleanly() {
         label: Vec::new(),
     };
     let pts = route_edge(&env, &edge, (Side::Right, Side::Left), (5, 1), (379, 1));
-    assert!(pts.len() >= 2);
+    assert_eq!(pts.first(), Some(&(5, 1)));
+    assert_eq!(pts.last(), Some(&(379, 1)));
+    assert!(pts.len() > 2);
+    let blocked = boxes[2 + 22].rect;
+    for pair in pts.windows(2) {
+        let (x0, x1) = (pair[0].0.min(pair[1].0), pair[0].0.max(pair[1].0));
+        let (y0, y1) = (pair[0].1.min(pair[1].1), pair[0].1.max(pair[1].1));
+        assert!(
+            x1 < blocked.x || x0 > blocked.right() || y1 < blocked.y || y0 > blocked.bottom(),
+            "segment {:?} entered blocked box",
+            pair
+        );
+    }
 }

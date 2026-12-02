@@ -193,7 +193,138 @@ pub(super) fn wrapped_lines(text: &str, wrap_width: Option<usize>) -> Vec<String
         .collect()
 }
 
+struct SceneRouteCtx {
+    box_min_x: i64,
+    box_min_y: i64,
+    box_max_x: i64,
+    box_max_y: i64,
+    title_w: i64,
+    title_h: i64,
+    hull: (i32, i32, i32, i32),
+    enclosed_by: Vec<Vec<usize>>,
+    sides: Vec<(Side, Side)>,
+    ports: Vec<((i32, i32), (i32, i32))>,
+    box_index: BoxIndex,
+}
+
 impl GridScene {
+    fn route_and_measure(
+        &self,
+        ctx: &SceneRouteCtx,
+        width_limit: Option<usize>,
+        crossing_cost: u64,
+    ) -> std::result::Result<(Vec<PlacedEdge>, i64, i64, usize, usize), FitFail> {
+        let mut used_h: BTreeMap<i32, Vec<(i32, i32)>> = BTreeMap::new();
+        let mut used_v: BTreeMap<i32, Vec<(i32, i32)>> = BTreeMap::new();
+        let mut placed = Vec::with_capacity(self.edges.len());
+
+        for (index, edge) in self.edges.iter().enumerate() {
+            let (from_side, to_side) = ctx.sides[index];
+            let (from_border, to_border) = ctx.ports[index];
+            let from_step = from_side.step();
+            let to_step = to_side.step();
+            let start_pt = (from_border.0 + from_step.0, from_border.1 + from_step.1);
+            let end_pt = (to_border.0 + to_step.0, to_border.1 + to_step.1);
+
+            let env = RouteEnv {
+                boxes: &self.boxes,
+                box_index: &ctx.box_index,
+                enclosed_by: &ctx.enclosed_by,
+                hull: ctx.hull,
+                used_h: &used_h,
+                used_v: &used_v,
+                crossing_cost,
+            };
+            let points = route_edge(&env, edge, (from_side, to_side), start_pt, end_pt);
+            for pair in points.windows(2) {
+                if pair[0].1 == pair[1].1 {
+                    used_h
+                        .entry(pair[0].1)
+                        .or_default()
+                        .push((pair[0].0.min(pair[1].0), pair[0].0.max(pair[1].0)));
+                } else {
+                    used_v
+                        .entry(pair[0].0)
+                        .or_default()
+                        .push((pair[0].1.min(pair[1].1), pair[0].1.max(pair[1].1)));
+                }
+            }
+            placed.push(PlacedEdge {
+                points,
+                from_border,
+                to_border,
+                from_is_junction: self.boxes[edge.from].rect.is_junction(),
+                to_is_junction: self.boxes[edge.to].rect.is_junction(),
+                from_step,
+                to_step,
+                tail: edge.tail,
+                head: edge.head,
+                stroke: edge.stroke,
+                label: edge.label.clone(),
+                label_pos: None,
+            });
+        }
+
+        let mut label_rects: Vec<Rect> = Vec::new();
+        for edge in &mut placed {
+            let lenv = LabelEnv {
+                boxes: &self.boxes,
+                used_h: &used_h,
+                used_v: &used_v,
+                placed: &label_rects,
+            };
+            edge.label_pos = place_label(&edge.points, &edge.label, &lenv);
+            if let Some((lx, ly, lw)) = edge.label_pos {
+                label_rects.push(Rect {
+                    x: lx,
+                    y: ly,
+                    w: lw as i32,
+                    h: edge.label.len() as i32,
+                });
+            }
+        }
+
+        let (mut min_x, mut min_y, mut max_x, mut max_y) =
+            (ctx.box_min_x, ctx.box_min_y, ctx.box_max_x, ctx.box_max_y);
+        for edge in &placed {
+            for &(x, y) in &edge.points {
+                min_x = min_x.min(i64::from(x));
+                min_y = min_y.min(i64::from(y));
+                max_x = max_x.max(i64::from(x));
+                max_y = max_y.max(i64::from(y));
+            }
+            if let Some((lx, ly, lw)) = edge.label_pos {
+                min_x = min_x.min(i64::from(lx));
+                min_y = min_y.min(i64::from(ly));
+                max_x = max_x.max(i64::from(lx) + lw as i64 - 1);
+                max_y = max_y.max(i64::from(ly) + edge.label.len() as i64 - 1);
+            }
+        }
+        if !self.title.is_empty() {
+            min_y -= ctx.title_h;
+            let content_w = max_x - min_x + 1;
+            if ctx.title_w > content_w {
+                min_x -= (ctx.title_w - content_w) / 2;
+                max_x = min_x + ctx.title_w - 1;
+            }
+        }
+
+        let width = usize::try_from(max_x - min_x + 1).unwrap_or(usize::MAX);
+        let height = usize::try_from(max_y - min_y + 1).unwrap_or(usize::MAX);
+        if height > MAX_HEIGHT {
+            return Err(FitFail::TooTall(
+                dimensions(width.clamp(1, MAX_WIDTH), height).unwrap_err(),
+            ));
+        }
+        if let Some(limit) = width_limit
+            && width > limit
+        {
+            return Err(FitFail::TooWide(String::new()));
+        }
+        dimensions(width, height).map_err(FitFail::Fatal)?;
+        Ok((placed, min_x, min_y, width, height))
+    }
+
     fn render_within(&self, width_limit: Option<usize>) -> std::result::Result<Frame, FitFail> {
         let (box_min_x, box_min_y, box_max_x, box_max_y) = if self.boxes.is_empty() {
             (0i64, 0i64, -1i64, -1i64)
@@ -252,114 +383,24 @@ impl GridScene {
             .collect();
         let ports = distribute_ports(&self.boxes, &self.edges, &sides);
         let box_index = BoxIndex::new(&self.boxes, hull);
-
-        let mut used_h: BTreeMap<i32, Vec<(i32, i32)>> = BTreeMap::new();
-        let mut used_v: BTreeMap<i32, Vec<(i32, i32)>> = BTreeMap::new();
-        let mut placed = Vec::with_capacity(self.edges.len());
-
-        for (index, edge) in self.edges.iter().enumerate() {
-            let (from_side, to_side) = sides[index];
-            let (from_border, to_border) = ports[index];
-            let from_step = from_side.step();
-            let to_step = to_side.step();
-            let start_pt = (from_border.0 + from_step.0, from_border.1 + from_step.1);
-            let end_pt = (to_border.0 + to_step.0, to_border.1 + to_step.1);
-
-            let env = RouteEnv {
-                boxes: &self.boxes,
-                box_index: &box_index,
-                enclosed_by: &enclosed_by,
-                hull,
-                used_h: &used_h,
-                used_v: &used_v,
+        let ctx = SceneRouteCtx {
+            box_min_x,
+            box_min_y,
+            box_max_x,
+            box_max_y,
+            title_w,
+            title_h,
+            hull,
+            enclosed_by,
+            sides,
+            ports,
+            box_index,
+        };
+        let (placed, min_x, min_y, width, height) =
+            match self.route_and_measure(&ctx, width_limit, 600) {
+                Err(_) => self.route_and_measure(&ctx, width_limit, 4)?,
+                Ok(layout) => layout,
             };
-            let points = route_edge(&env, edge, (from_side, to_side), start_pt, end_pt);
-            for pair in points.windows(2) {
-                if pair[0].1 == pair[1].1 {
-                    used_h
-                        .entry(pair[0].1)
-                        .or_default()
-                        .push((pair[0].0.min(pair[1].0), pair[0].0.max(pair[1].0)));
-                } else {
-                    used_v
-                        .entry(pair[0].0)
-                        .or_default()
-                        .push((pair[0].1.min(pair[1].1), pair[0].1.max(pair[1].1)));
-                }
-            }
-            placed.push(PlacedEdge {
-                points,
-                from_border,
-                to_border,
-                from_is_junction: self.boxes[edge.from].rect.is_junction(),
-                to_is_junction: self.boxes[edge.to].rect.is_junction(),
-                from_step,
-                to_step,
-                tail: edge.tail,
-                head: edge.head,
-                stroke: edge.stroke,
-                label: edge.label.clone(),
-                label_pos: None,
-            });
-        }
-
-        let mut label_rects: Vec<Rect> = Vec::new();
-        for edge in &mut placed {
-            let lenv = LabelEnv {
-                boxes: &self.boxes,
-                used_h: &used_h,
-                used_v: &used_v,
-                placed: &label_rects,
-            };
-            edge.label_pos = place_label(&edge.points, &edge.label, &lenv);
-            if let Some((lx, ly, lw)) = edge.label_pos {
-                label_rects.push(Rect {
-                    x: lx,
-                    y: ly,
-                    w: lw as i32,
-                    h: edge.label.len() as i32,
-                });
-            }
-        }
-
-        let (mut min_x, mut min_y, mut max_x, mut max_y) =
-            (box_min_x, box_min_y, box_max_x, box_max_y);
-        for edge in &placed {
-            for &(x, y) in &edge.points {
-                min_x = min_x.min(i64::from(x));
-                min_y = min_y.min(i64::from(y));
-                max_x = max_x.max(i64::from(x));
-                max_y = max_y.max(i64::from(y));
-            }
-            if let Some((lx, ly, lw)) = edge.label_pos {
-                min_x = min_x.min(i64::from(lx));
-                min_y = min_y.min(i64::from(ly));
-                max_x = max_x.max(i64::from(lx) + lw as i64 - 1);
-                max_y = max_y.max(i64::from(ly) + edge.label.len() as i64 - 1);
-            }
-        }
-        if !self.title.is_empty() {
-            min_y -= title_h;
-            let content_w = max_x - min_x + 1;
-            if title_w > content_w {
-                min_x -= (title_w - content_w) / 2;
-                max_x = min_x + title_w - 1;
-            }
-        }
-
-        let width = usize::try_from(max_x - min_x + 1).unwrap_or(usize::MAX);
-        let height = usize::try_from(max_y - min_y + 1).unwrap_or(usize::MAX);
-        if height > MAX_HEIGHT {
-            return Err(FitFail::TooTall(
-                dimensions(width.clamp(1, MAX_WIDTH), height).unwrap_err(),
-            ));
-        }
-        if let Some(limit) = width_limit
-            && width > limit
-        {
-            return Err(FitFail::TooWide(String::new()));
-        }
-        dimensions(width, height).map_err(FitFail::Fatal)?;
 
         let ox = i32::try_from(-min_x).map_err(|_| FitFail::Fatal(grid_overflow()))?;
         let oy = i32::try_from(-min_y).map_err(|_| FitFail::Fatal(grid_overflow()))?;

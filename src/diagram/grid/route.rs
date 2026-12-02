@@ -16,6 +16,7 @@ pub(super) struct RouteEnv<'a> {
     pub(super) hull: (i32, i32, i32, i32),
     pub(super) used_h: &'a BTreeMap<i32, Vec<(i32, i32)>>,
     pub(super) used_v: &'a BTreeMap<i32, Vec<(i32, i32)>>,
+    pub(super) crossing_cost: u64,
 }
 
 fn container_segment_cost(
@@ -118,7 +119,7 @@ pub(super) fn segment_cost(
         for (_, spans) in env.used_v.range(x0..=x1) {
             for &(uy0, uy1) in spans {
                 if a.1 >= uy0 && a.1 <= uy1 {
-                    cost += 600;
+                    cost += env.crossing_cost;
                 }
             }
         }
@@ -133,7 +134,7 @@ pub(super) fn segment_cost(
         for (_, spans) in env.used_h.range(y0..=y1) {
             for &(ux0, ux1) in spans {
                 if a.0 >= ux0 && a.0 <= ux1 {
-                    cost += 600;
+                    cost += env.crossing_cost;
                 }
             }
         }

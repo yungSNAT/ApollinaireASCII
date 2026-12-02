@@ -472,11 +472,19 @@ fn block_rejects_gap_overflow_and_bounds_crossing_and_dense_routing() {
             .contains("512 columns")
     );
 
-    let cross = block("block-beta\n  columns 3\n  space n space\n  w space e\n  space s space\n  w --> e\n  n --> s\n").unwrap();
+    let cross_src = "block-beta\n  columns 3\n  space n space\n  w space e\n  space s space\n  w --> e\n  n --> s\n";
+    let cross = block(cross_src).unwrap();
     assert_ascii(&cross);
     let ct = cross.text();
     for ch in ['n', 'w', 'e', 's', '>', 'v'] {
         assert!(ct.contains(ch), "{ct}");
+    }
+    let fitted_cross = mermaid_with_max_width(cross_src, 21).unwrap();
+    assert_ascii(&fitted_cross);
+    assert!(fitted_cross.width() <= 21, "width={}", fitted_cross.width());
+    let fct = fitted_cross.text();
+    for ch in ['n', 'w', 'e', 's', '>', 'v', '+'] {
+        assert!(fct.contains(ch), "{fct}");
     }
 
     let mut dense = String::from("block-beta\n  columns 32\n");
