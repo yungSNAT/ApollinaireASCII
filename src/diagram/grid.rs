@@ -396,11 +396,12 @@ impl GridScene {
             ports,
             box_index,
         };
-        let (placed, min_x, min_y, width, height) =
-            match self.route_and_measure(&ctx, width_limit, 600) {
-                Err(_) => self.route_and_measure(&ctx, width_limit, 4)?,
-                Ok(layout) => layout,
-            };
+        let (placed, min_x, min_y, width, height) = self
+            .route_and_measure(&ctx, width_limit, 600)
+            .or_else(|first| {
+                self.route_and_measure(&ctx, width_limit, 4)
+                    .map_err(|_| first)
+            })?;
 
         let ox = i32::try_from(-min_x).map_err(|_| FitFail::Fatal(grid_overflow()))?;
         let oy = i32::try_from(-min_y).map_err(|_| FitFail::Fatal(grid_overflow()))?;

@@ -249,6 +249,75 @@ fn place_label_scores_placed_label_overlaps_and_fit_width_covers_search_paths() 
             .unwrap_err()
             .contains("cannot fit within 7 columns")
     );
+
+    // Preserving `TooWide` when `crossing_cost = 4` fails as `TooTall` allows `fit_width` to wrap `zz`.
+    let build_tall_cross = |wrap: Option<usize>| -> Result<GridScene> {
+        let zz_lines = wrapped_lines("zz", wrap);
+        let (zz_w, zz_h) = leaf_size(&zz_lines)?;
+        let col0_w = 5.max(zz_w);
+        let col1_x = col0_w + 3;
+        let col2_x = col1_x + 5 + 3;
+        Ok(GridScene {
+            title: Vec::new(),
+            boxes: vec![
+                box_at(col1_x, 0, 5, 3, false, vec!["n"]),
+                box_at(0, 6, col0_w, 3, false, vec!["w"]),
+                box_at(col2_x, 6, 5, 3, false, vec!["e"]),
+                box_at(col1_x, 12, 5, 3, false, vec!["s"]),
+                BoxItem {
+                    rect: Rect {
+                        x: 0,
+                        y: 252,
+                        w: zz_w,
+                        h: zz_h,
+                    },
+                    lines: zz_lines,
+                    container: false,
+                },
+            ],
+            edges: vec![
+                GridEdge {
+                    from: 1,
+                    to: 2,
+                    from_side: None,
+                    to_side: None,
+                    tail: None,
+                    head: Some(EndMark::Arrow),
+                    stroke: Stroke::Solid,
+                    label: vec![
+                        "a".into(),
+                        "b".into(),
+                        "c".into(),
+                        "d".into(),
+                        "e".into(),
+                        "f".into(),
+                        "g".into(),
+                        "h".into(),
+                    ],
+                },
+                GridEdge {
+                    from: 0,
+                    to: 3,
+                    from_side: None,
+                    to_side: None,
+                    tail: None,
+                    head: Some(EndMark::Arrow),
+                    stroke: Stroke::Solid,
+                    label: Vec::new(),
+                },
+            ],
+        })
+    };
+    assert!(matches!(
+        build_tall_cross(None).unwrap().render_within(Some(22)),
+        Err(FitFail::TooWide(_))
+    ));
+    let wrapped_cross = fit_width("block diagram", Some(22), 2, build_tall_cross).unwrap();
+    assert_eq!((wrapped_cross.width(), wrapped_cross.height()), (22, 256));
+    let wct = wrapped_cross.text();
+    for ch in ['n', 'w', 'e', 'z', 'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'] {
+        assert!(wct.contains(ch), "{wct}");
+    }
 }
 
 #[test]

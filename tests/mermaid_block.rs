@@ -483,9 +483,32 @@ fn block_rejects_gap_overflow_and_bounds_crossing_and_dense_routing() {
     assert_ascii(&fitted_cross);
     assert!(fitted_cross.width() <= 21, "width={}", fitted_cross.width());
     let fct = fitted_cross.text();
-    for ch in ['n', 'w', 'e', 's', '>', 'v', '+'] {
+    for ch in ['n', 'w', 'e', 's', '>', 'v'] {
         assert!(fct.contains(ch), "{fct}");
     }
+    let grid: Vec<&[u8]> = fct.lines().map(str::as_bytes).collect();
+    assert_eq!(
+        (
+            grid[7][10],
+            grid[7][9],
+            grid[7][11],
+            grid[6][10],
+            grid[8][10],
+            grid[6][9],
+            grid[6][11],
+            grid[8][9],
+            grid[8][11],
+        ),
+        (b'+', b'-', b'-', b'|', b'|', b' ', b' ', b' ', b' '),
+        "{fct}"
+    );
+    let tall_cross = mermaid_with_max_width(
+        "block-beta\n  columns 3\n  space n space\n  w space e\n  space s space\n  space:117 zz\n  w -- \"a b c d e f g h\" --> e\n  n --> s\n",
+        22,
+    )
+    .unwrap();
+    assert_ascii(&tall_cross);
+    assert_eq!((tall_cross.width(), tall_cross.height()), (22, 256));
 
     let mut dense = String::from("block-beta\n  columns 32\n");
     for i in 0..1024 {
