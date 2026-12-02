@@ -1,0 +1,175 @@
+// Copyright 2026 Ryan Duguid
+// SPDX-License-Identifier: MIT
+
+//! Checked grid dimensions, padding helpers and spatial box index.
+
+use super::BoxItem;
+use crate::{MAX_WIDTH, Result, dimensions};
+
+pub(in crate::diagram) fn grid_overflow() -> String {
+    dimensions(MAX_WIDTH + 1, 1).unwrap_err()
+}
+
+pub(in crate::diagram) fn checked_i32(value: usize) -> Result<i32> {
+    i32::try_from(value).map_err(|_| grid_overflow())
+}
+
+pub(in crate::diagram) fn checked_add(a: i32, b: i32) -> Result<i32> {
+    a.checked_add(b).ok_or_else(grid_overflow)
+}
+
+pub(in crate::diagram) fn checked_mul(a: i32, b: i32) -> Result<i32> {
+    a.checked_mul(b).ok_or_else(grid_overflow)
+}
+
+pub(in crate::diagram) fn checked_span(sizes: &[i32], count: usize, gap: i32) -> Result<i32> {
+    let mut sum = 0i32;
+    for &size in sizes {
+        sum = checked_add(sum, size)?;
+    }
+    let gaps = checked_i32(count.saturating_sub(1))?;
+    checked_add(sum, checked_mul(gaps, gap)?)
+}
+
+#[derive(Clone, Copy)]
+pub(in crate::diagram) struct GridSpec {
+    pub(in crate::diagram) gap_x: i32,
+    pub(in crate::diagram) gap_y: i32,
+    pub(in crate::diagram) pad_x: i32,
+    pub(in crate::diagram) pad_y: i32,
+}
+
+impl GridSpec {
+    pub(in crate::diagram) fn new(
+        wrapped_edges: &[Vec<String>],
+        visible_edges: bool,
+    ) -> Result<Self> {
+        let max_edge = wrapped_edges
+            .iter()
+            .flatten()
+            .map(String::len)
+            .max()
+            .unwrap_or(0);
+        let max_edge_w = checked_i32(max_edge)?;
+        let gap_x = if visible_edges {
+            checked_add(max_edge_w, 2)?.max(3)
+        } else {
+            1
+        };
+        Ok(Self {
+            gap_x,
+            gap_y: if visible_edges { 3 } else { 1 },
+            pad_x: if visible_edges { 3 } else { 2 },
+            pad_y: if visible_edges { 3 } else { 2 },
+        })
+    }
+}
+
+pub(in crate::diagram) fn leaf_size(lines: &[String]) -> Result<(i32, i32)> {
+    let inner_w = checked_i32(lines.iter().map(String::len).max().unwrap_or(0).max(1))?;
+    let inner_h = checked_i32(lines.len().max(1))?;
+    Ok((checked_add(inner_w, 4)?, checked_add(inner_h, 2)?))
+}
+
+pub(in crate::diagram) fn container_bounds(
+    grid_w: i32,
+    grid_h: i32,
+    header: &[String],
+    spec: GridSpec,
+) -> Result<(i32, i32)> {
+    let header_w = match header.iter().map(String::len).max() {
+        Some(w) => checked_add(checked_i32(w)?, 4)?,
+        None => 0,
+    };
+    let top_pad = if header.is_empty() {
+        spec.pad_y
+    } else {
+        checked_add(checked_i32(header.len())?, 2)?
+    };
+    let total_w = checked_add(grid_w, checked_mul(2, spec.pad_x)?)?
+        .max(header_w)
+        .max(5);
+    let total_h =
+        checked_add(checked_add(grid_h, top_pad)?, spec.pad_y)?.max(checked_add(top_pad, 1)?);
+    Ok((total_w, total_h))
+}
+
+pub(in crate::diagram) fn scope_padding(
+    has_box: bool,
+    header_len: usize,
+    spec: GridSpec,
+) -> Result<(i32, i32)> {
+    if !has_box {
+        return Ok((0, 0));
+    }
+    let top_pad = if header_len == 0 {
+        spec.pad_y
+    } else {
+        checked_add(checked_i32(header_len)?, 2)?
+    };
+    Ok((spec.pad_x, top_pad))
+}
+
+pub(in crate::diagram) fn grid_origins(
+    col_widths: &[i32],
+    row_heights: &[i32],
+    origin: (i32, i32),
+    left_pad: i32,
+    top_pad: i32,
+    spec: GridSpec,
+) -> Result<(Vec<i32>, Vec<i32>)> {
+    let mut col_x = Vec::with_capacity(col_widths.len());
+    let mut cx = checked_add(origin.0, left_pad)?;
+    for &cw in col_widths {
+        col_x.push(cx);
+        cx = checked_add(checked_add(cx, cw)?, spec.gap_x)?;
+    }
+    let mut row_y = Vec::with_capacity(row_heights.len());
+    let mut ry = checked_add(origin.1, top_pad)?;
+    for &rh in row_heights {
+        row_y.push(ry);
+        ry = checked_add(checked_add(ry, rh)?, spec.gap_y)?;
+    }
+    Ok((col_x, row_y))
+}
+
+pub(in crate::diagram) struct BoxIndex {
+    x0: i32,
+    y0: i32,
+    by_y: Vec<Vec<usize>>,
+    by_x: Vec<Vec<usize>>,
+}
+
+impl BoxIndex {
+    pub(super) fn new(boxes: &[BoxItem], hull: (i32, i32, i32, i32)) -> Self {
+        let (x0, y0, x1, y1) = hull;
+        let w = usize::try_from((i64::from(x1) - i64::from(x0) + 1).max(0)).unwrap_or(0);
+        let h = usize::try_from((i64::from(y1) - i64::from(y0) + 1).max(0)).unwrap_or(0);
+        let mut by_x = vec![Vec::new(); w];
+        let mut by_y = vec![Vec::new(); h];
+        for (bi, b) in boxes.iter().enumerate() {
+            let r = b.rect;
+            for x in r.x.max(x0)..=r.right().min(x1) {
+                by_x[(x - x0) as usize].push(bi);
+            }
+            for y in r.y.max(y0)..=r.bottom().min(y1) {
+                by_y[(y - y0) as usize].push(bi);
+            }
+        }
+        Self { x0, y0, by_y, by_x }
+    }
+
+    pub(super) fn at_row(&self, y: i32) -> &[usize] {
+        usize::try_from(i64::from(y) - i64::from(self.y0))
+            .ok()
+            .and_then(|i| self.by_y.get(i))
+            .map_or(&[], Vec::as_slice)
+    }
+
+    pub(super) fn at_col(&self, x: i32) -> &[usize] {
+        usize::try_from(i64::from(x) - i64::from(self.x0))
+            .ok()
+            .and_then(|i| self.by_x.get(i))
+            .map_or(&[], Vec::as_slice)
+    }
+}
