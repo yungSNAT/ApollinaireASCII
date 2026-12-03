@@ -217,10 +217,10 @@ impl Reader {
             .max_width
             .map(|width| width.saturating_sub(borders).max(1));
         let frame = layout_fitted(&graph, inner).map_err(|err| match self.max_width {
-            Some(width) if err.contains("cannot fit") => {
+            Some(width) => {
                 format!("Line {line}: composite state {name} cannot fit within {width} columns")
             }
-            _ => format!("Line {line}: composite state {name}: {err}"),
+            None => format!("Line {line}: composite state {name}: {err}"),
         })?;
         self.scope().nodes[id].body = frame.text().lines().map(str::to_owned).collect();
         Ok(())
