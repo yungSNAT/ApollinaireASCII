@@ -485,6 +485,33 @@ fn gantt_reads_keywords_in_any_case_and_semicolons_as_mermaid_does() {
             "T :t, 2026-01-01, 1d\n  click t call f() %%{init: {}}%%\n  click t call f() %%{ init: {}}%% %% note\n  click t href \"x\" %%{wrap}%%\n  click t call f() %%{}%%\n  click t call f() %%{init: {}}%%%%{}%%\n  click t call f()%%{init: {}}%% %%{wrap}%%\n  click t href \"x\"%% note\n  click t call f() %%{init: foo}%%\n  click t href \"x\" %%{wrap x }%%",
             "T :t, 2026-01-01, 1d",
         ),
+        // A directive closed on a later line is deleted whole, with every line it covers and
+        // wherever it sits among a click's clauses, and what follows its `}%%` is read.
+        (
+            "T :t, 2026-01-01, 1d\n  click t call f() %%{init: {\n  }}%%\n  U :2026-01-02, 1d",
+            "T :t, 2026-01-01, 1d\n  U :2026-01-02, 1d",
+        ),
+        (
+            "T :t, 2026-01-01, 1d\n  click t call f() %%{init: {\n  U :2026-01-02, 1d\n  }}%% %% note\n  V :2026-01-03, 1d",
+            "T :t, 2026-01-01, 1d\n  V :2026-01-03, 1d",
+        ),
+        (
+            "T :t, 2026-01-01, 1d\n  click t call f() %%{init:\n  foo }%%\n  click t href \"x\" %%{wrap}%% call f(a)",
+            "T :t, 2026-01-01, 1d",
+        ),
+        (
+            "T :t, 2026-01-01, 1d\n  click t call f() %%{init: {}}%% href \"x\"\n  click t call f() %%{init: {\n  }}%% href \"x\"\n  click t %%{init: {}}%% call f()\n  click %%{init: {}}%% t href \"x\" %%{init: {}}%% call f()",
+            "T :t, 2026-01-01, 1d",
+        ),
+        // `%%{init: one` and `}%%` on the next line is one directive.
+        (
+            "T :t, 2026-01-01, 1d\n  click t call f() %%{init: foo\n  }%%\n  U :2026-01-02, 1d",
+            "T :t, 2026-01-01, 1d\n  U :2026-01-02, 1d",
+        ),
+        (
+            "inclusiveEndDates %%{init: {\n  }}%%\n  weekday monday %%{init: foo\n}%% %% note\n  T :2026-01-01, 2026-01-05",
+            "inclusiveEndDates\n  weekday monday\n  T :2026-01-01, 2026-01-05",
+        ),
         // gantt.jison's `"topAxis"` and `"inclusiveEndDates"` end at a word boundary.
         (
             "TopAxis_x :2026-01-01, 1d\n  inclusiveEndDatesX :2026-01-02, 1d",
@@ -555,7 +582,7 @@ fn gantt_reads_keywords_in_any_case_and_semicolons_as_mermaid_does() {
         "Mermaid reads every later line into a link with no closing \"; end the link with \"";
     let empty = "Mermaid reads no token for an empty call name or link; name the function, as in call name(), or write the link";
     let next = "this tool reads only a directive or a % comment after a click's last clause; put the rest on its own line";
-    let unclosed_directive = "Mermaid deletes a directive up to its first }%% or the end of the text, later lines included; end the directive with }%% on the same line";
+    let unclosed_directive = "Mermaid deletes a directive up to its first }%% or the end of the text, later lines included; end the directive with }%%";
     let word_directive = "Mermaid ends a directive whose arguments start with a word after that word, leaving the rest of the arguments in the line; write the arguments in braces, as in %%{init: {}}%%";
     let semicolon = "Mermaid ends a value or a task's metadata at a ;, so put each statement on its own line, or write #59; for a ; in text";
     for (source, message) in [
@@ -681,13 +708,25 @@ fn gantt_reads_keywords_in_any_case_and_semicolons_as_mermaid_does() {
             "gantt\n  T :t, 2026-01-01, 1d\n  click t call f() %%{init: {}} %%\n  U :2026-01-02, 1d",
             format!("Line 3: {unclosed_directive}"),
         ),
+        // The same when no line closes it.
         (
-            "gantt\n  T :t, 2026-01-01, 1d\n  click t call f() %%{init: {\n  }}%%\n  U :2026-01-02, 1d",
+            "gantt\n  T :t, 2026-01-01, 1d\n  click t call f() %%{init: {\n  U :2026-01-02, 1d",
             format!("Line 3: {unclosed_directive}"),
         ),
-        // Mermaid reads both clauses here; this reader does not.
         (
-            "gantt\n  T :t, 2026-01-01, 1d\n  click t call f() %%{init: {}}%% href \"x\"",
+            "```mermaid\ngantt\n  T :t, 2026-01-01, 1d\n  click t call f() %%{init: {\n```",
+            format!("Line 4: {unclosed_directive}"),
+        ),
+        (
+            "gantt\n  T :t, 2026-01-01, 1d\n  click t call f() %%{init: foo",
+            format!("Line 3: {word_directive}"),
+        ),
+        (
+            "gantt\n  T :t, 2026-01-01, 1d\n  click t call f() %%{init: foo\n  bar}%%",
+            format!("Line 3: {word_directive}"),
+        ),
+        (
+            "gantt\n  T :t, 2026-01-01, 1d\n  click t call f() %%{init: {\n  }}%% U :2026-01-02, 1d",
             format!("Line 3: {next}"),
         ),
         // `directiveRegex` tries `(\w+)` for the arguments first, so `%%{init: ` and one word
@@ -754,4 +793,17 @@ fn gantt_reads_keywords_in_any_case_and_semicolons_as_mermaid_does() {
     ] {
         assert_eq!(gantt(source).unwrap_err(), message, "{source}");
     }
+}
+
+#[test]
+fn a_directive_over_later_lines_is_read_up_to_64_kib() {
+    let chart = |filler: usize| {
+        let lines = "x\n".repeat(filler);
+        format!("gantt\n  T :t, 2026-01-01, 1d\n  click t call f() %%{{init: {{\n{lines}}}}}%%")
+    };
+    assert!(gantt(&chart(1000)).is_ok());
+    assert_eq!(
+        gantt(&chart(40_000)).unwrap_err(),
+        "Line 3: this tool reads a directive over at most 64 KiB of later lines; end the directive with }%% sooner"
+    );
 }
