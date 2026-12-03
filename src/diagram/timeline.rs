@@ -138,8 +138,10 @@ pub(super) fn header(text: &str) -> bool {
     if word_tail(rest) {
         return false;
     }
+    // The lexer skips a `#` and the rest of the line, as it does a `%%` comment.
+    let ends = |text: &str| text.is_empty() || comment(text) || text.starts_with('#');
     let tail = rest.trim_start();
-    if tail.is_empty() || comment(tail) {
+    if ends(tail) {
         return true;
     }
     if tail.len() == rest.len() {
@@ -151,7 +153,7 @@ pub(super) fn header(text: &str) -> bool {
     let after = &tail[2..];
     (direction.eq_ignore_ascii_case("LR") || direction.eq_ignore_ascii_case("TD"))
         && !word_tail(after)
-        && (after.trim().is_empty() || comment(after.trim_start()))
+        && ends(after.trim_start())
 }
 
 impl Reader {
@@ -502,4 +504,46 @@ fn period_rows(
         );
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fmt::Write;
+
+    /// The parse of a timeline as neutral lines: `title`, then each `section`, then each
+    /// `period` with its section's name (`-` for none) followed by its `event`s.
+    fn structure(source: &str) -> String {
+        let mut reader = Reader::default();
+        super::super::mermaid_lines(source, |number, line| reader.line(number, line)).unwrap();
+        let mut out = String::new();
+        if let Some(title) = &reader.title {
+            writeln!(out, "title: {title}").unwrap();
+        }
+        for section in &reader.sections {
+            writeln!(out, "section: {section}").unwrap();
+        }
+        for period in &reader.periods {
+            let section = period.section.map_or("-", |s| reader.sections[s].as_str());
+            writeln!(out, "period[{section}]: {}", period.text).unwrap();
+            for event in &period.events {
+                writeln!(out, "event: {event}").unwrap();
+            }
+        }
+        out
+    }
+
+    /// Each timeline in `tests/fixtures/timeline-jison.txt` parses to the structure Mermaid's
+    /// own grammar gives it; the file says how those were made.
+    #[test]
+    fn parse_matches_mermaids_grammar() {
+        let fixture = include_str!("../../tests/fixtures/timeline-jison.txt");
+        let mut checked = 0;
+        for block in fixture.split("@@@@ source\n").skip(1) {
+            let (source, expected) = block.split_once("@@@@ expected\n").unwrap();
+            assert_eq!(structure(source), expected, "{source}");
+            checked += 1;
+        }
+        assert_eq!(checked, 68);
+    }
 }

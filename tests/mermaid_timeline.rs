@@ -376,3 +376,18 @@ fn timeline_comment_tokens_after_headers_and_periods_match_the_mermaid_lexer() {
     assert!(timeline("timeline LRx%% text").is_err());
     assert_eq!(rows("timeline\nP : yes :%%z"), ["P o-- yes :%%z"]);
 }
+
+#[test]
+fn timeline_header_takes_a_hash_comment_as_the_mermaid_lexer_does() {
+    for header in [
+        "timeline # note",
+        "timeline#note",
+        "timeline LR # note",
+        "timeline TD#note",
+    ] {
+        let source = format!("{header}\nP : e");
+        assert_eq!(rows(&source), ["P o-- e"], "{header}");
+        assert_eq!(mermaid(&source).unwrap().text().trim_end(), "P o-- e");
+    }
+    assert!(timeline("timeline LRx # note").is_err());
+}
