@@ -218,11 +218,11 @@ fn index(shown: &[Shown], context: &str) -> String {
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>ApollinaireASCII effect showroom</title><link rel="icon" href="data:,">
 <style>
-:root{{color-scheme:dark}}body{{margin:24px;background:#000000;color:#FFFFF0;font:16px system-ui}}
+:root{{color-scheme:dark}}body{{margin:24px;background:#000000;color:#E5E4E2;font:16px system-ui}}
 a{{color:#FFD32A}}a:focus-visible{{outline:3px solid #FFD32A;outline-offset:4px}}
 figure{{margin:0}}pre{{font:14px/1.2 ui-monospace,Consolas,monospace;white-space:pre;overflow:auto;max-width:100%}}
 pre:focus-visible{{outline:3px solid #FFD32A;outline-offset:4px}}caption{{text-align:left;padding:4px 0}}
-table{{border-collapse:collapse}}th,td{{border:1px solid #FFFFF0;padding:4px 8px;text-align:right}}th[scope=row]{{text-align:left}}
+table{{border-collapse:collapse}}th,td{{border:1px solid #E5E4E2;padding:4px 8px;text-align:right}}th[scope=row]{{text-align:left}}
 </style>
 <main>
 <h1>Effect showroom</h1>

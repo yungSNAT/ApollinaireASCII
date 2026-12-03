@@ -402,8 +402,8 @@ pub fn html(project: &Animation) -> String {
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>ApollinaireASCII text animation</title><link rel="icon" href="data:,">
 <style>
-:root{color-scheme:dark}body{margin:24px;background:#000000;color:#FFFFF0;font:16px system-ui}
-button{font:inherit;min-height:44px;padding:8px 16px;background:#66023C;color:#FFFFF0;border:1px solid #FFFFF0;cursor:pointer}
+:root{color-scheme:dark}body{margin:24px;background:#000000;color:#E5E4E2;font:16px system-ui}
+button{font:inherit;min-height:44px;padding:8px 16px;background:#66023C;color:#E5E4E2;border:1px solid #E5E4E2;cursor:pointer}
 button:focus-visible,pre:focus-visible{outline:3px solid #FFD32A;outline-offset:4px}
 pre{font:14px/1.2 ui-monospace,Consolas,monospace;white-space:pre;overflow:auto;max-width:100%;user-select:text}
 </style>
