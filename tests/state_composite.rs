@@ -99,6 +99,35 @@ fn composite_states_nest() {
 }
 
 #[test]
+fn a_state_named_as_mermaid_names_a_start_or_end_state_is_refused() {
+    // Mermaid gives each `[*]` the id `root_start` or `<composite>_start` (`_end` for an end),
+    // so a state of that name is that `[*]`, not a box of its own.
+    for source in [
+        "stateDiagram-v2\nroot_start --> B",
+        "stateDiagram-v2\nB --> root_end",
+        "stateDiagram-v2\nstate C {\nA --> B\n}\nC_start --> D",
+        "stateDiagram-v2\nstate C {\nA --> C_end\n}",
+        "stateDiagram-v2\nC_end --> D\nstate C {\nA --> B\n}",
+    ] {
+        let refusal = state_diagram(source).unwrap_err();
+        assert!(
+            refusal.contains("is the id Mermaid gives a [*] start or end state"),
+            "{source}: {refusal}"
+        );
+    }
+    assert_eq!(
+        state_diagram("stateDiagram-v2\nroot_start --> B\nstate C {\nC_end --> D\n}").unwrap_err(),
+        "C_end is the id Mermaid gives a [*] start or end state, so Mermaid draws it as [*]; name the state another way"
+    );
+    // Other names ending so are states: no composite or `root` precedes the suffix.
+    let drawn =
+        drawn("stateDiagram-v2\njob_start --> job_end\nstate C {\nA --> B\n}\nC_started --> D");
+    for name in ["job_start", "job_end", "C_started"] {
+        assert!(drawn.contains(name), "{drawn}");
+    }
+}
+
+#[test]
 fn max_width_fits_a_composite_inside_its_border() {
     let body = "direction LR\nAlpha --> Bravo\nBravo --> Charlie\nCharlie --> Delta\n";
     let source = format!("stateDiagram-v2\nstate C {{\n{body}}}\n[*] --> C\n");
