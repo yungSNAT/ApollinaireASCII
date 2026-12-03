@@ -1,0 +1,1820 @@
+# Timelines with the parse Mermaid's own grammar gives them. The unit test
+# `parse_matches_mermaids_grammar` in src/diagram/timeline.rs reads each `@@@@ source` block,
+# parses it and expects the `@@@@ expected` block that follows: title, sections, then each
+# period with its section and its events.
+#
+# Produced from Mermaid 12.4.0's `timeline.jison` (the version the corpus check pins): the
+# grammar was built with the `jison` package, run over the timelines in Mermaid's own examples
+# (front matter and `%%` comment lines removed as Mermaid removes them) and over hand-written
+# edge cases, with a stub for the database that records the calls `title`, `section`, a period
+# and an event make. Text is trimmed and `#59;` style codes decoded, as Mermaid does before it
+# draws. A timeline this parser refuses and Mermaid reads (YAML front matter beyond `key: value`
+# lines) is left out.
+@@@@ source
+---
+description: >-
+  Renders the full 7-event "History of Social Media Platform" timeline
+  (no sections) under the `forest` theme, one of a set of per-theme
+  smoke-test siblings covering base/default/dark/forest/neutral.
+---
+%%{init: { 'logLevel': 'debug', 'theme': 'forest' } }%%
+timeline
+  title History of Social Media Platform
+  2002 : LinkedIn
+  2004 : Facebook : Google
+  2005 : YouTube
+  2006 : Twitter
+  2007 : Tumblr
+  2008 : Instagram
+  2010 : Pinterest
+@@@@ expected
+title: History of Social Media Platform
+period[-]: 2002
+event: LinkedIn
+period[-]: 2004
+event: Facebook
+event: Google
+period[-]: 2005
+event: YouTube
+period[-]: 2006
+event: Twitter
+period[-]: 2007
+event: Tumblr
+period[-]: 2008
+event: Instagram
+period[-]: 2010
+event: Pinterest
+@@@@ source
+---
+description: >-
+  Regression test for timeline column height with many stacked events — a
+  "Medical Device Lifecycle" timeline (Pre-Development, Development,
+  Post-Development sections) whose final time period accumulates numerous
+  continuation-line (`:`) events in a single column, verifying the vertical
+  line length grows to accommodate them correctly.
+---
+timeline
+  title Medical Device Lifecycle
+  section Pre-Development
+  Quality Management System : Regulatory Compliance : Risk Management
+  section Development
+  Management Responsibility : Planning Activities : Human Resources
+  Resource Management : Management Reviews : Infrastructure
+  section Post-Development
+  Product Realization Activities : Planning Activities : Customer-related Processes
+  Post-Production Activities : Feedback : Complaints : Adverse Events
+                            : Research and Development : Purchasing Activities
+                            : Production Activities : Installation Activities
+                            : Servicing Activities : Post-Market Surveillance
+@@@@ expected
+title: Medical Device Lifecycle
+section: Pre-Development
+section: Development
+section: Post-Development
+period[Pre-Development]: Quality Management System
+event: Regulatory Compliance
+event: Risk Management
+period[Development]: Management Responsibility
+event: Planning Activities
+event: Human Resources
+period[Development]: Resource Management
+event: Management Reviews
+event: Infrastructure
+period[Post-Development]: Product Realization Activities
+event: Planning Activities
+event: Customer-related Processes
+period[Post-Development]: Post-Production Activities
+event: Feedback
+event: Complaints
+event: Adverse Events
+event: Research and Development
+event: Purchasing Activities
+event: Production Activities
+event: Installation Activities
+event: Servicing Activities
+event: Post-Market Surveillance
+@@@@ source
+---
+description: >-
+  Renders the short "History of Social Media Platform" timeline (4 time
+  periods, no sections) with the explicit `TD` direction keyword, testing
+  the vertical timeline orientation with no sections present. This is the
+  vertical counterpart to the default-orientation rendering of the same
+  short dataset.
+---
+timeline TD
+  title History of Social Media Platform
+  2002 : LinkedIn
+  2004 : Facebook : Google
+  2005 : YouTube
+  2006 : Twitter
+@@@@ expected
+title: History of Social Media Platform
+period[-]: 2002
+event: LinkedIn
+period[-]: 2004
+event: Facebook
+event: Google
+period[-]: 2005
+event: YouTube
+period[-]: 2006
+event: Twitter
+@@@@ source
+---
+description: >-
+  Renders the full 7-event "History of Social Media Platform" timeline
+  (no sections) under the `neutral` theme, one of a set of per-theme
+  smoke-test siblings covering base/default/dark/forest/neutral.
+---
+%%{init: { 'logLevel': 'debug', 'theme': 'neutral' } }%%
+timeline
+  title History of Social Media Platform
+  2002 : LinkedIn
+  2004 : Facebook : Google
+  2005 : YouTube
+  2006 : Twitter
+  2007 : Tumblr
+  2008 : Instagram
+  2010 : Pinterest
+@@@@ expected
+title: History of Social Media Platform
+period[-]: 2002
+event: LinkedIn
+period[-]: 2004
+event: Facebook
+event: Google
+period[-]: 2005
+event: YouTube
+period[-]: 2006
+event: Twitter
+period[-]: 2007
+event: Tumblr
+period[-]: 2008
+event: Instagram
+period[-]: 2010
+event: Pinterest
+@@@@ source
+---
+description: >-
+  Space Exploration Milestones timeline, rendered under the "neo" look with the
+  classic "dark" theme — verifies the neo look renders correctly against
+  mermaid's pre-existing themes, not just the new redux/neo theme set.
+config:
+  theme: dark
+  look: neo
+---
+timeline
+    title Space Exploration Milestones
+    section Early Era
+      1957 : Sputnik 1 launched
+           : First artificial satellite
+      1961 : Yuri Gagarin in space
+           : First human in orbit
+    section Moon Era
+      1969 : Apollo 11 moon landing
+           : Neil Armstrong's first steps
+      1972 : Last Apollo mission
+    section Modern Era
+      2012 : Curiosity rover on Mars
+      2020 : SpaceX Crew Dragon
+           : Commercial spaceflight
+      2021 : James Webb Space Telescope
+           : Perseverance rover on Mars
+@@@@ expected
+title: Space Exploration Milestones
+section: Early Era
+section: Moon Era
+section: Modern Era
+period[Early Era]: 1957
+event: Sputnik 1 launched
+event: First artificial satellite
+period[Early Era]: 1961
+event: Yuri Gagarin in space
+event: First human in orbit
+period[Moon Era]: 1969
+event: Apollo 11 moon landing
+event: Neil Armstrong's first steps
+period[Moon Era]: 1972
+event: Last Apollo mission
+period[Modern Era]: 2012
+event: Curiosity rover on Mars
+period[Modern Era]: 2020
+event: SpaceX Crew Dragon
+event: Commercial spaceflight
+period[Modern Era]: 2021
+event: James Webb Space Telescope
+event: Perseverance rover on Mars
+@@@@ source
+---
+description: >-
+  Space Exploration Milestones timeline, rendered under the "neo" look with the
+  classic "default" theme — verifies the neo look renders correctly against
+  mermaid's pre-existing themes, not just the new redux/neo theme set.
+config:
+  theme: default
+  look: neo
+---
+timeline
+    title Space Exploration Milestones
+    section Early Era
+      1957 : Sputnik 1 launched
+           : First artificial satellite
+      1961 : Yuri Gagarin in space
+           : First human in orbit
+    section Moon Era
+      1969 : Apollo 11 moon landing
+           : Neil Armstrong's first steps
+      1972 : Last Apollo mission
+    section Modern Era
+      2012 : Curiosity rover on Mars
+      2020 : SpaceX Crew Dragon
+           : Commercial spaceflight
+      2021 : James Webb Space Telescope
+           : Perseverance rover on Mars
+@@@@ expected
+title: Space Exploration Milestones
+section: Early Era
+section: Moon Era
+section: Modern Era
+period[Early Era]: 1957
+event: Sputnik 1 launched
+event: First artificial satellite
+period[Early Era]: 1961
+event: Yuri Gagarin in space
+event: First human in orbit
+period[Moon Era]: 1969
+event: Apollo 11 moon landing
+event: Neil Armstrong's first steps
+period[Moon Era]: 1972
+event: Last Apollo mission
+period[Modern Era]: 2012
+event: Curiosity rover on Mars
+period[Modern Era]: 2020
+event: SpaceX Crew Dragon
+event: Commercial spaceflight
+period[Modern Era]: 2021
+event: James Webb Space Telescope
+event: Perseverance rover on Mars
+@@@@ source
+---
+description: >-
+  Space Exploration Milestones timeline, rendered under the "neo" look with the
+  classic "forest" theme — verifies the neo look renders correctly against
+  mermaid's pre-existing themes, not just the new redux/neo theme set.
+config:
+  theme: forest
+  look: neo
+---
+timeline
+    title Space Exploration Milestones
+    section Early Era
+      1957 : Sputnik 1 launched
+           : First artificial satellite
+      1961 : Yuri Gagarin in space
+           : First human in orbit
+    section Moon Era
+      1969 : Apollo 11 moon landing
+           : Neil Armstrong's first steps
+      1972 : Last Apollo mission
+    section Modern Era
+      2012 : Curiosity rover on Mars
+      2020 : SpaceX Crew Dragon
+           : Commercial spaceflight
+      2021 : James Webb Space Telescope
+           : Perseverance rover on Mars
+@@@@ expected
+title: Space Exploration Milestones
+section: Early Era
+section: Moon Era
+section: Modern Era
+period[Early Era]: 1957
+event: Sputnik 1 launched
+event: First artificial satellite
+period[Early Era]: 1961
+event: Yuri Gagarin in space
+event: First human in orbit
+period[Moon Era]: 1969
+event: Apollo 11 moon landing
+event: Neil Armstrong's first steps
+period[Moon Era]: 1972
+event: Last Apollo mission
+period[Modern Era]: 2012
+event: Curiosity rover on Mars
+period[Modern Era]: 2020
+event: SpaceX Crew Dragon
+event: Commercial spaceflight
+period[Modern Era]: 2021
+event: James Webb Space Telescope
+event: Perseverance rover on Mars
+@@@@ source
+---
+description: >-
+  Space Exploration Milestones timeline (3 sections, several multi-line events),
+  rendered under the "classic" look with the "neo-dark" theme.
+config:
+  theme: neo-dark
+  look: classic
+---
+timeline
+    title Space Exploration Milestones
+    section Early Era
+      1957 : Sputnik 1 launched
+           : First artificial satellite
+      1961 : Yuri Gagarin in space
+           : First human in orbit
+    section Moon Era
+      1969 : Apollo 11 moon landing
+           : Neil Armstrong's first steps
+      1972 : Last Apollo mission
+    section Modern Era
+      2012 : Curiosity rover on Mars
+      2020 : SpaceX Crew Dragon
+           : Commercial spaceflight
+      2021 : James Webb Space Telescope
+           : Perseverance rover on Mars
+@@@@ expected
+title: Space Exploration Milestones
+section: Early Era
+section: Moon Era
+section: Modern Era
+period[Early Era]: 1957
+event: Sputnik 1 launched
+event: First artificial satellite
+period[Early Era]: 1961
+event: Yuri Gagarin in space
+event: First human in orbit
+period[Moon Era]: 1969
+event: Apollo 11 moon landing
+event: Neil Armstrong's first steps
+period[Moon Era]: 1972
+event: Last Apollo mission
+period[Modern Era]: 2012
+event: Curiosity rover on Mars
+period[Modern Era]: 2020
+event: SpaceX Crew Dragon
+event: Commercial spaceflight
+period[Modern Era]: 2021
+event: James Webb Space Telescope
+event: Perseverance rover on Mars
+@@@@ source
+---
+description: >-
+  Space Exploration Milestones timeline (3 sections, several multi-line events),
+  rendered under the "neo" look with the "neo-dark" theme.
+config:
+  theme: neo-dark
+  look: neo
+---
+timeline
+    title Space Exploration Milestones
+    section Early Era
+      1957 : Sputnik 1 launched
+           : First artificial satellite
+      1961 : Yuri Gagarin in space
+           : First human in orbit
+    section Moon Era
+      1969 : Apollo 11 moon landing
+           : Neil Armstrong's first steps
+      1972 : Last Apollo mission
+    section Modern Era
+      2012 : Curiosity rover on Mars
+      2020 : SpaceX Crew Dragon
+           : Commercial spaceflight
+      2021 : James Webb Space Telescope
+           : Perseverance rover on Mars
+@@@@ expected
+title: Space Exploration Milestones
+section: Early Era
+section: Moon Era
+section: Modern Era
+period[Early Era]: 1957
+event: Sputnik 1 launched
+event: First artificial satellite
+period[Early Era]: 1961
+event: Yuri Gagarin in space
+event: First human in orbit
+period[Moon Era]: 1969
+event: Apollo 11 moon landing
+event: Neil Armstrong's first steps
+period[Moon Era]: 1972
+event: Last Apollo mission
+period[Modern Era]: 2012
+event: Curiosity rover on Mars
+period[Modern Era]: 2020
+event: SpaceX Crew Dragon
+event: Commercial spaceflight
+period[Modern Era]: 2021
+event: James Webb Space Telescope
+event: Perseverance rover on Mars
+@@@@ source
+---
+description: >-
+  Space Exploration Milestones timeline (3 sections, several multi-line events),
+  rendered under the "classic" look with the "neo" theme.
+config:
+  theme: neo
+  look: classic
+---
+timeline
+    title Space Exploration Milestones
+    section Early Era
+      1957 : Sputnik 1 launched
+           : First artificial satellite
+      1961 : Yuri Gagarin in space
+           : First human in orbit
+    section Moon Era
+      1969 : Apollo 11 moon landing
+           : Neil Armstrong's first steps
+      1972 : Last Apollo mission
+    section Modern Era
+      2012 : Curiosity rover on Mars
+      2020 : SpaceX Crew Dragon
+           : Commercial spaceflight
+      2021 : James Webb Space Telescope
+           : Perseverance rover on Mars
+@@@@ expected
+title: Space Exploration Milestones
+section: Early Era
+section: Moon Era
+section: Modern Era
+period[Early Era]: 1957
+event: Sputnik 1 launched
+event: First artificial satellite
+period[Early Era]: 1961
+event: Yuri Gagarin in space
+event: First human in orbit
+period[Moon Era]: 1969
+event: Apollo 11 moon landing
+event: Neil Armstrong's first steps
+period[Moon Era]: 1972
+event: Last Apollo mission
+period[Modern Era]: 2012
+event: Curiosity rover on Mars
+period[Modern Era]: 2020
+event: SpaceX Crew Dragon
+event: Commercial spaceflight
+period[Modern Era]: 2021
+event: James Webb Space Telescope
+event: Perseverance rover on Mars
+@@@@ source
+---
+description: >-
+  Space Exploration Milestones timeline (3 sections, several multi-line events),
+  rendered under the "neo" look with the "neo" theme.
+config:
+  theme: neo
+  look: neo
+---
+timeline
+    title Space Exploration Milestones
+    section Early Era
+      1957 : Sputnik 1 launched
+           : First artificial satellite
+      1961 : Yuri Gagarin in space
+           : First human in orbit
+    section Moon Era
+      1969 : Apollo 11 moon landing
+           : Neil Armstrong's first steps
+      1972 : Last Apollo mission
+    section Modern Era
+      2012 : Curiosity rover on Mars
+      2020 : SpaceX Crew Dragon
+           : Commercial spaceflight
+      2021 : James Webb Space Telescope
+           : Perseverance rover on Mars
+@@@@ expected
+title: Space Exploration Milestones
+section: Early Era
+section: Moon Era
+section: Modern Era
+period[Early Era]: 1957
+event: Sputnik 1 launched
+event: First artificial satellite
+period[Early Era]: 1961
+event: Yuri Gagarin in space
+event: First human in orbit
+period[Moon Era]: 1969
+event: Apollo 11 moon landing
+event: Neil Armstrong's first steps
+period[Moon Era]: 1972
+event: Last Apollo mission
+period[Modern Era]: 2012
+event: Curiosity rover on Mars
+period[Modern Era]: 2020
+event: SpaceX Crew Dragon
+event: Commercial spaceflight
+period[Modern Era]: 2021
+event: James Webb Space Telescope
+event: Perseverance rover on Mars
+@@@@ source
+---
+description: >-
+  Space Exploration Milestones timeline, rendered under the "neo" look with the
+  classic "neutral" theme — verifies the neo look renders correctly against
+  mermaid's pre-existing themes, not just the new redux/neo theme set.
+config:
+  theme: neutral
+  look: neo
+---
+timeline
+    title Space Exploration Milestones
+    section Early Era
+      1957 : Sputnik 1 launched
+           : First artificial satellite
+      1961 : Yuri Gagarin in space
+           : First human in orbit
+    section Moon Era
+      1969 : Apollo 11 moon landing
+           : Neil Armstrong's first steps
+      1972 : Last Apollo mission
+    section Modern Era
+      2012 : Curiosity rover on Mars
+      2020 : SpaceX Crew Dragon
+           : Commercial spaceflight
+      2021 : James Webb Space Telescope
+           : Perseverance rover on Mars
+@@@@ expected
+title: Space Exploration Milestones
+section: Early Era
+section: Moon Era
+section: Modern Era
+period[Early Era]: 1957
+event: Sputnik 1 launched
+event: First artificial satellite
+period[Early Era]: 1961
+event: Yuri Gagarin in space
+event: First human in orbit
+period[Moon Era]: 1969
+event: Apollo 11 moon landing
+event: Neil Armstrong's first steps
+period[Moon Era]: 1972
+event: Last Apollo mission
+period[Modern Era]: 2012
+event: Curiosity rover on Mars
+period[Modern Era]: 2020
+event: SpaceX Crew Dragon
+event: Commercial spaceflight
+period[Modern Era]: 2021
+event: James Webb Space Telescope
+event: Perseverance rover on Mars
+@@@@ source
+---
+description: >-
+  Space Exploration Milestones timeline (3 sections, several multi-line events),
+  rendered under the "classic" look with the "redux-color" theme.
+config:
+  theme: redux-color
+  look: classic
+---
+timeline
+    title Space Exploration Milestones
+    section Early Era
+      1957 : Sputnik 1 launched
+           : First artificial satellite
+      1961 : Yuri Gagarin in space
+           : First human in orbit
+    section Moon Era
+      1969 : Apollo 11 moon landing
+           : Neil Armstrong's first steps
+      1972 : Last Apollo mission
+    section Modern Era
+      2012 : Curiosity rover on Mars
+      2020 : SpaceX Crew Dragon
+           : Commercial spaceflight
+      2021 : James Webb Space Telescope
+           : Perseverance rover on Mars
+@@@@ expected
+title: Space Exploration Milestones
+section: Early Era
+section: Moon Era
+section: Modern Era
+period[Early Era]: 1957
+event: Sputnik 1 launched
+event: First artificial satellite
+period[Early Era]: 1961
+event: Yuri Gagarin in space
+event: First human in orbit
+period[Moon Era]: 1969
+event: Apollo 11 moon landing
+event: Neil Armstrong's first steps
+period[Moon Era]: 1972
+event: Last Apollo mission
+period[Modern Era]: 2012
+event: Curiosity rover on Mars
+period[Modern Era]: 2020
+event: SpaceX Crew Dragon
+event: Commercial spaceflight
+period[Modern Era]: 2021
+event: James Webb Space Telescope
+event: Perseverance rover on Mars
+@@@@ source
+---
+description: >-
+  Space Exploration Milestones timeline (3 sections, several multi-line events),
+  rendered under the "neo" look with the "redux-color" theme.
+config:
+  theme: redux-color
+  look: neo
+---
+timeline
+    title Space Exploration Milestones
+    section Early Era
+      1957 : Sputnik 1 launched
+           : First artificial satellite
+      1961 : Yuri Gagarin in space
+           : First human in orbit
+    section Moon Era
+      1969 : Apollo 11 moon landing
+           : Neil Armstrong's first steps
+      1972 : Last Apollo mission
+    section Modern Era
+      2012 : Curiosity rover on Mars
+      2020 : SpaceX Crew Dragon
+           : Commercial spaceflight
+      2021 : James Webb Space Telescope
+           : Perseverance rover on Mars
+@@@@ expected
+title: Space Exploration Milestones
+section: Early Era
+section: Moon Era
+section: Modern Era
+period[Early Era]: 1957
+event: Sputnik 1 launched
+event: First artificial satellite
+period[Early Era]: 1961
+event: Yuri Gagarin in space
+event: First human in orbit
+period[Moon Era]: 1969
+event: Apollo 11 moon landing
+event: Neil Armstrong's first steps
+period[Moon Era]: 1972
+event: Last Apollo mission
+period[Modern Era]: 2012
+event: Curiosity rover on Mars
+period[Modern Era]: 2020
+event: SpaceX Crew Dragon
+event: Commercial spaceflight
+period[Modern Era]: 2021
+event: James Webb Space Telescope
+event: Perseverance rover on Mars
+@@@@ source
+---
+description: >-
+  Space Exploration Milestones timeline (3 sections, several multi-line events),
+  rendered under the "classic" look with the "redux-dark-color" theme.
+config:
+  theme: redux-dark-color
+  look: classic
+---
+timeline
+    title Space Exploration Milestones
+    section Early Era
+      1957 : Sputnik 1 launched
+           : First artificial satellite
+      1961 : Yuri Gagarin in space
+           : First human in orbit
+    section Moon Era
+      1969 : Apollo 11 moon landing
+           : Neil Armstrong's first steps
+      1972 : Last Apollo mission
+    section Modern Era
+      2012 : Curiosity rover on Mars
+      2020 : SpaceX Crew Dragon
+           : Commercial spaceflight
+      2021 : James Webb Space Telescope
+           : Perseverance rover on Mars
+@@@@ expected
+title: Space Exploration Milestones
+section: Early Era
+section: Moon Era
+section: Modern Era
+period[Early Era]: 1957
+event: Sputnik 1 launched
+event: First artificial satellite
+period[Early Era]: 1961
+event: Yuri Gagarin in space
+event: First human in orbit
+period[Moon Era]: 1969
+event: Apollo 11 moon landing
+event: Neil Armstrong's first steps
+period[Moon Era]: 1972
+event: Last Apollo mission
+period[Modern Era]: 2012
+event: Curiosity rover on Mars
+period[Modern Era]: 2020
+event: SpaceX Crew Dragon
+event: Commercial spaceflight
+period[Modern Era]: 2021
+event: James Webb Space Telescope
+event: Perseverance rover on Mars
+@@@@ source
+---
+description: >-
+  Space Exploration Milestones timeline (3 sections, several multi-line events),
+  rendered under the "neo" look with the "redux-dark-color" theme.
+config:
+  theme: redux-dark-color
+  look: neo
+---
+timeline
+    title Space Exploration Milestones
+    section Early Era
+      1957 : Sputnik 1 launched
+           : First artificial satellite
+      1961 : Yuri Gagarin in space
+           : First human in orbit
+    section Moon Era
+      1969 : Apollo 11 moon landing
+           : Neil Armstrong's first steps
+      1972 : Last Apollo mission
+    section Modern Era
+      2012 : Curiosity rover on Mars
+      2020 : SpaceX Crew Dragon
+           : Commercial spaceflight
+      2021 : James Webb Space Telescope
+           : Perseverance rover on Mars
+@@@@ expected
+title: Space Exploration Milestones
+section: Early Era
+section: Moon Era
+section: Modern Era
+period[Early Era]: 1957
+event: Sputnik 1 launched
+event: First artificial satellite
+period[Early Era]: 1961
+event: Yuri Gagarin in space
+event: First human in orbit
+period[Moon Era]: 1969
+event: Apollo 11 moon landing
+event: Neil Armstrong's first steps
+period[Moon Era]: 1972
+event: Last Apollo mission
+period[Modern Era]: 2012
+event: Curiosity rover on Mars
+period[Modern Era]: 2020
+event: SpaceX Crew Dragon
+event: Commercial spaceflight
+period[Modern Era]: 2021
+event: James Webb Space Telescope
+event: Perseverance rover on Mars
+@@@@ source
+---
+description: >-
+  Space Exploration Milestones timeline (3 sections, several multi-line events),
+  rendered under the "classic" look with the "redux-dark" theme.
+config:
+  theme: redux-dark
+  look: classic
+---
+timeline
+    title Space Exploration Milestones
+    section Early Era
+      1957 : Sputnik 1 launched
+           : First artificial satellite
+      1961 : Yuri Gagarin in space
+           : First human in orbit
+    section Moon Era
+      1969 : Apollo 11 moon landing
+           : Neil Armstrong's first steps
+      1972 : Last Apollo mission
+    section Modern Era
+      2012 : Curiosity rover on Mars
+      2020 : SpaceX Crew Dragon
+           : Commercial spaceflight
+      2021 : James Webb Space Telescope
+           : Perseverance rover on Mars
+@@@@ expected
+title: Space Exploration Milestones
+section: Early Era
+section: Moon Era
+section: Modern Era
+period[Early Era]: 1957
+event: Sputnik 1 launched
+event: First artificial satellite
+period[Early Era]: 1961
+event: Yuri Gagarin in space
+event: First human in orbit
+period[Moon Era]: 1969
+event: Apollo 11 moon landing
+event: Neil Armstrong's first steps
+period[Moon Era]: 1972
+event: Last Apollo mission
+period[Modern Era]: 2012
+event: Curiosity rover on Mars
+period[Modern Era]: 2020
+event: SpaceX Crew Dragon
+event: Commercial spaceflight
+period[Modern Era]: 2021
+event: James Webb Space Telescope
+event: Perseverance rover on Mars
+@@@@ source
+---
+description: >-
+  Space Exploration Milestones timeline (3 sections, several multi-line events),
+  rendered under the "neo" look with the "redux-dark" theme.
+config:
+  theme: redux-dark
+  look: neo
+---
+timeline
+    title Space Exploration Milestones
+    section Early Era
+      1957 : Sputnik 1 launched
+           : First artificial satellite
+      1961 : Yuri Gagarin in space
+           : First human in orbit
+    section Moon Era
+      1969 : Apollo 11 moon landing
+           : Neil Armstrong's first steps
+      1972 : Last Apollo mission
+    section Modern Era
+      2012 : Curiosity rover on Mars
+      2020 : SpaceX Crew Dragon
+           : Commercial spaceflight
+      2021 : James Webb Space Telescope
+           : Perseverance rover on Mars
+@@@@ expected
+title: Space Exploration Milestones
+section: Early Era
+section: Moon Era
+section: Modern Era
+period[Early Era]: 1957
+event: Sputnik 1 launched
+event: First artificial satellite
+period[Early Era]: 1961
+event: Yuri Gagarin in space
+event: First human in orbit
+period[Moon Era]: 1969
+event: Apollo 11 moon landing
+event: Neil Armstrong's first steps
+period[Moon Era]: 1972
+event: Last Apollo mission
+period[Modern Era]: 2012
+event: Curiosity rover on Mars
+period[Modern Era]: 2020
+event: SpaceX Crew Dragon
+event: Commercial spaceflight
+period[Modern Era]: 2021
+event: James Webb Space Telescope
+event: Perseverance rover on Mars
+@@@@ source
+---
+description: >-
+  Space Exploration Milestones timeline (3 sections, several multi-line events),
+  rendered under the "classic" look with the "redux" theme.
+config:
+  theme: redux
+  look: classic
+---
+timeline
+    title Space Exploration Milestones
+    section Early Era
+      1957 : Sputnik 1 launched
+           : First artificial satellite
+      1961 : Yuri Gagarin in space
+           : First human in orbit
+    section Moon Era
+      1969 : Apollo 11 moon landing
+           : Neil Armstrong's first steps
+      1972 : Last Apollo mission
+    section Modern Era
+      2012 : Curiosity rover on Mars
+      2020 : SpaceX Crew Dragon
+           : Commercial spaceflight
+      2021 : James Webb Space Telescope
+           : Perseverance rover on Mars
+@@@@ expected
+title: Space Exploration Milestones
+section: Early Era
+section: Moon Era
+section: Modern Era
+period[Early Era]: 1957
+event: Sputnik 1 launched
+event: First artificial satellite
+period[Early Era]: 1961
+event: Yuri Gagarin in space
+event: First human in orbit
+period[Moon Era]: 1969
+event: Apollo 11 moon landing
+event: Neil Armstrong's first steps
+period[Moon Era]: 1972
+event: Last Apollo mission
+period[Modern Era]: 2012
+event: Curiosity rover on Mars
+period[Modern Era]: 2020
+event: SpaceX Crew Dragon
+event: Commercial spaceflight
+period[Modern Era]: 2021
+event: James Webb Space Telescope
+event: Perseverance rover on Mars
+@@@@ source
+---
+description: >-
+  Space Exploration Milestones timeline (3 sections, several multi-line events),
+  rendered under the "neo" look with the "redux" theme.
+config:
+  theme: redux
+  look: neo
+---
+timeline
+    title Space Exploration Milestones
+    section Early Era
+      1957 : Sputnik 1 launched
+           : First artificial satellite
+      1961 : Yuri Gagarin in space
+           : First human in orbit
+    section Moon Era
+      1969 : Apollo 11 moon landing
+           : Neil Armstrong's first steps
+      1972 : Last Apollo mission
+    section Modern Era
+      2012 : Curiosity rover on Mars
+      2020 : SpaceX Crew Dragon
+           : Commercial spaceflight
+      2021 : James Webb Space Telescope
+           : Perseverance rover on Mars
+@@@@ expected
+title: Space Exploration Milestones
+section: Early Era
+section: Moon Era
+section: Modern Era
+period[Early Era]: 1957
+event: Sputnik 1 launched
+event: First artificial satellite
+period[Early Era]: 1961
+event: Yuri Gagarin in space
+event: First human in orbit
+period[Moon Era]: 1969
+event: Apollo 11 moon landing
+event: Neil Armstrong's first steps
+period[Moon Era]: 1972
+event: Last Apollo mission
+period[Modern Era]: 2012
+event: Curiosity rover on Mars
+period[Modern Era]: 2020
+event: SpaceX Crew Dragon
+event: Commercial spaceflight
+period[Modern Era]: 2021
+event: James Webb Space Telescope
+event: Perseverance rover on Mars
+@@@@ source
+---
+description: >-
+  Minimal smoke test for a horizontal timeline diagram (default orientation,
+  no `TD` keyword) with no `section` blocks, using the "History of Social
+  Media Platform" dataset. One time period (2004) has two events plotted
+  together. This is the horizontal counterpart to the vertical (`TD`)
+  variant of the same short dataset.
+---
+timeline
+  title History of Social Media Platform
+  2002 : LinkedIn
+  2004 : Facebook : Google
+  2005 : YouTube
+  2006 : Twitter
+@@@@ expected
+title: History of Social Media Platform
+period[-]: 2002
+event: LinkedIn
+period[-]: 2004
+event: Facebook
+event: Google
+period[-]: 2005
+event: YouTube
+period[-]: 2006
+event: Twitter
+@@@@ source
+---
+description: >-
+  Regression test for per-column vertical line lengths — a real-world
+  "Medical Device Lifecycle" timeline with three sections (Planning,
+  Realization, Post-Production) where most time periods carry several
+  continuation-line events (blank-label `:` lines), so column heights vary
+  widely and must stay proportioned correctly across all columns.
+---
+timeline
+  title Medical Device Lifecycle
+  section Planning
+  Quality Management System (4): Regulatory Compliance (4.1.1)
+      : Risk Management (4.1.2)
+  Management Resposibility (5): Planning Activities (5.4)
+      : Management Reviews (5.6)
+   Resource Management (6): Human Resources (6.2)
+      : Infrastructure (6.3)
+  section Realization
+  Research and Development (7.3): RnD Planning (7.3.2)
+      : Inputs (7.3.3)
+      : Outputs (7.3.4)
+      : Review (7.3.5)
+      : Verification (7.3.6)
+      : Validation (7.3.7)
+  Purchasing (7.4): Purchasing Process (7.4.1)
+      : Purchasing Information (7.4.2)
+  Production (7.5): Production Activities (7.5.1)
+      : Production Feedback (8.2.1)
+  Installation (7.5.3): Installation Activities (7.5.3)
+  Servicing (7.5.4): Servicing Activities (7.5.4)
+  section Post-Production
+  Post-Market Activities (8): Feedback (8.2.1)
+      : Complaints (8.2.2)
+      : Adverse Events (8.2.3)
+@@@@ expected
+title: Medical Device Lifecycle
+section: Planning
+section: Realization
+section: Post-Production
+period[Planning]: Quality Management System (4)
+event: Regulatory Compliance (4.1.1)
+event: Risk Management (4.1.2)
+period[Planning]: Management Resposibility (5)
+event: Planning Activities (5.4)
+event: Management Reviews (5.6)
+period[Planning]: Resource Management (6)
+event: Human Resources (6.2)
+event: Infrastructure (6.3)
+period[Realization]: Research and Development (7.3)
+event: RnD Planning (7.3.2)
+event: Inputs (7.3.3)
+event: Outputs (7.3.4)
+event: Review (7.3.5)
+event: Verification (7.3.6)
+event: Validation (7.3.7)
+period[Realization]: Purchasing (7.4)
+event: Purchasing Process (7.4.1)
+event: Purchasing Information (7.4.2)
+period[Realization]: Production (7.5)
+event: Production Activities (7.5.1)
+event: Production Feedback (8.2.1)
+period[Realization]: Installation (7.5.3)
+event: Installation Activities (7.5.3)
+period[Realization]: Servicing (7.5.4)
+event: Servicing Activities (7.5.4)
+period[Post-Production]: Post-Market Activities (8)
+event: Feedback (8.2.1)
+event: Complaints (8.2.2)
+event: Adverse Events (8.2.3)
+@@@@ source
+---
+description: >-
+  Renders the same "Industrial Revolution" two-section timeline dataset as
+  the `TD` vertical variant, but without the `TD` keyword, exercising the
+  default horizontal orientation for direct visual comparison.
+---
+timeline
+  title Timeline of Industrial Revolution
+  section 17th-20th century
+  Industry 1.0 : Machinery, Water power, Steam <br>power
+  Industry 2.0 : Electricity, Internal combustion engine, Mass production
+  Industry 3.0 : Electronics, Computers, Automation
+  section 21st century
+  Industry 4.0 : Internet, Robotics, Internet of Things
+  Industry 5.0 : Artificial intelligence, Big data,3D printing
+@@@@ expected
+title: Timeline of Industrial Revolution
+section: 17th-20th century
+section: 21st century
+period[17th-20th century]: Industry 1.0
+event: Machinery, Water power, Steam <br>power
+period[17th-20th century]: Industry 2.0
+event: Electricity, Internal combustion engine, Mass production
+period[17th-20th century]: Industry 3.0
+event: Electronics, Computers, Automation
+period[21st century]: Industry 4.0
+event: Internet, Robotics, Internet of Things
+period[21st century]: Industry 5.0
+event: Artificial intelligence, Big data,3D printing
+@@@@ source
+---
+description: >-
+  Tests the `timeline.disableMulticolor` config option, set via an init
+  directive on the `base` theme, which forces all time-period columns to
+  use a single color instead of the default per-column multicolor palette.
+---
+%%{init: { 'logLevel': 'debug', 'theme': 'base', 'timeline': {'disableMulticolor': true}}}%%
+timeline
+  title History of Social Media Platform
+  2002 : LinkedIn
+  2004 : Facebook : Google
+  2005 : YouTube
+  2006 : Twitter
+@@@@ expected
+title: History of Social Media Platform
+period[-]: 2002
+event: LinkedIn
+period[-]: 2004
+event: Facebook
+event: Google
+period[-]: 2005
+event: YouTube
+period[-]: 2006
+event: Twitter
+@@@@ source
+---
+description: >-
+  Renders the full 7-event "History of Social Media Platform" timeline
+  (no sections) under the `base` theme, one of a set of per-theme
+  smoke-test siblings covering base/default/dark/forest/neutral.
+---
+%%{init: { 'logLevel': 'debug', 'theme': 'base' } }%%
+timeline
+  title History of Social Media Platform
+  2002 : LinkedIn
+  2004 : Facebook : Google
+  2005 : YouTube
+  2006 : Twitter
+  2007 : Tumblr
+  2008 : Instagram
+  2010 : Pinterest
+@@@@ expected
+title: History of Social Media Platform
+period[-]: 2002
+event: LinkedIn
+period[-]: 2004
+event: Facebook
+event: Google
+period[-]: 2005
+event: YouTube
+period[-]: 2006
+event: Twitter
+period[-]: 2007
+event: Tumblr
+period[-]: 2008
+event: Instagram
+period[-]: 2010
+event: Pinterest
+@@@@ source
+---
+description: >-
+  Renders the full 7-event "History of Social Media Platform" timeline
+  (no sections) under the `default` theme, one of a set of per-theme
+  smoke-test siblings covering base/default/dark/forest/neutral.
+---
+%%{init: { 'logLevel': 'debug', 'theme': 'default' } }%%
+timeline
+  title History of Social Media Platform
+  2002 : LinkedIn
+  2004 : Facebook : Google
+  2005 : YouTube
+  2006 : Twitter
+  2007 : Tumblr
+  2008 : Instagram
+  2010 : Pinterest
+@@@@ expected
+title: History of Social Media Platform
+period[-]: 2002
+event: LinkedIn
+period[-]: 2004
+event: Facebook
+event: Google
+period[-]: 2005
+event: YouTube
+period[-]: 2006
+event: Twitter
+period[-]: 2007
+event: Tumblr
+period[-]: 2008
+event: Instagram
+period[-]: 2010
+event: Pinterest
+@@@@ source
+---
+description: >-
+  Renders the full 7-event "History of Social Media Platform" timeline
+  (no sections) under the `dark` theme, one of a set of per-theme
+  smoke-test siblings covering base/default/dark/forest/neutral.
+---
+%%{init: { 'logLevel': 'debug', 'theme': 'dark' } }%%
+timeline
+  title History of Social Media Platform
+  2002 : LinkedIn
+  2004 : Facebook : Google
+  2005 : YouTube
+  2006 : Twitter
+  2007 : Tumblr
+  2008 : Instagram
+  2010 : Pinterest
+@@@@ expected
+title: History of Social Media Platform
+period[-]: 2002
+event: LinkedIn
+period[-]: 2004
+event: Facebook
+event: Google
+period[-]: 2005
+event: YouTube
+period[-]: 2006
+event: Twitter
+period[-]: 2007
+event: Tumblr
+period[-]: 2008
+event: Instagram
+period[-]: 2010
+event: Pinterest
+@@@@ source
+timeline
+    title History of Social Media Platform
+    2002 : LinkedIn
+    2004 : Facebook
+         : Google
+    2005 : YouTube
+    2006 : Twitter
+@@@@ expected
+title: History of Social Media Platform
+period[-]: 2002
+event: LinkedIn
+period[-]: 2004
+event: Facebook
+event: Google
+period[-]: 2005
+event: YouTube
+period[-]: 2006
+event: Twitter
+@@@@ source
+timeline
+    title History of Social Media Platform
+    2002 : LinkedIn
+    2004 : Facebook : Google
+    2005 : YouTube
+    2006 : Twitter
+@@@@ expected
+title: History of Social Media Platform
+period[-]: 2002
+event: LinkedIn
+period[-]: 2004
+event: Facebook
+event: Google
+period[-]: 2005
+event: YouTube
+period[-]: 2006
+event: Twitter
+@@@@ source
+timeline
+    title Timeline of Industrial Revolution
+    section 17th-20th century
+        Industry 1.0 : Machinery, Water power, Steam <br>power
+        Industry 2.0 : Electricity, Internal combustion engine, Mass production
+        Industry 3.0 : Electronics, Computers, Automation
+    section 21st century
+        Industry 4.0 : Internet, Robotics, Internet of Things
+        Industry 5.0 : Artificial intelligence, Big data, 3D printing
+@@@@ expected
+title: Timeline of Industrial Revolution
+section: 17th-20th century
+section: 21st century
+period[17th-20th century]: Industry 1.0
+event: Machinery, Water power, Steam <br>power
+period[17th-20th century]: Industry 2.0
+event: Electricity, Internal combustion engine, Mass production
+period[17th-20th century]: Industry 3.0
+event: Electronics, Computers, Automation
+period[21st century]: Industry 4.0
+event: Internet, Robotics, Internet of Things
+period[21st century]: Industry 5.0
+event: Artificial intelligence, Big data, 3D printing
+@@@@ source
+timeline
+        title England's History Timeline
+        section Stone Age
+          7600 BC : Britain's oldest known house was built in Orkney, Scotland
+          6000 BC : Sea levels rise and Britain becomes an island.<br> The people who live here are hunter-gatherers.
+        section Bronze Age
+          2300 BC : People arrive from Europe and settle in Britain. <br>They bring farming and metalworking.
+                  : New styles of pottery and ways of burying the dead appear.
+          2200 BC : The last major building works are completed at Stonehenge.<br> People now bury their dead in stone circles.
+                  : The first metal objects are made in Britain.Some other nice things happen. it is a good time to be alive.
+@@@@ expected
+title: England's History Timeline
+section: Stone Age
+section: Bronze Age
+period[Stone Age]: 7600 BC
+event: Britain's oldest known house was built in Orkney, Scotland
+period[Stone Age]: 6000 BC
+event: Sea levels rise and Britain becomes an island.<br> The people who live here are hunter-gatherers.
+period[Bronze Age]: 2300 BC
+event: People arrive from Europe and settle in Britain. <br>They bring farming and metalworking.
+event: New styles of pottery and ways of burying the dead appear.
+period[Bronze Age]: 2200 BC
+event: The last major building works are completed at Stonehenge.<br> People now bury their dead in stone circles.
+event: The first metal objects are made in Britain.Some other nice things happen. it is a good time to be alive.
+@@@@ source
+timeline
+        title MermaidChart 2023 Timeline
+        section 2023 Q1 <br> Release Personal Tier
+          Bullet 1 : sub-point 1a : sub-point 1b
+               : sub-point 1c
+          Bullet 2 : sub-point 2a : sub-point 2b
+        section 2023 Q2 <br> Release XYZ Tier
+          Bullet 3 : sub-point <br> 3a : sub-point 3b
+               : sub-point 3c
+          Bullet 4 : sub-point 4a : sub-point 4b
+@@@@ expected
+title: MermaidChart 2023 Timeline
+section: 2023 Q1 <br> Release Personal Tier
+section: 2023 Q2 <br> Release XYZ Tier
+period[2023 Q1 <br> Release Personal Tier]: Bullet 1
+event: sub-point 1a
+event: sub-point 1b
+event: sub-point 1c
+period[2023 Q1 <br> Release Personal Tier]: Bullet 2
+event: sub-point 2a
+event: sub-point 2b
+period[2023 Q2 <br> Release XYZ Tier]: Bullet 3
+event: sub-point <br> 3a
+event: sub-point 3b
+event: sub-point 3c
+period[2023 Q2 <br> Release XYZ Tier]: Bullet 4
+event: sub-point 4a
+event: sub-point 4b
+@@@@ source
+timeline TD
+  title MermaidChart 2023 Timeline
+    section 2023 Q1 <br> Release Personal Tier
+      Bullet 1 : sub-point 1a : sub-point 1b
+      Bullet 2 : sub-point 2a : sub-point 2b
+    section 2023 Q2 <br> Release XYZ Tier
+      Bullet 3 : sub-point <br> 3a : sub-point 3b
+      Bullet 4 : sub-point 4a : sub-point 4b
+@@@@ expected
+title: MermaidChart 2023 Timeline
+section: 2023 Q1 <br> Release Personal Tier
+section: 2023 Q2 <br> Release XYZ Tier
+period[2023 Q1 <br> Release Personal Tier]: Bullet 1
+event: sub-point 1a
+event: sub-point 1b
+period[2023 Q1 <br> Release Personal Tier]: Bullet 2
+event: sub-point 2a
+event: sub-point 2b
+period[2023 Q2 <br> Release XYZ Tier]: Bullet 3
+event: sub-point <br> 3a
+event: sub-point 3b
+period[2023 Q2 <br> Release XYZ Tier]: Bullet 4
+event: sub-point 4a
+event: sub-point 4b
+@@@@ source
+    timeline
+        title History of Social Media Platform
+          2002 : LinkedIn
+          2004 : Facebook : Google
+          2005 : YouTube
+          2006 : Twitter
+@@@@ expected
+title: History of Social Media Platform
+period[-]: 2002
+event: LinkedIn
+period[-]: 2004
+event: Facebook
+event: Google
+period[-]: 2005
+event: YouTube
+period[-]: 2006
+event: Twitter
+@@@@ source
+---
+config:
+  logLevel: 'debug'
+  theme: 'base'
+  timeline:
+    disableMulticolor: true
+---
+    timeline
+        title History of Social Media Platform
+          2002 : LinkedIn
+          2004 : Facebook : Google
+          2005 : YouTube
+          2006 : Twitter
+@@@@ expected
+title: History of Social Media Platform
+period[-]: 2002
+event: LinkedIn
+period[-]: 2004
+event: Facebook
+event: Google
+period[-]: 2005
+event: YouTube
+period[-]: 2006
+event: Twitter
+@@@@ source
+---
+config:
+  logLevel: 'debug'
+  theme: 'default'
+  themeVariables:
+    cScale0: '#ff0000'
+    cScaleLabel0: '#ffffff'
+    cScale1: '#00ff00'
+    cScale2: '#0000ff'
+    cScaleLabel2: '#ffffff'
+---
+       timeline
+        title History of Social Media Platform
+          2002 : LinkedIn
+          2004 : Facebook : Google
+          2005 : YouTube
+          2006 : Twitter
+          2007 : Tumblr
+          2008 : Instagram
+          2010 : Pinterest
+@@@@ expected
+title: History of Social Media Platform
+period[-]: 2002
+event: LinkedIn
+period[-]: 2004
+event: Facebook
+event: Google
+period[-]: 2005
+event: YouTube
+period[-]: 2006
+event: Twitter
+period[-]: 2007
+event: Tumblr
+period[-]: 2008
+event: Instagram
+period[-]: 2010
+event: Pinterest
+@@@@ source
+---
+config:
+  logLevel: 'debug'
+  theme: 'base'
+---
+    timeline
+        title History of Social Media Platform
+          2002 : LinkedIn
+          2004 : Facebook : Google
+          2005 : YouTube
+          2006 : Twitter
+          2007 : Tumblr
+          2008 : Instagram
+          2010 : Pinterest
+@@@@ expected
+title: History of Social Media Platform
+period[-]: 2002
+event: LinkedIn
+period[-]: 2004
+event: Facebook
+event: Google
+period[-]: 2005
+event: YouTube
+period[-]: 2006
+event: Twitter
+period[-]: 2007
+event: Tumblr
+period[-]: 2008
+event: Instagram
+period[-]: 2010
+event: Pinterest
+@@@@ source
+---
+config:
+  logLevel: 'debug'
+  theme: 'forest'
+---
+    timeline
+        title History of Social Media Platform
+          2002 : LinkedIn
+          2004 : Facebook : Google
+          2005 : YouTube
+          2006 : Twitter
+          2007 : Tumblr
+          2008 : Instagram
+          2010 : Pinterest
+@@@@ expected
+title: History of Social Media Platform
+period[-]: 2002
+event: LinkedIn
+period[-]: 2004
+event: Facebook
+event: Google
+period[-]: 2005
+event: YouTube
+period[-]: 2006
+event: Twitter
+period[-]: 2007
+event: Tumblr
+period[-]: 2008
+event: Instagram
+period[-]: 2010
+event: Pinterest
+@@@@ source
+---
+config:
+  logLevel: 'debug'
+  theme: 'dark'
+---
+    timeline
+        title History of Social Media Platform
+          2002 : LinkedIn
+          2004 : Facebook : Google
+          2005 : YouTube
+          2006 : Twitter
+          2007 : Tumblr
+          2008 : Instagram
+          2010 : Pinterest
+@@@@ expected
+title: History of Social Media Platform
+period[-]: 2002
+event: LinkedIn
+period[-]: 2004
+event: Facebook
+event: Google
+period[-]: 2005
+event: YouTube
+period[-]: 2006
+event: Twitter
+period[-]: 2007
+event: Tumblr
+period[-]: 2008
+event: Instagram
+period[-]: 2010
+event: Pinterest
+@@@@ source
+---
+config:
+  logLevel: 'debug'
+  theme: 'default'
+---
+    timeline
+        title History of Social Media Platform
+          2002 : LinkedIn
+          2004 : Facebook : Google
+          2005 : YouTube
+          2006 : Twitter
+          2007 : Tumblr
+          2008 : Instagram
+          2010 : Pinterest
+@@@@ expected
+title: History of Social Media Platform
+period[-]: 2002
+event: LinkedIn
+period[-]: 2004
+event: Facebook
+event: Google
+period[-]: 2005
+event: YouTube
+period[-]: 2006
+event: Twitter
+period[-]: 2007
+event: Tumblr
+period[-]: 2008
+event: Instagram
+period[-]: 2010
+event: Pinterest
+@@@@ source
+---
+config:
+  logLevel: 'debug'
+  theme: 'neutral'
+---
+    timeline
+        title History of Social Media Platform
+          2002 : LinkedIn
+          2004 : Facebook : Google
+          2005 : YouTube
+          2006 : Twitter
+          2007 : Tumblr
+          2008 : Instagram
+          2010 : Pinterest
+@@@@ expected
+title: History of Social Media Platform
+period[-]: 2002
+event: LinkedIn
+period[-]: 2004
+event: Facebook
+event: Google
+period[-]: 2005
+event: YouTube
+period[-]: 2006
+event: Twitter
+period[-]: 2007
+event: Tumblr
+period[-]: 2008
+event: Instagram
+period[-]: 2010
+event: Pinterest
+@@@@ source
+timeline
+ title A
+ 2000 : x : y
+ : z
+@@@@ expected
+title: A
+period[-]: 2000
+event: x
+event: y
+event: z
+@@@@ source
+timeline
+ section A
+ 1 : a
+ section B
+ 2 : b
+ section A
+ 3 : c
+@@@@ expected
+section: A
+section: B
+section: A
+period[A]: 1
+event: a
+period[B]: 2
+event: b
+period[A]: 3
+event: c
+@@@@ source
+timeline
+ 1 : a #c
+ 2 : b
+@@@@ expected
+period[-]: 1
+event: a #c
+period[-]: 2
+event: b
+@@@@ source
+timeline
+ 1 : a:b : c
+@@@@ expected
+period[-]: 1
+event: a:b
+event: c
+@@@@ source
+timeline
+ 1 : a
+ : b : c
+ : d
+@@@@ expected
+period[-]: 1
+event: a
+event: b
+event: c
+event: d
+@@@@ source
+timeline LR
+ a : b
+@@@@ expected
+period[-]: a
+event: b
+@@@@ source
+timeline TD
+ a : b
+@@@@ expected
+period[-]: a
+event: b
+@@@@ source
+timeline
+ a : b %% c
+ d : e
+@@@@ expected
+period[-]: a
+event: b %% c
+period[-]: d
+event: e
+@@@@ source
+timeline
+ accTitle: x
+ accDescr: y
+ a : b
+@@@@ expected
+period[-]: a
+event: b
+@@@@ source
+timeline
+ accDescr {
+ multi
+ }
+ a : b
+@@@@ expected
+period[-]: a
+event: b
+@@@@ source
+timeline
+ a : b
+ %% comment
+ c : d
+@@@@ expected
+period[-]: a
+event: b
+period[-]: c
+event: d
+@@@@ source
+timeline
+ title A : B
+ a : b
+@@@@ expected
+title: A : B
+period[-]: a
+event: b
+@@@@ source
+timeline
+ title x # y
+ a : b
+@@@@ expected
+title: x # y
+period[-]: a
+event: b
+@@@@ source
+timeline
+ section x # y
+ a : b
+@@@@ expected
+section: x # y
+period[x # y]: a
+event: b
+@@@@ source
+timeline
+ sectionx
+ a : b
+@@@@ expected
+period[-]: sectionx
+period[-]: a
+event: b
+@@@@ source
+timeline
+ a
+ b : c
+@@@@ expected
+period[-]: a
+period[-]: b
+event: c
+@@@@ source
+timeline
+ Title: x
+ a : b
+@@@@ expected
+period[-]: Title
+event: x
+period[-]: a
+event: b
+@@@@ source
+timeline
+ a : <br>b<br/>c
+@@@@ expected
+period[-]: a
+event: <br>b<br/>c
+@@@@ source
+timeline
+ title t
+ title u
+ a : b
+@@@@ expected
+title: u
+period[-]: a
+event: b
+@@@@ source
+timeline
+# comment
+ a : b
+@@@@ expected
+period[-]: a
+event: b
+@@@@ source
+timeline # x
+ a : b
+@@@@ expected
+period[-]: a
+event: b
+@@@@ source
+timeline
+ a: b
+@@@@ expected
+period[-]: a
+event: b
+@@@@ source
+timeline # note
+P : e
+@@@@ expected
+period[-]: P
+event: e
+@@@@ source
+timeline#note
+P : e
+@@@@ expected
+period[-]: P
+event: e
+@@@@ source
+timeline LR # note
+P : e
+@@@@ expected
+period[-]: P
+event: e
+@@@@ source
+timeline TD#note
+P : e
+@@@@ expected
+period[-]: P
+event: e
+@@@@ source
+timeline
+ title A
+ section S
+ 2000 : x : y
+ : z
+ 2001 : w
+@@@@ expected
+title: A
+section: S
+period[S]: 2000
+event: x
+event: y
+event: z
+period[S]: 2001
+event: w
