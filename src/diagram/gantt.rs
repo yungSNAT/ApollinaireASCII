@@ -68,6 +68,9 @@ pub(super) fn gantt_fitted(source: &str, max_width: Option<usize>) -> Result<Fra
         ..Reader::default()
     };
     super::mermaid_lines(source, |number, line| reader.line(number, line))?;
+    if let Some(held) = &reader.held {
+        return Err(format!("Line {}: {}", held.line, held.hold.reason()));
+    }
     if !reader.started {
         return Err("A Gantt chart starts with gantt".into());
     }
@@ -109,6 +112,40 @@ struct Reader {
     friday_weekend: bool,
     sections: Vec<String>,
     tasks: Vec<Task>,
+    /// Set while reading a line whose directive needs later lines: the refusal if they never
+    /// come.
+    open: Option<Hold>,
+    held: Option<Held>,
+}
+
+/// A statement whose directive is not closed yet, with the lines read since.
+struct Held {
+    line: usize,
+    text: String,
+    hold: Hold,
+    /// How many times the text has been read again for a later line.
+    rereads: usize,
+}
+
+/// Why a statement waits for later lines, and which of them can change how it reads.
+#[derive(Clone, Copy)]
+enum Hold {
+    /// The directive's arguments are not known yet: any word on a later line begins them.
+    Pending,
+    /// A word ended the line: only a `}%%` can follow it without an error.
+    Word,
+    /// Arguments in braces: only a line with a `}%%` can close the directive.
+    Unclosed,
+}
+
+impl Hold {
+    /// The refusal when the text ends first.
+    fn reason(self) -> &'static str {
+        match self {
+            Self::Word => WORD_DIRECTIVE,
+            Self::Pending | Self::Unclosed => UNCLOSED,
+        }
+    }
 }
 
 /// Keywords, in lower case, whose values Mermaid's lexer ends at a `;`.
@@ -168,8 +205,10 @@ fn accessibility(stmt: &str) -> Option<bool> {
 /// nothing but a `%` comment. Its
 /// `<callbackname>[^(]*`, `<callbackargs>[^)]*` and `<href>[^"]*` run over later lines until
 /// the `(`, `)` or `"` comes.
-fn click(number: usize, rest: &str) -> Result<()> {
+fn click(number: usize, rest: &str, open: &mut Option<Hold>) -> Result<()> {
     let refuse = |message: &str| Err(format!("Line {number}: {message}"));
+    let rest = without_directives(number, rest, open)?;
+    let rest = rest.trim_start();
     let mut clauses = rest.split_once(' ').map_or("", |(_, r)| r.trim_start());
     // Whether a space came before `clauses`.
     let mut spaced = true;
@@ -210,7 +249,7 @@ fn click(number: usize, rest: &str) -> Result<()> {
             && !word.eq_ignore_ascii_case("call")
             && !word.eq_ignore_ascii_case("href")
         {
-            if only_comment(number, clauses, spaced)? {
+            if only_comment(clauses, spaced) {
                 break;
             }
             return refuse(
@@ -228,48 +267,115 @@ fn click(number: usize, rest: &str) -> Result<()> {
     if token { Ok(()) } else { refuse(EMPTY_CLICK) }
 }
 
-/// Whether `text`, the trimmed rest of a line after a token (`spaced` if a space came before
-/// it), is nothing Mermaid reads. Mermaid deletes each directive before lexing: `%%{`, a word,
-/// then arguments up to `}%%` or the end of the text, over later lines; arguments starting with
-/// a word end after that word. The lexer then skips a `%` comment, but reads `%%{` straight
-/// after a token as a directive's opening.
-fn only_comment(number: usize, mut text: &str, mut spaced: bool) -> Result<bool> {
+/// Mermaid deletes each directive before lexing: `%%{`, a word, then arguments up to `}%%` or
+/// the end of the text, over later lines; arguments starting with a word end after that word,
+/// and a `}%%` after it closes the directive too.
+const UNCLOSED: &str = "Mermaid deletes a directive up to its first }%% or the end of the text, later lines included; end the directive with }%%";
+const WORD_DIRECTIVE: &str = "Mermaid ends a directive whose arguments start with a word after that word, leaving the rest of the arguments in the line; write the arguments in braces, as in %%{init: {}}%%";
+const LINE_END: &str = "this tool does not read %%{ at the end of a line, as Mermaid takes a word on the next line as the directive's name";
+/// The most text a statement may hold with the later lines its directive runs over, so one
+/// cannot make this reader rescan the whole input for each line.
+const MAX_DIRECTIVE: usize = 64 * 1024;
+/// The times a statement is read again for the later lines of its directive, so that the
+/// reading takes time in proportion to the input.
+const MAX_REREADS: usize = 16;
+const REREAD_LIMIT: &str = "this tool reads a statement again at most 16 times for the later lines of its directive; end the directive with }%% sooner";
+const LONG_DIRECTIVE: &str = "this tool reads a statement and the later lines of its directive over at most 64 KiB together; end the directive with }%% sooner";
+
+/// `text` with each directive Mermaid deletes cut out. A directive that needs a later line is
+/// recorded in `open` as the refusal for a text that ends first, and what is left of `text`
+/// is then not read.
+fn without_directives(number: usize, text: &str, open: &mut Option<Hold>) -> Result<String> {
     let word = |c: char| c.is_ascii_alphanumeric() || c == '_';
-    while let Some(body) = text
-        .strip_prefix("%%{")
-        .filter(|body| body.trim_start().starts_with(word))
+    let (mut kept, mut text) = (String::new(), text);
+    while let Some((at, body)) = text
+        .match_indices("%%{")
+        .map(|(at, _)| (at, &text[at + 3..]))
+        .find(|(_, body)| body.trim_start().is_empty() || body.trim_start().starts_with(word))
     {
+        if body.trim_start().is_empty() {
+            return Err(format!("Line {number}: {LINE_END}"));
+        }
+        kept.push_str(&text[..at]);
         let args = body.trim_start().trim_start_matches(word).trim_start();
         let args = args.strip_prefix(':').map_or(args, str::trim_start);
-        if args.starts_with(word)
-            && !args
-                .trim_start_matches(word)
-                .trim_start()
-                .starts_with("}%%")
-        {
-            return Err(format!(
-                "Line {number}: Mermaid ends a directive whose arguments start with a word after that word, leaving the rest of the arguments in the line; write the arguments in braces, as in %%{{init: {{}}}}%%"
-            ));
+        if args.starts_with(word) {
+            let tail = args.trim_start_matches(word).trim_start();
+            if tail.is_empty() {
+                *open = Some(Hold::Word);
+                return Ok(String::new());
+            }
+            let Some(after) = tail.strip_prefix("}%%") else {
+                return Err(format!("Line {number}: {WORD_DIRECTIVE}"));
+            };
+            text = after;
+            continue;
         }
         let Some(end) = body.find("}%%") else {
-            return Err(format!(
-                "Line {number}: Mermaid deletes a directive up to its first }}%% or the end of the text, later lines included; end the directive with }}%% on the same line"
-            ));
+            *open = Some(if args.is_empty() {
+                Hold::Pending
+            } else {
+                Hold::Unclosed
+            });
+            return Ok(String::new());
         };
-        spaced |= body[end + 3..].starts_with(' ');
-        text = body[end + 3..].trim_start();
+        text = &body[end + 3..];
     }
-    Ok(text.is_empty() || (text.starts_with('%') && (spaced || !text.starts_with("%%{"))))
+    kept.push_str(text);
+    Ok(kept)
+}
+
+/// Whether `text`, the trimmed rest of a line after a token (`spaced` if a space came before
+/// it) with its directives deleted, is nothing Mermaid reads: the lexer skips a `%` comment,
+/// but reads `%%{` straight after a token as a directive's opening.
+fn only_comment(text: &str, spaced: bool) -> bool {
+    text.is_empty() || (text.starts_with('%') && (spaced || !text.starts_with("%%{")))
 }
 
 /// `<callbackname>\([\s]*\)` and `<href>["]` return no token for an empty name or link.
 const EMPTY_CLICK: &str = "Mermaid reads no token for an empty call name or link; name the function, as in call name(), or write the link";
 
 impl Reader {
+    /// Read one line, or hold it with the later lines a directive in it needs to be closed.
     fn line(&mut self, number: usize, line: &str) -> Result<()> {
-        if line.trim_start().starts_with("%%") {
+        let (number, line, rereads) = match self.held.take() {
+            Some(mut held) => {
+                held.text.push('\n');
+                held.text.push_str(line);
+                if held.text.len() > MAX_DIRECTIVE {
+                    return Err(format!("Line {}: {LONG_DIRECTIVE}", held.line));
+                }
+                // A blank line changes nothing. Until the arguments begin, any other line may
+                // be their first word; after, only a line with a `}%%` can close the
+                // directive. The rest are not read again.
+                if line.trim().is_empty()
+                    || (matches!(held.hold, Hold::Unclosed) && !line.contains("}%%"))
+                {
+                    self.held = Some(held);
+                    return Ok(());
+                }
+                if held.rereads == MAX_REREADS {
+                    return Err(format!("Line {}: {REREAD_LIMIT}", held.line));
+                }
+                (held.line, held.text, held.rereads + 1)
+            }
+            None if line.trim_start().starts_with("%%") => return Ok(()),
+            None => (number, line.to_owned(), 0),
+        };
+        let result = self.read(number, &line);
+        if let Some(hold) = self.open.take() {
+            self.held = Some(Held {
+                line: number,
+                text: line,
+                hold,
+                rereads,
+            });
             return Ok(());
         }
+        result
+    }
+
+    fn read(&mut self, number: usize, line: &str) -> Result<()> {
         // A tab inside a name, title or format is drawn as a space.
         let line = line.replace('\t', " ");
         // Mermaid's Gantt lexer reads one statement a line: `;` ends no statement.
@@ -326,7 +432,8 @@ impl Reader {
             })
         {
             let after = &stmt[setting.len()..];
-            if !only_comment(number, after.trim_start(), after.starts_with(' '))? {
+            let after = without_directives(number, after, &mut self.open)?;
+            if !only_comment(after.trim_start(), after.starts_with(' ')) {
                 return Err(format!(
                     "Line {number}: Mermaid reads {} as a setting; put the rest on its own line",
                     &stmt[..setting.len()]
@@ -353,7 +460,8 @@ impl Reader {
         });
         if let Some(day) = day {
             let after = &rest[day.len()..];
-            if !only_comment(number, after.trim_start(), after.starts_with(' '))? {
+            let after = without_directives(number, after, &mut self.open)?;
+            if !only_comment(after.trim_start(), after.starts_with(' ')) {
                 return Err(format!(
                     "Line {number}: Mermaid reads {word} {} as a setting; put the rest on its own line",
                     &rest[..day.len()]
@@ -402,7 +510,7 @@ impl Reader {
                     "Line {number}: Mermaid reads href \" only after click and a task id; start a task's name with another word"
                 ));
             }
-            "click" => click(number, rest)?,
+            "click" => click(number, rest, &mut self.open)?,
             "section" => {
                 if self.sections.len() == MAX_TASKS {
                     return Err(format!(

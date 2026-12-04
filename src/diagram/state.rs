@@ -10,7 +10,7 @@ use super::graph::{
 };
 use super::{decode, split_statements};
 use crate::{Frame, MAX_INPUT_BYTES, Result};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// Draw a Mermaid state diagram (`stateDiagram-v2` or `stateDiagram`) as boxes and arrows in
 /// printable ASCII.
@@ -78,6 +78,8 @@ struct Reader {
     scopes: Vec<Scope>,
     /// The composite state each named state belongs to, `None` for the top level.
     homes: HashMap<String, Option<String>>,
+    /// The ids Mermaid gives the `[*]` states drawn so far.
+    pseudo: HashSet<String>,
     states: usize,
     transitions: usize,
     entries: usize,
@@ -136,7 +138,11 @@ impl Reader {
     fn node(&mut self, number: usize, key: &str, label: &str) -> Result<usize> {
         // `[*]` is local to each composite, as Mermaid names it after the composite; its keys
         // are no state's name.
-        if !key.starts_with("[*]") {
+        if let Some(side) = key.strip_prefix("[*]") {
+            let side = if side.is_empty() { "start" } else { "end" };
+            let owner = self.owner().unwrap_or_else(|| "root".into());
+            self.pseudo.insert(format!("{owner}_{side}"));
+        } else {
             let here = self.owner();
             let home = self.homes.entry(key.to_owned()).or_insert(here.clone());
             if *home != here {
@@ -217,10 +223,10 @@ impl Reader {
             .max_width
             .map(|width| width.saturating_sub(borders).max(1));
         let frame = layout_fitted(&graph, inner).map_err(|err| match self.max_width {
-            Some(width) if err.contains("cannot fit") => {
+            Some(width) => {
                 format!("Line {line}: composite state {name} cannot fit within {width} columns")
             }
-            _ => format!("Line {line}: composite state {name}: {err}"),
+            None => format!("Line {line}: composite state {name}: {err}"),
         })?;
         self.scope().nodes[id].body = frame.text().lines().map(str::to_owned).collect();
         Ok(())
@@ -407,6 +413,18 @@ impl Reader {
         }
         if top.nodes.is_empty() {
             return Err("A state diagram needs at least one state".into());
+        }
+        // Mermaid names each `[*]` `<composite or root>_start` or `_end` and keeps the first node
+        // of an id, so a state of that name beside that `[*]` is one state with it.
+        if let Some(key) = self
+            .homes
+            .keys()
+            .filter(|key| self.pseudo.contains(*key))
+            .min()
+        {
+            return Err(format!(
+                "{key} is the id Mermaid gives a [*] state in this diagram, so Mermaid draws {key} and that [*] as one state; name the state another way"
+            ));
         }
         Ok(Graph {
             kind: "state diagram",

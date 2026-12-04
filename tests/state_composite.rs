@@ -99,6 +99,69 @@ fn composite_states_nest() {
 }
 
 #[test]
+fn a_state_named_as_the_id_of_a_star_state_in_the_diagram_is_refused() {
+    // Mermaid gives each `[*]` the id `root_start` or `<composite>_start` (`_end` for an end)
+    // and keeps the first node of an id, so a state of that name beside that `[*]` is one state.
+    for (source, name) in [
+        ("stateDiagram-v2\n[*] --> A\nroot_start --> B", "root_start"),
+        ("stateDiagram-v2\nB --> [*]\nB --> root_end", "root_end"),
+        (
+            "stateDiagram-v2\nstate C {\n[*] --> A\n}\nC_start --> D",
+            "C_start",
+        ),
+        (
+            "stateDiagram-v2\nstate C {\nA --> [*]\nA --> C_end\n}",
+            "C_end",
+        ),
+        (
+            "stateDiagram-v2\nC_end --> D\nstate C {\nA --> [*]\n}",
+            "C_end",
+        ),
+    ] {
+        assert_eq!(
+            state_diagram(source).unwrap_err(),
+            format!(
+                "{name} is the id Mermaid gives a [*] state in this diagram, so Mermaid draws {name} and that [*] as one state; name the state another way"
+            ),
+            "{source}"
+        );
+    }
+}
+
+#[test]
+fn a_state_named_as_a_star_id_the_diagram_does_not_hold_is_a_state() {
+    // With no such `[*]`, Mermaid draws a box, as for any other name.
+    for (source, names) in [
+        (
+            "stateDiagram-v2\nroot_start --> B",
+            &["root_start", "B"][..],
+        ),
+        ("stateDiagram-v2\nB --> root_end", &["root_end"]),
+        (
+            "stateDiagram-v2\nA --> [*]\nroot_start --> B",
+            &["root_start"],
+        ),
+        (
+            "stateDiagram-v2\nstate C {\nA --> B\n}\nC_start --> D\nE --> C_end",
+            &["C_start", "C_end"],
+        ),
+        (
+            "stateDiagram-v2\nroot_start --> B\nstate C {\n[*] --> A\nA --> C_end\n}",
+            &["root_start", "C_end"],
+        ),
+        (
+            "stateDiagram-v2\njob_start --> job_end\nstate C {\nA --> B\n}\nC_started --> D",
+            &["job_start", "job_end", "C_started"],
+        ),
+    ] {
+        let drawn = drawn(source);
+        for name in names {
+            assert!(drawn.contains(name), "{source}: {drawn}");
+        }
+    }
+}
+
+#[test]
 fn max_width_fits_a_composite_inside_its_border() {
     let body = "direction LR\nAlpha --> Bravo\nBravo --> Charlie\nCharlie --> Delta\n";
     let source = format!("stateDiagram-v2\nstate C {{\n{body}}}\n[*] --> C\n");

@@ -143,6 +143,26 @@ fn the_corpus_fails_naming_a_source_or_family_with_no_diagram() {
 }
 
 #[test]
+fn the_corpus_fails_naming_a_first_word_with_no_diagram_though_its_family_has_one() {
+    // `graph` and `flowchart` draw one family, so a typo in either leaves the family drawn.
+    let temp = checkout("xtask-corpus-word", "");
+    let root = &temp.0;
+    let pages = root.join("packages/mermaid/src/docs/syntax");
+    fs::create_dir_all(root.join("e2e/rendering")).unwrap();
+    fs::create_dir_all(&pages).unwrap();
+    fs::write(
+        root.join("e2e/rendering/a.spec.js"),
+        "t(`pie\n  \"a\" : 1`);\n",
+    )
+    .unwrap();
+    fs::write(pages.join("p.md"), "```mermaid\npie\n```\n").unwrap();
+    fs::remove_file(root.join("e2e/diagrams/all/graph.mmd")).unwrap();
+    assert_eq!(corpus(root), Err("no graph diagrams found".into()));
+    fs::write(root.join("e2e/diagrams/all/graph.mmd"), "graph TD\n  A-->B").unwrap();
+    assert!(corpus(root).is_ok());
+}
+
+#[test]
 fn a_run_is_ran_refused_with_its_reason_failed_or_hung() {
     let failed = |code, written, out: &str, err: &str| {
         let (outcome, message) = classify(code, false, written, out.as_bytes(), err);

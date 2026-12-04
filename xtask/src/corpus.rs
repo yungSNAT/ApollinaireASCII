@@ -66,9 +66,19 @@ pub enum Outcome {
 }
 
 /// The family a diagram's first statement names, after front matter, blank lines and `%%`
-/// comments and directives, or `None` for one apollinaire does not draw. Leading blank lines
-/// go first, as Mermaid trims the text before it looks for front matter.
+/// comments and directives, or `None` for one apollinaire does not draw.
 pub fn family(text: &str) -> Option<&'static str> {
+    let word = first_word(text)?;
+    FAMILIES
+        .iter()
+        .find(|(first, _)| *first == word)
+        .map(|&(_, family)| family)
+}
+
+/// The first word of a diagram's first statement, after front matter, blank lines and `%%`
+/// comments and directives. Leading blank lines go first, as Mermaid trims the text before it
+/// looks for front matter.
+fn first_word(text: &str) -> Option<&str> {
     let mut lines = text
         .lines()
         .map(str::trim)
@@ -81,14 +91,9 @@ pub fn family(text: &str) -> Option<&'static str> {
         if line.is_empty() || line.starts_with("%%") {
             continue;
         }
-        let word = line
+        return line
             .split(|c: char| c.is_whitespace() || c == ':' || c == ';')
-            .next()
-            .unwrap_or_default();
-        return FAMILIES
-            .iter()
-            .find(|(first, _)| *first == word)
-            .map(|&(_, family)| family);
+            .next();
     }
     None
 }
@@ -247,8 +252,16 @@ pub fn corpus(mermaid: &Path) -> Result<Vec<Diagram>, String> {
         .iter()
         .map(|&(_, family)| family)
         .find(|&family| !diagrams.iter().any(|d| d.family == family));
-    match missing {
-        Some(family) => Err(format!("no {family} diagrams found")),
+    if let Some(family) = missing {
+        return Err(format!("no {family} diagrams found"));
+    }
+    // A family with 2 first words survives a typo in one of them, so each is checked.
+    let unseen = FAMILIES
+        .iter()
+        .map(|&(first, _)| first)
+        .find(|&first| !diagrams.iter().any(|d| first_word(&d.text) == Some(first)));
+    match unseen {
+        Some(first) => Err(format!("no {first} diagrams found")),
         None => Ok(diagrams),
     }
 }
