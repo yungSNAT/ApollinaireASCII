@@ -834,3 +834,40 @@ fn a_directive_is_read_over_a_statement_and_its_later_lines_of_at_most_64_kib_to
         assert_eq!(gantt(&chart(own, 65_537)).unwrap_err(), refusal, "{own}");
     }
 }
+
+#[test]
+fn a_megabyte_of_statements_that_reread_their_directive_is_read_or_refused_in_seconds() {
+    // Statements of just under 64 KiB, each a directive over many later lines. Reading every
+    // line again for each of them took about 15 s a MB.
+    let chain = |open: &str, line: &str, close: &str| {
+        let room = 64 * 1024 - open.len() - close.len() - 2;
+        let one = format!("{open}\n{}{close}\n", line.repeat(room / line.len()));
+        format!(
+            "gantt\n  T :t, 2026-01-01, 1d\n{}",
+            one.repeat(1_048_576 / one.len() + 1)
+        )
+    };
+    let started = std::time::Instant::now();
+    // A line that closes the directive and opens another gives a reread each.
+    let reopened = chain("  click t call f() %%{a: {", "}%% %%{a: {\n", "}%%");
+    let _ = gantt(&reopened);
+    // A word ends the directive's arguments, and blank lines leave them as they were.
+    let blank = chain("  click t call f() %%{init: foo", "\n", "}%%");
+    let _ = gantt(&blank);
+    let spent = started.elapsed();
+    assert!(spent.as_secs() < 5, "{spent:?}");
+}
+
+#[test]
+fn a_statement_is_read_again_at_most_16_times_for_the_lines_of_its_directive() {
+    let chart = |reopened: usize| {
+        let lines = "}%% %%{a: {\n".repeat(reopened);
+        format!("gantt\n  T :t, 2026-01-01, 1d\n  click t call f() %%{{a: {{\n{lines}}}%%")
+    };
+    // Each line that closes and reopens it, and the last that closes it, read the text again.
+    assert!(gantt(&chart(15)).is_ok());
+    assert_eq!(
+        gantt(&chart(16)).unwrap_err(),
+        "Line 3: this tool reads a statement again at most 16 times for the later lines of its directive; end the directive with }%% sooner"
+    );
+}

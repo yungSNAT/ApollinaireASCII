@@ -123,6 +123,8 @@ struct Held {
     line: usize,
     text: String,
     hold: Hold,
+    /// How many times the text has been read again for a later line.
+    rereads: usize,
 }
 
 /// Why a statement waits for later lines, and which of them can change how it reads.
@@ -274,6 +276,10 @@ const LINE_END: &str = "this tool does not read %%{ at the end of a line, as Mer
 /// The most text a statement may hold with the later lines its directive runs over, so one
 /// cannot make this reader rescan the whole input for each line.
 const MAX_DIRECTIVE: usize = 64 * 1024;
+/// The times a statement is read again for the later lines of its directive, so that the
+/// reading takes time in proportion to the input.
+const MAX_REREADS: usize = 16;
+const REREAD_LIMIT: &str = "this tool reads a statement again at most 16 times for the later lines of its directive; end the directive with }%% sooner";
 const LONG_DIRECTIVE: &str = "this tool reads a statement and the later lines of its directive over at most 64 KiB together; end the directive with }%% sooner";
 
 /// `text` with each directive Mermaid deletes cut out. A directive that needs a later line is
@@ -332,24 +338,29 @@ const EMPTY_CLICK: &str = "Mermaid reads no token for an empty call name or link
 impl Reader {
     /// Read one line, or hold it with the later lines a directive in it needs to be closed.
     fn line(&mut self, number: usize, line: &str) -> Result<()> {
-        let (number, line) = match self.held.take() {
+        let (number, line, rereads) = match self.held.take() {
             Some(mut held) => {
                 held.text.push('\n');
                 held.text.push_str(line);
                 if held.text.len() > MAX_DIRECTIVE {
                     return Err(format!("Line {}: {LONG_DIRECTIVE}", held.line));
                 }
-                // Until the arguments begin, any later line may be their first word; after,
-                // only a line with a `}%%` can close the directive, so the rest are not read
-                // again.
-                if matches!(held.hold, Hold::Unclosed) && !line.contains("}%%") {
+                // A blank line changes nothing. Until the arguments begin, any other line may
+                // be their first word; after, only a line with a `}%%` can close the
+                // directive. The rest are not read again.
+                if line.trim().is_empty()
+                    || (matches!(held.hold, Hold::Unclosed) && !line.contains("}%%"))
+                {
                     self.held = Some(held);
                     return Ok(());
                 }
-                (held.line, held.text)
+                if held.rereads == MAX_REREADS {
+                    return Err(format!("Line {}: {REREAD_LIMIT}", held.line));
+                }
+                (held.line, held.text, held.rereads + 1)
             }
             None if line.trim_start().starts_with("%%") => return Ok(()),
-            None => (number, line.to_owned()),
+            None => (number, line.to_owned(), 0),
         };
         let result = self.read(number, &line);
         if let Some(hold) = self.open.take() {
@@ -357,6 +368,7 @@ impl Reader {
                 line: number,
                 text: line,
                 hold,
+                rereads,
             });
             return Ok(());
         }
