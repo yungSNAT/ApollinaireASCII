@@ -99,31 +99,65 @@ fn composite_states_nest() {
 }
 
 #[test]
-fn a_state_named_as_mermaid_names_a_start_or_end_state_is_refused() {
-    // Mermaid gives each `[*]` the id `root_start` or `<composite>_start` (`_end` for an end),
-    // so a state of that name is that `[*]`, not a box of its own.
-    for source in [
-        "stateDiagram-v2\nroot_start --> B",
-        "stateDiagram-v2\nB --> root_end",
-        "stateDiagram-v2\nstate C {\nA --> B\n}\nC_start --> D",
-        "stateDiagram-v2\nstate C {\nA --> C_end\n}",
-        "stateDiagram-v2\nC_end --> D\nstate C {\nA --> B\n}",
+fn a_state_named_as_the_id_of_a_star_state_in_the_diagram_is_refused() {
+    // Mermaid gives each `[*]` the id `root_start` or `<composite>_start` (`_end` for an end)
+    // and keeps the first node of an id, so a state of that name beside that `[*]` is one state.
+    for (source, name) in [
+        ("stateDiagram-v2\n[*] --> A\nroot_start --> B", "root_start"),
+        ("stateDiagram-v2\nB --> [*]\nB --> root_end", "root_end"),
+        (
+            "stateDiagram-v2\nstate C {\n[*] --> A\n}\nC_start --> D",
+            "C_start",
+        ),
+        (
+            "stateDiagram-v2\nstate C {\nA --> [*]\nA --> C_end\n}",
+            "C_end",
+        ),
+        (
+            "stateDiagram-v2\nC_end --> D\nstate C {\nA --> [*]\n}",
+            "C_end",
+        ),
     ] {
-        let refusal = state_diagram(source).unwrap_err();
-        assert!(
-            refusal.contains("is the id Mermaid gives a [*] start or end state"),
-            "{source}: {refusal}"
+        assert_eq!(
+            state_diagram(source).unwrap_err(),
+            format!(
+                "{name} is the id Mermaid gives a [*] state in this diagram, so Mermaid draws {name} and that [*] as one state; name the state another way"
+            ),
+            "{source}"
         );
     }
-    assert_eq!(
-        state_diagram("stateDiagram-v2\nroot_start --> B\nstate C {\nC_end --> D\n}").unwrap_err(),
-        "C_end is the id Mermaid gives a [*] start or end state, so Mermaid draws it as [*]; name the state another way"
-    );
-    // Other names ending so are states: no composite or `root` precedes the suffix.
-    let drawn =
-        drawn("stateDiagram-v2\njob_start --> job_end\nstate C {\nA --> B\n}\nC_started --> D");
-    for name in ["job_start", "job_end", "C_started"] {
-        assert!(drawn.contains(name), "{drawn}");
+}
+
+#[test]
+fn a_state_named_as_a_star_id_the_diagram_does_not_hold_is_a_state() {
+    // With no such `[*]`, Mermaid draws a box, as for any other name.
+    for (source, names) in [
+        (
+            "stateDiagram-v2\nroot_start --> B",
+            &["root_start", "B"][..],
+        ),
+        ("stateDiagram-v2\nB --> root_end", &["root_end"]),
+        (
+            "stateDiagram-v2\nA --> [*]\nroot_start --> B",
+            &["root_start"],
+        ),
+        (
+            "stateDiagram-v2\nstate C {\nA --> B\n}\nC_start --> D\nE --> C_end",
+            &["C_start", "C_end"],
+        ),
+        (
+            "stateDiagram-v2\nroot_start --> B\nstate C {\n[*] --> A\nA --> C_end\n}",
+            &["root_start", "C_end"],
+        ),
+        (
+            "stateDiagram-v2\njob_start --> job_end\nstate C {\nA --> B\n}\nC_started --> D",
+            &["job_start", "job_end", "C_started"],
+        ),
+    ] {
+        let drawn = drawn(source);
+        for name in names {
+            assert!(drawn.contains(name), "{source}: {drawn}");
+        }
     }
 }
 

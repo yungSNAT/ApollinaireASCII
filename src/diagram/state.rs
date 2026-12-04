@@ -78,8 +78,8 @@ struct Reader {
     scopes: Vec<Scope>,
     /// The composite state each named state belongs to, `None` for the top level.
     homes: HashMap<String, Option<String>>,
-    /// The names of the composite states opened so far.
-    composites: HashSet<String>,
+    /// The ids Mermaid gives the `[*]` states drawn so far.
+    pseudo: HashSet<String>,
     states: usize,
     transitions: usize,
     entries: usize,
@@ -138,7 +138,11 @@ impl Reader {
     fn node(&mut self, number: usize, key: &str, label: &str) -> Result<usize> {
         // `[*]` is local to each composite, as Mermaid names it after the composite; its keys
         // are no state's name.
-        if !key.starts_with("[*]") {
+        if let Some(side) = key.strip_prefix("[*]") {
+            let side = if side.is_empty() { "start" } else { "end" };
+            let owner = self.owner().unwrap_or_else(|| "root".into());
+            self.pseudo.insert(format!("{owner}_{side}"));
+        } else {
             let here = self.owner();
             let home = self.homes.entry(key.to_owned()).or_insert(here.clone());
             if *home != here {
@@ -189,7 +193,6 @@ impl Reader {
                 "Line {number}: composite states nest at most {MAX_DEPTH} deep"
             ));
         }
-        self.composites.insert(name.to_owned());
         self.scopes.push(Scope {
             owner: Some((id, name.to_owned(), number)),
             ..Scope::default()
@@ -411,16 +414,16 @@ impl Reader {
         if top.nodes.is_empty() {
             return Err("A state diagram needs at least one state".into());
         }
-        // Mermaid names the `[*]` of the top level `root_start` or `root_end` and that of a
-        // composite `<name>_start` or `<name>_end`, so a state spelled so is that `[*]`.
-        let spelled = self.homes.keys().filter(|key| {
-            key.strip_suffix("_start")
-                .or_else(|| key.strip_suffix("_end"))
-                .is_some_and(|owner| owner == "root" || self.composites.contains(owner))
-        });
-        if let Some(key) = spelled.min() {
+        // Mermaid names each `[*]` `<composite or root>_start` or `_end` and keeps the first node
+        // of an id, so a state of that name beside that `[*]` is one state with it.
+        if let Some(key) = self
+            .homes
+            .keys()
+            .filter(|key| self.pseudo.contains(*key))
+            .min()
+        {
             return Err(format!(
-                "{key} is the id Mermaid gives a [*] start or end state, so Mermaid draws it as [*]; name the state another way"
+                "{key} is the id Mermaid gives a [*] state in this diagram, so Mermaid draws {key} and that [*] as one state; name the state another way"
             ));
         }
         Ok(Graph {
