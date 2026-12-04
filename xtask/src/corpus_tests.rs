@@ -150,6 +150,11 @@ fn the_corpus_fails_naming_a_first_word_with_no_diagram_though_its_family_has_on
     let pages = root.join("packages/mermaid/src/docs/syntax");
     fs::create_dir_all(root.join("e2e/rendering")).unwrap();
     fs::create_dir_all(&pages).unwrap();
+    fs::write(
+        root.join("e2e/rendering/a.spec.js"),
+        "t(`pie\n  \"a\" : 1`);\n",
+    )
+    .unwrap();
     fs::write(pages.join("p.md"), "```mermaid\npie\n```\n").unwrap();
     fs::remove_file(root.join("e2e/diagrams/all/graph.mmd")).unwrap();
     assert_eq!(corpus(root), Err("no graph diagrams found".into()));
