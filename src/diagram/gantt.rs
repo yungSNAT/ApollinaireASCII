@@ -249,6 +249,7 @@ fn click(number: usize, rest: &str, open: &mut Option<&'static str>) -> Result<(
 /// and a `}%%` after it closes the directive too.
 const UNCLOSED: &str = "Mermaid deletes a directive up to its first }%% or the end of the text, later lines included; end the directive with }%%";
 const WORD_DIRECTIVE: &str = "Mermaid ends a directive whose arguments start with a word after that word, leaving the rest of the arguments in the line; write the arguments in braces, as in %%{init: {}}%%";
+const LINE_END: &str = "this tool does not read %%{ at the end of a line, as Mermaid takes a word on the next line as the directive's name";
 /// The most text a directive may take over later lines, so one cannot make this reader rescan
 /// the whole input for each line.
 const MAX_DIRECTIVE: usize = 64 * 1024;
@@ -267,8 +268,11 @@ fn without_directives(
     while let Some((at, body)) = text
         .match_indices("%%{")
         .map(|(at, _)| (at, &text[at + 3..]))
-        .find(|(_, body)| body.trim_start().starts_with(word))
+        .find(|(_, body)| body.trim_start().is_empty() || body.trim_start().starts_with(word))
     {
+        if body.trim_start().is_empty() {
+            return Err(format!("Line {number}: {LINE_END}"));
+        }
         kept.push_str(&text[..at]);
         let args = body.trim_start().trim_start_matches(word).trim_start();
         let args = args.strip_prefix(':').map_or(args, str::trim_start);

@@ -584,6 +584,7 @@ fn gantt_reads_keywords_in_any_case_and_semicolons_as_mermaid_does() {
     let next = "this tool reads only a directive or a % comment after a click's last clause; put the rest on its own line";
     let unclosed_directive = "Mermaid deletes a directive up to its first }%% or the end of the text, later lines included; end the directive with }%%";
     let word_directive = "Mermaid ends a directive whose arguments start with a word after that word, leaving the rest of the arguments in the line; write the arguments in braces, as in %%{init: {}}%%";
+    let line_end = "this tool does not read %%{ at the end of a line, as Mermaid takes a word on the next line as the directive's name";
     let semicolon = "Mermaid ends a value or a task's metadata at a ;, so put each statement on its own line, or write #59; for a ; in text";
     for (source, message) in [
         // Mermaid ends the setting at `;` and reads `; T ` as a task's name.
@@ -738,6 +739,16 @@ fn gantt_reads_keywords_in_any_case_and_semicolons_as_mermaid_does() {
         (
             "gantt\n  inclusiveEndDates %%{init: a-b}%%",
             format!("Line 2: {word_directive}"),
+        ),
+        // Mermaid's `\s*` after `%%{` crosses the newline, so the next line's word is the
+        // directive's name.
+        (
+            "gantt\n  T :t, 2026-01-01, 1d\n  click t call f() %%{\n  X : {x}, 2026-01-05, 1d\n  section }%%\n  U :u, 2026-01-02, 1d",
+            format!("Line 3: {line_end}"),
+        ),
+        (
+            "gantt\n  inclusiveEndDates %%{  \n  title }%%\n  T :t, 2026-01-01, 1d",
+            format!("Line 2: {line_end}"),
         ),
         (
             "gantt\n  weekday monday ;",
