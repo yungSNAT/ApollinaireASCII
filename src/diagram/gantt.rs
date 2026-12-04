@@ -69,7 +69,7 @@ pub(super) fn gantt_fitted(source: &str, max_width: Option<usize>) -> Result<Fra
     };
     super::mermaid_lines(source, |number, line| reader.line(number, line))?;
     if let Some(held) = &reader.held {
-        return Err(format!("Line {}: {}", held.line, held.reason));
+        return Err(format!("Line {}: {}", held.line, held.hold.reason()));
     }
     if !reader.started {
         return Err("A Gantt chart starts with gantt".into());
@@ -114,7 +114,7 @@ struct Reader {
     tasks: Vec<Task>,
     /// Set while reading a line whose directive needs later lines: the refusal if they never
     /// come.
-    open: Option<&'static str>,
+    open: Option<Hold>,
     held: Option<Held>,
 }
 
@@ -122,7 +122,28 @@ struct Reader {
 struct Held {
     line: usize,
     text: String,
-    reason: &'static str,
+    hold: Hold,
+}
+
+/// Why a statement waits for later lines, and which of them can change how it reads.
+#[derive(Clone, Copy)]
+enum Hold {
+    /// The directive's arguments are not known yet: any word on a later line begins them.
+    Pending,
+    /// A word ended the line: only a `}%%` can follow it without an error.
+    Word,
+    /// Arguments in braces: only a line with a `}%%` can close the directive.
+    Unclosed,
+}
+
+impl Hold {
+    /// The refusal when the text ends first.
+    fn reason(self) -> &'static str {
+        match self {
+            Self::Word => WORD_DIRECTIVE,
+            Self::Pending | Self::Unclosed => UNCLOSED,
+        }
+    }
 }
 
 /// Keywords, in lower case, whose values Mermaid's lexer ends at a `;`.
@@ -182,7 +203,7 @@ fn accessibility(stmt: &str) -> Option<bool> {
 /// nothing but a `%` comment. Its
 /// `<callbackname>[^(]*`, `<callbackargs>[^)]*` and `<href>[^"]*` run over later lines until
 /// the `(`, `)` or `"` comes.
-fn click(number: usize, rest: &str, open: &mut Option<&'static str>) -> Result<()> {
+fn click(number: usize, rest: &str, open: &mut Option<Hold>) -> Result<()> {
     let refuse = |message: &str| Err(format!("Line {number}: {message}"));
     let rest = without_directives(number, rest, open)?;
     let rest = rest.trim_start();
@@ -258,11 +279,7 @@ const LONG_DIRECTIVE: &str = "this tool reads a directive over at most 64 KiB of
 /// `text` with each directive Mermaid deletes cut out. A directive that needs a later line is
 /// recorded in `open` as the refusal for a text that ends first, and what is left of `text`
 /// is then not read.
-fn without_directives(
-    number: usize,
-    text: &str,
-    open: &mut Option<&'static str>,
-) -> Result<String> {
+fn without_directives(number: usize, text: &str, open: &mut Option<Hold>) -> Result<String> {
     let word = |c: char| c.is_ascii_alphanumeric() || c == '_';
     let (mut kept, mut text) = (String::new(), text);
     while let Some((at, body)) = text
@@ -279,7 +296,7 @@ fn without_directives(
         if args.starts_with(word) {
             let tail = args.trim_start_matches(word).trim_start();
             if tail.is_empty() {
-                *open = Some(WORD_DIRECTIVE);
+                *open = Some(Hold::Word);
                 return Ok(String::new());
             }
             let Some(after) = tail.strip_prefix("}%%") else {
@@ -289,7 +306,11 @@ fn without_directives(
             continue;
         }
         let Some(end) = body.find("}%%") else {
-            *open = Some(UNCLOSED);
+            *open = Some(if args.is_empty() {
+                Hold::Pending
+            } else {
+                Hold::Unclosed
+            });
             return Ok(String::new());
         };
         text = &body[end + 3..];
@@ -318,8 +339,10 @@ impl Reader {
                 if held.text.len() > MAX_DIRECTIVE {
                     return Err(format!("Line {}: {LONG_DIRECTIVE}", held.line));
                 }
-                // Only a line with a `}%%` can close it, so the rest are not read again.
-                if held.reason == UNCLOSED && !line.contains("}%%") {
+                // Until the arguments begin, any later line may be their first word; after,
+                // only a line with a `}%%` can close the directive, so the rest are not read
+                // again.
+                if matches!(held.hold, Hold::Unclosed) && !line.contains("}%%") {
                     self.held = Some(held);
                     return Ok(());
                 }
@@ -329,11 +352,11 @@ impl Reader {
             None => (number, line.to_owned()),
         };
         let result = self.read(number, &line);
-        if let Some(reason) = self.open.take() {
+        if let Some(hold) = self.open.take() {
             self.held = Some(Held {
                 line: number,
                 text: line,
-                reason,
+                hold,
             });
             return Ok(());
         }

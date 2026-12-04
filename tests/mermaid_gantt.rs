@@ -722,6 +722,16 @@ fn gantt_reads_keywords_in_any_case_and_semicolons_as_mermaid_does() {
             "gantt\n  T :t, 2026-01-01, 1d\n  click t call f() %%{init: foo",
             format!("Line 3: {word_directive}"),
         ),
+        // A name that ends the line takes the next line's word as its arguments, and a word
+        // ends the directive without a `}%%`.
+        (
+            "gantt\n  T :t, 2026-01-01, 1d\n  click t call f() %%{init:\n  foo\n  U :u, 2026-01-02, 1d",
+            format!("Line 3: {word_directive}"),
+        ),
+        (
+            "gantt\n  inclusiveEndDates %%{init\n\n  foo\n  T :t, 2026-01-01, 1d",
+            format!("Line 2: {word_directive}"),
+        ),
         (
             "gantt\n  T :t, 2026-01-01, 1d\n  click t call f() %%{init: foo\n  bar}%%",
             format!("Line 3: {word_directive}"),
