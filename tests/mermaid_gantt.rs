@@ -496,7 +496,7 @@ fn gantt_reads_keywords_in_any_case_and_semicolons_as_mermaid_does() {
             "T :t, 2026-01-01, 1d\n  V :2026-01-03, 1d",
         ),
         (
-            "T :t, 2026-01-01, 1d\n  click t call f() %%{init:\n  foo }%%\n  click t href \"x\" %%{wrap}%% call f(a)",
+            "T :t, 2026-01-01, 1d\n  click t call f() %%{init:\n  foo }%%\n  click t href \"x\" %%{init: {}}%% call f(a)",
             "T :t, 2026-01-01, 1d",
         ),
         (
