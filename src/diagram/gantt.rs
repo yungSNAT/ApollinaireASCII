@@ -271,10 +271,10 @@ fn click(number: usize, rest: &str, open: &mut Option<Hold>) -> Result<()> {
 const UNCLOSED: &str = "Mermaid deletes a directive up to its first }%% or the end of the text, later lines included; end the directive with }%%";
 const WORD_DIRECTIVE: &str = "Mermaid ends a directive whose arguments start with a word after that word, leaving the rest of the arguments in the line; write the arguments in braces, as in %%{init: {}}%%";
 const LINE_END: &str = "this tool does not read %%{ at the end of a line, as Mermaid takes a word on the next line as the directive's name";
-/// The most text a directive may take over later lines, so one cannot make this reader rescan
-/// the whole input for each line.
+/// The most text a statement may hold with the later lines its directive runs over, so one
+/// cannot make this reader rescan the whole input for each line.
 const MAX_DIRECTIVE: usize = 64 * 1024;
-const LONG_DIRECTIVE: &str = "this tool reads a directive over at most 64 KiB of later lines; end the directive with }%% sooner";
+const LONG_DIRECTIVE: &str = "this tool reads a statement and the later lines of its directive over at most 64 KiB together; end the directive with }%% sooner";
 
 /// `text` with each directive Mermaid deletes cut out. A directive that needs a later line is
 /// recorded in `open` as the refusal for a text that ends first, and what is left of `text`

@@ -817,14 +817,20 @@ fn gantt_reads_keywords_in_any_case_and_semicolons_as_mermaid_does() {
 }
 
 #[test]
-fn a_directive_over_later_lines_is_read_up_to_64_kib() {
-    let chart = |filler: usize| {
-        let lines = "x\n".repeat(filler);
-        format!("gantt\n  T :t, 2026-01-01, 1d\n  click t call f() %%{{init: {{\n{lines}}}}}%%")
+fn a_directive_is_read_over_a_statement_and_its_later_lines_of_at_most_64_kib_together() {
+    // The bound is on the held text: the statement's own line, then a newline and each later
+    // line. Here the later lines are a line of `x` and the closing `}}%%`.
+    let chart = |own: usize, held: usize| {
+        let head = format!("  click t call f() {}%%{{init: {{", " ".repeat(own));
+        let filler = held - head.len() - "\n\n}}%%".len();
+        format!(
+            "gantt\n  T :t, 2026-01-01, 1d\n{head}\n{}\n}}}}%%",
+            "x".repeat(filler)
+        )
     };
-    assert!(gantt(&chart(1000)).is_ok());
-    assert_eq!(
-        gantt(&chart(40_000)).unwrap_err(),
-        "Line 3: this tool reads a directive over at most 64 KiB of later lines; end the directive with }%% sooner"
-    );
+    let refusal = "Line 3: this tool reads a statement and the later lines of its directive over at most 64 KiB together; end the directive with }%% sooner";
+    for own in [0, 65_000] {
+        assert!(gantt(&chart(own, 65_536)).is_ok(), "{own}");
+        assert_eq!(gantt(&chart(own, 65_537)).unwrap_err(), refusal, "{own}");
+    }
 }
