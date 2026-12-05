@@ -21,6 +21,7 @@ pub(super) fn parse_with_ids(source: &str) -> Result<(ArchDoc, HashMap<String, E
     let mut header_line: Option<usize> = None;
     let mut scanner = MermaidScanner::default();
     let mut builder = ArchBuilder::new();
+    let mut lines = Vec::new();
 
     mermaid_lines(source, |number, raw| {
         let Some(line) = scanner.next_line(number, raw, header_line.is_some())? else {
@@ -35,14 +36,37 @@ pub(super) fn parse_with_ids(source: &str) -> Result<(ArchDoc, HashMap<String, E
             }
             header_line = Some(number);
             let rest = rest.trim();
-            if rest.is_empty() {
-                return Ok(());
+            if !rest.is_empty() {
+                lines.push((number, rest.to_owned()));
             }
-            return parse_line(number, rest, &mut builder);
+            return Ok(());
         }
-        parse_line(number, line, &mut builder)
+        lines.push((number, line.to_owned()));
+        Ok(())
     })?;
     scanner.finish()?;
+    // Mermaid adds the groups, then the services and junctions, then the edges and alignments,
+    // whatever their order in the source.
+    lines.sort_by_key(|(number, line)| {
+        let starts = |word| {
+            Cursor {
+                src: line,
+                at: 0,
+                number: *number,
+            }
+            .take_keyword(word)
+        };
+        if starts("group") {
+            0
+        } else if starts("service") || starts("junction") {
+            1
+        } else {
+            2
+        }
+    });
+    for (number, line) in &lines {
+        parse_line(*number, line, &mut builder)?;
+    }
 
     let first = header_line.ok_or("An architecture diagram is empty")?;
     if builder.groups.is_empty() && builder.nodes.is_empty() {

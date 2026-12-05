@@ -272,6 +272,6 @@ mod tests {
             assert_eq!(structure(&source), expected, "{source}");
             checked += 1;
         }
-        assert_eq!(checked, 85);
+        assert_eq!(checked, 90);
     }
 }

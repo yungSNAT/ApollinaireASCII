@@ -1390,3 +1390,46 @@ architecture-beta
 service a[ ]
 @@@@ expected
 service a "" in=-
+@@@@ source
+architecture-beta
+align row a b
+service a
+service b
+@@@@ expected
+service a "a" in=-
+service b "b" in=-
+align row a b
+@@@@ source
+architecture-beta
+a:R -- L:b
+service a
+service b
+@@@@ expected
+service a "a" in=-
+service b "b" in=-
+edge a:R -""- L:b
+@@@@ source
+architecture-beta
+service a in g
+group g
+@@@@ expected
+group g "" in=-
+service a "a" in=g
+@@@@ source
+architecture-beta
+service a	in	g
+group g
+@@@@ expected
+group g "" in=-
+service a "a" in=g
+@@@@ source
+architecture-beta
+junction j in g
+service a
+j:R -- L:a
+group g
+@@@@ expected
+group g "" in=-
+service a "a" in=-
+junction j in=g
+edge j:R -""- L:a
