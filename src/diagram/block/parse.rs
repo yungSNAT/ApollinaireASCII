@@ -14,24 +14,17 @@ pub(super) struct ParsedNode {
     pub(super) dirs: Vec<&'static str>,
 }
 
-const SHAPES: &[(&str, &[&str])] = &[
-    ("(((", &[")))"]),
-    ("((", &["))"]),
-    ("(-", &["-)"]),
-    ("([", &["])"]),
-    ("[[", &["]]"]),
-    ("[(", &[")]"]),
-    ("[|", &["|]"]),
-    ("[\\", &["\\]", "/]"]),
-    ("[/", &["/]", "\\]"]),
-    ("{{", &["}}"]),
-    (")))", &["((("]),
-    ("))", &["(("]),
-    (")", &["("]),
-    ("(", &[")"]),
-    ("{", &["}"]),
-    (">", &["]"]),
-    ("[", &["]"]),
+const OPENERS: &[&str] = &[
+    "(((", "((", "(-", "([", "[[", "[(", "[|", "[\\", "[/", "{{", ")))", "))", ")", "(", "{", ">",
+    "[",
+];
+
+/// Shape endings in the order Mermaid's block lexer tries them; as there, any ending closes any
+/// opening, and a pair Mermaid has no shape for is drawn as a plain box. `|]` is kept for the
+/// `[|` opening.
+const CLOSERS: &[&str] = &[
+    "(((", ")))", "))", "}}", "}", "(-", "-)", "((", "]]", "(", "])", "\\]", "/]", ")]", ")", "]>",
+    "]", "|]",
 ];
 
 fn is_id_byte(b: u8) -> bool {
@@ -88,12 +81,10 @@ pub(super) fn parse_node(cur: &mut Cursor<'_>, allow_span: bool) -> Result<Parse
         dirs = parse_dirs(cur)?;
         label = Some(text);
         explicit_label = true;
-    } else if let Some(&(opener, closers)) =
-        SHAPES.iter().find(|&&(d, _)| cur.rest().starts_with(d))
-    {
+    } else if let Some(opener) = OPENERS.iter().find(|&&d| cur.rest().starts_with(d)) {
         cur.at += opener.len();
         let text = read_quoted_label(cur)?;
-        let closer = closers
+        let closer = CLOSERS
             .iter()
             .find(|&&d| cur.rest().starts_with(d))
             .ok_or_else(|| format!("Line {number}: unclosed block shape on `{id}`"))?;
