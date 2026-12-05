@@ -44,7 +44,7 @@ fn block_fixtures_match_their_golden_drawings() {
         assert_eq!(drawn, expected, "{}", path.display());
         checked += 1;
     }
-    assert_eq!(checked, 3);
+    assert_eq!(checked, 4);
 }
 
 fn assert_ascii(frame: &Frame) {
@@ -418,7 +418,7 @@ fn block_enforces_bounds_brackets_tabs_ids_and_eof_directives() {
             "composite",
         ),
         ("block-beta\n  a\n  a --- a", "to itself"),
-        ("block-beta\n  a[\"hi\"))", "unclosed block shape"),
+        ("block-beta\n  a[\"hi\"x", "unclosed block shape"),
         (
             "block-beta\n  %%{init: {\"theme\":\"dark\"}\n  a",
             "unclosed directive",
