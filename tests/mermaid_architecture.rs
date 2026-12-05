@@ -373,6 +373,11 @@ fn architecture_wraps_titles_validates_arrows_groups_tabs_and_bounds() {
     ] {
         assert!(architecture(arrow).is_ok(), "{arrow}");
     }
+    assert!(
+        architecture("architecture-beta\n  service a\n  service b\n  a:R - L:b")
+            .unwrap_err()
+            .contains("expected `--`")
+    );
 
     assert!(
         architecture(
