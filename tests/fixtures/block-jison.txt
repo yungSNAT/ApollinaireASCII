@@ -2967,3 +2967,24 @@ block-beta
 a(("x"|]
 @@@@ expected
 ERROR
+@@@@ source
+block-beta
+a <-- "lbl" --> b
+@@@@ expected
+block a "a"
+block b "b"
+edge a -> b "lbl" none arrow solid
+@@@@ source
+block-beta
+a -- "lbl" <--> b
+@@@@ expected
+block a "a"
+block b "b"
+edge a -> b "lbl" arrow arrow solid
+@@@@ source
+block-beta
+a == "lbl" --> b
+@@@@ expected
+block a "a"
+block b "b"
+edge a -> b "lbl" none arrow solid

@@ -225,14 +225,11 @@ pub(super) fn try_parse_link(cur: &mut Cursor<'_>) -> Result<Option<ParsedLink>>
                 return Err(format!("Line {number}: expected closing link after label"));
             };
             cur.at += end_tok.len;
+            // As in Mermaid's block grammar, the closing link sets both ends and the stroke.
             return Ok(Some(ParsedLink {
-                tail: tok.tail,
+                tail: end_tok.tail,
                 head: end_tok.head,
-                stroke: if tok.stroke == Stroke::Solid {
-                    end_tok.stroke
-                } else {
-                    tok.stroke
-                },
+                stroke: end_tok.stroke,
                 label,
                 invisible: false,
             }));
