@@ -76,7 +76,7 @@ block
   columns auto
   s1[\"sq\"] s2(\"rd\") s3((\"cr\")) s4(((\"dc\"))) s5([\"st\"]) s6[[\"sb\"]] s7[(\"db\")]
   s8>\"fl\"] s9{\"di\"} s10{{\"hx\"}} s11[/\"p1\"/] s12[\\\"p2\"\\] s13[/\"t1\"\\] s14[\\\"t2\"/]
-  s15[|\"pl\"|] s16(-\"c1\"-) s17)\"c2\"( s18))\"c3\"(( s19(\"c4\")
+  s15[|\"pl\"] s16(-\"c1\"-) s17)\"c2\"( s18))\"c3\"(( s19(\"c4\")
   a1<[\"up\"]>(up) a2<[\"lf\"]>(left) a3<[\"rt\"]>(right) a4<[\"dn\"]>(down) a5<[\"xy\"]>(x, y) a6<[\"   \"]>(y)
   id2.1[\"100%% valid\"] %% trailing comment
   classDef hl fill:#969;

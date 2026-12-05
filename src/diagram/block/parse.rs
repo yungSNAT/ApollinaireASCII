@@ -14,17 +14,17 @@ pub(super) struct ParsedNode {
     pub(super) dirs: Vec<&'static str>,
 }
 
+/// Shape openings Mermaid's block lexer reads; it tries `))` before `)))`, so `)))` opens nothing.
 const OPENERS: &[&str] = &[
-    "(((", "((", "(-", "([", "[[", "[(", "[|", "[\\", "[/", "{{", ")))", "))", ")", "(", "{", ">",
+    "(((", "((", "(-", "-)", "([", "[[", "[(", "[|", "[\\", "[/", "{{", "))", ")", "(", "{", ">",
     "[",
 ];
 
 /// Shape endings in the order Mermaid's block lexer tries them; as there, any ending closes any
-/// opening, and a pair Mermaid has no shape for is drawn as a plain box. `|]` is kept for the
-/// `[|` opening.
+/// opening, and a pair Mermaid has no shape for is drawn as a plain box.
 const CLOSERS: &[&str] = &[
     "(((", ")))", "))", "}}", "}", "(-", "-)", "((", "]]", "(", "])", "\\]", "/]", ")]", ")", "]>",
-    "]", "|]",
+    "]",
 ];
 
 fn is_id_byte(b: u8) -> bool {

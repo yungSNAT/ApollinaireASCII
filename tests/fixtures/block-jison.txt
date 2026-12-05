@@ -2894,3 +2894,76 @@ a	b
 @@@@ expected
 block a "a"
 block b "b"
+@@@@ source
+block-beta
+  a0x0-)"Label 0"(((
+  a0x1-)"Label 1")))
+  a0x2-)"Label 2"))
+  a0x3-)"Label 3"}}
+  a0x4-)"Label 4"}
+  a0x5-)"Label 5"(-
+  a0x6-)"Label 6"-)
+  a0x7-)"Label 7"((
+  a0x8-)"Label 8"]]
+  a0x9-)"Label 9"(
+  a0x10-)"Label 10"])
+  a0x11-)"Label 11"\]
+  a0x12-)"Label 12"/]
+  a0x13-)"Label 13")]
+  a0x14-)"Label 14")
+  a0x15-)"Label 15"]>
+  a0x16-)"Label 16"]
+@@@@ expected
+block a0x0 "Label 0"
+block a0x1 "Label 1"
+block a0x2 "Label 2"
+block a0x3 "Label 3"
+block a0x4 "Label 4"
+block a0x5 "Label 5"
+block a0x6 "Label 6"
+block a0x7 "Label 7"
+block a0x8 "Label 8"
+block a0x9 "Label 9"
+block a0x10 "Label 10"
+block a0x11 "Label 11"
+block a0x12 "Label 12"
+block a0x13 "Label 13"
+block a0x14 "Label 14"
+block a0x15 "Label 15"
+block a0x16 "Label 16"
+@@@@ source
+block-beta
+  a14x0)))"Label 0"(((
+  a14x1)))"Label 1")))
+  a14x2)))"Label 2"))
+  a14x3)))"Label 3"}}
+  a14x4)))"Label 4"}
+  a14x5)))"Label 5"(-
+  a14x6)))"Label 6"-)
+  a14x7)))"Label 7"((
+  a14x8)))"Label 8"]]
+  a14x9)))"Label 9"(
+  a14x10)))"Label 10"])
+  a14x11)))"Label 11"\]
+  a14x12)))"Label 12"/]
+  a14x13)))"Label 13")]
+  a14x14)))"Label 14")
+  a14x15)))"Label 15"]>
+  a14x16)))"Label 16"]
+@@@@ expected
+ERROR
+@@@@ source
+block-beta
+a[|"x"|]
+@@@@ expected
+ERROR
+@@@@ source
+block-beta
+a["x"|]
+@@@@ expected
+ERROR
+@@@@ source
+block-beta
+a(("x"|]
+@@@@ expected
+ERROR
