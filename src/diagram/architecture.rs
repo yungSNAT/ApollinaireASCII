@@ -188,3 +188,90 @@ impl ArchBuilder {
         false
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fmt::Write;
+
+    /// The parse of an architecture diagram as neutral lines: the title, each group, service and
+    /// junction with its parent, each edge with its ends (`group:<id>` for an end that is a
+    /// group), sides, arrows and label, then each alignment.
+    fn structure(source: &str) -> String {
+        let Ok((doc, by_id)) = parse::parse_with_ids(source) else {
+            return "ERROR\n".into();
+        };
+        let mut groups = vec![String::new(); doc.groups.len()];
+        let mut nodes = vec![String::new(); doc.nodes.len()];
+        for (id, entry) in &by_id {
+            match *entry {
+                Entry::Group(idx) => groups[idx].clone_from(id),
+                Entry::Node(idx) => nodes[idx].clone_from(id),
+            }
+        }
+        let parent = |p: Option<usize>| p.map_or("-", |g| groups[g].as_str());
+        let mut out = String::new();
+        if let Some(title) = &doc.title {
+            writeln!(out, "title: {title}").unwrap();
+        }
+        for (group, id) in doc.groups.iter().zip(&groups) {
+            let title = group.title.as_deref().unwrap_or_default();
+            writeln!(out, "group {id} \"{title}\" in={}", parent(group.parent)).unwrap();
+        }
+        for (node, id) in doc.nodes.iter().zip(&nodes).filter(|(n, _)| !n.junction) {
+            let title = &node.title;
+            writeln!(out, "service {id} \"{title}\" in={}", parent(node.parent)).unwrap();
+        }
+        for (node, id) in doc.nodes.iter().zip(&nodes).filter(|(n, _)| n.junction) {
+            writeln!(out, "junction {id} in={}", parent(node.parent)).unwrap();
+        }
+        let end = |entry: Entry| match entry {
+            Entry::Group(idx) => format!("group:{}", groups[idx]),
+            Entry::Node(idx) => nodes[idx].clone(),
+        };
+        let side = |side: Side| match side {
+            Side::Left => 'L',
+            Side::Right => 'R',
+            Side::Top => 'T',
+            Side::Bottom => 'B',
+        };
+        for edge in &doc.edges {
+            writeln!(
+                out,
+                "edge {}:{} {}-\"{}\"-{} {}:{}",
+                end(edge.from),
+                side(edge.from_side),
+                if edge.tail.is_some() { "<" } else { "" },
+                edge.label,
+                if edge.head.is_some() { ">" } else { "" },
+                side(edge.to_side),
+                end(edge.to)
+            )
+            .unwrap();
+        }
+        for align in &doc.aligns {
+            let axis = match align.axis {
+                AlignAxis::Row => "row",
+                AlignAxis::Column => "column",
+            };
+            let members: Vec<&str> = align.members.iter().map(|&m| nodes[m].as_str()).collect();
+            writeln!(out, "align {axis} {}", members.join(" ")).unwrap();
+        }
+        out
+    }
+
+    /// Each diagram in `tests/fixtures/architecture-langium.txt` parses to the structure Mermaid's
+    /// own grammar gives it; the file says how those were made and which diagrams are left out.
+    #[test]
+    fn parse_matches_mermaids_grammar() {
+        let fixture = include_str!("../../tests/fixtures/architecture-langium.txt");
+        let mut checked = 0;
+        for block in fixture.split("@@@@ source\n").skip(1) {
+            let (source, expected) = block.split_once("@@@@ expected\n").unwrap();
+            let source = source.replace("\\r\n", "\r\n");
+            assert_eq!(structure(&source), expected, "{source}");
+            checked += 1;
+        }
+        assert_eq!(checked, 102);
+    }
+}

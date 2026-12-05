@@ -10,12 +10,18 @@ use super::{
     MAX_EDGES, NodeData,
 };
 use crate::Result;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 pub(super) fn parse(source: &str) -> Result<ArchDoc> {
+    parse_with_ids(source).map(|(doc, _)| doc)
+}
+
+/// The parse, with each group, service and junction by its identifier.
+pub(super) fn parse_with_ids(source: &str) -> Result<(ArchDoc, HashMap<String, Entry>)> {
     let mut header_line: Option<usize> = None;
     let mut scanner = MermaidScanner::default();
     let mut builder = ArchBuilder::new();
+    let mut lines = Vec::new();
 
     mermaid_lines(source, |number, raw| {
         let Some(line) = scanner.next_line(number, raw, header_line.is_some())? else {
@@ -30,14 +36,37 @@ pub(super) fn parse(source: &str) -> Result<ArchDoc> {
             }
             header_line = Some(number);
             let rest = rest.trim();
-            if rest.is_empty() {
-                return Ok(());
+            if !rest.is_empty() {
+                lines.push((number, rest.to_owned()));
             }
-            return parse_line(number, rest, &mut builder);
+            return Ok(());
         }
-        parse_line(number, line, &mut builder)
+        lines.push((number, line.to_owned()));
+        Ok(())
     })?;
     scanner.finish()?;
+    // Mermaid adds the groups, then the services and junctions, then the edges and alignments,
+    // whatever their order in the source.
+    lines.sort_by_key(|(number, line)| {
+        let starts = |word| {
+            Cursor {
+                src: line,
+                at: 0,
+                number: *number,
+            }
+            .take_keyword(word)
+        };
+        if starts("group") {
+            0
+        } else if starts("service") || starts("junction") {
+            1
+        } else {
+            2
+        }
+    });
+    for (number, line) in &lines {
+        parse_line(*number, line, &mut builder)?;
+    }
 
     let first = header_line.ok_or("An architecture diagram is empty")?;
     if builder.groups.is_empty() && builder.nodes.is_empty() {
@@ -45,13 +74,14 @@ pub(super) fn parse(source: &str) -> Result<ArchDoc> {
             "Line {first}: an architecture diagram needs at least one group, service or junction"
         ));
     }
-    Ok(ArchDoc {
+    let doc = ArchDoc {
         title: builder.title,
         groups: builder.groups,
         nodes: builder.nodes,
         edges: builder.edges,
         aligns: builder.aligns,
-    })
+    };
+    Ok((doc, builder.by_id))
 }
 
 fn take_id(cur: &mut Cursor<'_>) -> Result<String> {
@@ -68,7 +98,10 @@ fn take_id(cur: &mut Cursor<'_>) -> Result<String> {
     if id.is_empty() || id.starts_with('-') || id.ends_with('-') {
         return Err(format!("Line {number}: expected architecture identifier"));
     }
-    if matches!(id, "align" | "row" | "column") {
+    if matches!(
+        id,
+        "align" | "row" | "column" | "group" | "service" | "junction" | "in"
+    ) {
         return Err(format!("Line {number}: `{id}` is a reserved keyword"));
     }
     Ok(id.to_owned())
@@ -145,6 +178,9 @@ fn read_quoted_string(cur: &mut Cursor<'_>) -> Result<String> {
 fn read_bracket_title(cur: &mut Cursor<'_>) -> Result<String> {
     let number = cur.number;
     cur.at += 1;
+    if cur.rest().starts_with(']') {
+        return Err(format!("Line {number}: a `[title]` cannot be empty"));
+    }
     let text = if cur.rest().starts_with(['"', '\'']) {
         let s = read_quoted_string(cur)?;
         if !cur.rest().starts_with(']') {
@@ -322,32 +358,48 @@ fn resolve_endpoint(
 
 fn parse_edge(cur: &mut Cursor<'_>, builder: &mut ArchBuilder) -> Result<()> {
     let number = cur.number;
+    // As in Mermaid's grammar, spaces may separate any 2 parts of an edge, and `<` or `>` at
+    // either end is an arrow into that end.
+    let group = |cur: &mut Cursor<'_>| {
+        cur.skip_ws();
+        let found = cur.rest().starts_with("{group}");
+        if found {
+            cur.at += "{group}".len();
+        }
+        cur.skip_ws();
+        found
+    };
+    let arrow = |cur: &mut Cursor<'_>| {
+        cur.skip_ws();
+        let found = cur.rest().starts_with(['<', '>']);
+        if found {
+            cur.at += 1;
+        }
+        cur.skip_ws();
+        found.then_some(EndMark::Arrow)
+    };
     let lhs_id = take_id(cur)?;
-    let lhs_group = cur.rest().starts_with("{group}");
-    if lhs_group {
-        cur.at += "{group}".len();
-    }
+    let lhs_group = group(cur);
     if !cur.rest().starts_with(':') {
         return Err(format!("Line {number}: expected `:` before port direction"));
     }
     cur.at += 1;
+    cur.skip_ws();
     let from_side = parse_side(number, cur.rest().as_bytes().first().copied())?;
     cur.at += 1;
-
-    cur.skip_ws();
-    let tail = if cur.rest().starts_with('<') {
-        cur.at += 1;
-        Some(EndMark::Arrow)
-    } else {
-        None
-    };
+    let tail = arrow(cur);
 
     let label = if cur.rest().starts_with("--") {
         cur.at += 2;
         String::new()
-    } else if cur.rest().starts_with("-[") {
+    } else if cur.rest().starts_with('-') {
         cur.at += 1;
+        cur.skip_ws();
+        if !cur.rest().starts_with('[') {
+            return Err(format!("Line {number}: expected `--` or `-[label]-`"));
+        }
         let text = read_bracket_title(cur)?;
+        cur.skip_ws();
         if !cur.rest().starts_with('-') {
             return Err(format!("Line {number}: expected `-` after edge label"));
         }
@@ -357,25 +409,17 @@ fn parse_edge(cur: &mut Cursor<'_>, builder: &mut ArchBuilder) -> Result<()> {
         return Err(format!("Line {number}: expected `--` or `-[label]-`"));
     };
 
-    let head = if cur.rest().starts_with('>') {
-        cur.at += 1;
-        Some(EndMark::Arrow)
-    } else {
-        None
-    };
-
-    cur.skip_ws();
+    let head = arrow(cur);
     let to_side = parse_side(number, cur.rest().as_bytes().first().copied())?;
     cur.at += 1;
+    cur.skip_ws();
     if !cur.rest().starts_with(':') {
         return Err(format!("Line {number}: expected `:` after port direction"));
     }
     cur.at += 1;
+    cur.skip_ws();
     let rhs_id = take_id(cur)?;
-    let rhs_group = cur.rest().starts_with("{group}");
-    if rhs_group {
-        cur.at += "{group}".len();
-    }
+    let rhs_group = group(cur);
     expect_eol(cur)?;
 
     let from = resolve_endpoint(builder, number, &lhs_id, lhs_group)?;

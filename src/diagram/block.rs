@@ -216,7 +216,8 @@ impl Builder {
                 self.nodes[idx].label = label;
                 self.nodes[idx].explicit_label = true;
             }
-            if !parsed.dirs.is_empty() {
+            // A block arrow keeps the directions it was first given, as in Mermaid.
+            if self.nodes[idx].dirs.is_empty() {
                 self.nodes[idx].dirs = parsed.dirs;
             }
             return Ok(idx);
@@ -238,6 +239,11 @@ impl Builder {
 }
 
 fn parse(source: &str) -> Result<BlockDoc> {
+    parse_with_ids(source).map(|(doc, _)| doc)
+}
+
+/// The parse, with the index of each named block by its identifier.
+fn parse_with_ids(source: &str) -> Result<(BlockDoc, HashMap<String, usize>)> {
     let mut header_line: Option<usize> = None;
     let mut scanner = MermaidScanner::default();
     let mut builder = Builder::new();
@@ -284,11 +290,12 @@ fn parse(source: &str) -> Result<BlockDoc> {
         ));
     }
     let root = builder.stack.pop().expect("root scope").1;
-    Ok(BlockDoc {
+    let doc = BlockDoc {
         nodes: builder.nodes,
         edges: builder.edges,
         root,
-    })
+    };
+    Ok((doc, builder.by_id))
 }
 
 fn is_style_statement(stmt: &str) -> bool {
@@ -453,5 +460,97 @@ fn parse_statement(number: usize, stmt: &str, builder: &mut Builder) -> Result<(
             };
             link = next_link;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fmt::Write;
+
+    /// The parse of a block diagram as neutral lines: the top-level `columns`, each block, space
+    /// and composite in order (a composite's contents indented below it), then each edge with its
+    /// ends, label, end marks and stroke. A composite with no name shows `-`.
+    fn structure(source: &str) -> String {
+        let Ok((doc, by_id)) = parse_with_ids(source) else {
+            return "ERROR\n".into();
+        };
+        let mut ids = vec!["-".to_owned(); doc.nodes.len()];
+        for (id, &idx) in &by_id {
+            ids[idx].clone_from(id);
+        }
+        let mut out = String::new();
+        if let Some(Columns::Fixed(n)) = doc.root.columns {
+            writeln!(out, "columns={n}").unwrap();
+        }
+        items(&doc, &doc.root.items, 0, &ids, &mut out);
+        let mark = |mark: Option<EndMark>| match mark {
+            None => "none",
+            Some(EndMark::Arrow) => "arrow",
+            Some(EndMark::Circle) => "circle",
+            Some(EndMark::Cross) => "cross",
+        };
+        for edge in &doc.edges {
+            let stroke = match edge.stroke {
+                Stroke::Solid => "solid",
+                Stroke::Dotted => "dotted",
+                Stroke::Thick => "thick",
+            };
+            writeln!(
+                out,
+                "edge {} -> {} \"{}\" {} {} {stroke}",
+                ids[edge.from],
+                ids[edge.to],
+                edge.label,
+                mark(edge.tail),
+                mark(edge.head)
+            )
+            .unwrap();
+        }
+        out
+    }
+
+    fn items(doc: &BlockDoc, items_: &[Item], depth: usize, ids: &[String], out: &mut String) {
+        let pad = "  ".repeat(depth);
+        for item in items_ {
+            let (kind, idx, scope) = match item {
+                Item::Space => {
+                    writeln!(out, "{pad}space").unwrap();
+                    continue;
+                }
+                Item::Node(idx) => ("block", *idx, None),
+                Item::Composite(scope) => ("composite", scope.box_node.unwrap(), Some(scope)),
+            };
+            let node = &doc.nodes[idx];
+            write!(out, "{pad}{kind} {} \"{}\"", ids[idx], node.label).unwrap();
+            if node.span != 1 {
+                write!(out, " span={}", node.span).unwrap();
+            }
+            if !node.dirs.is_empty() {
+                write!(out, " dirs={}", node.dirs.join(",")).unwrap();
+            }
+            if let Some(Some(Columns::Fixed(n))) = scope.map(|s| s.columns) {
+                write!(out, " columns={n}").unwrap();
+            }
+            out.push('\n');
+            if let Some(scope) = scope {
+                items(doc, &scope.items, depth + 1, ids, out);
+            }
+        }
+    }
+
+    /// Each block diagram in `tests/fixtures/block-jison.txt` parses to the structure Mermaid's
+    /// own grammar gives it; the file says how those were made and which diagrams are left out.
+    #[test]
+    fn parse_matches_mermaids_grammar() {
+        let fixture = include_str!("../../tests/fixtures/block-jison.txt");
+        let mut checked = 0;
+        for block in fixture.split("@@@@ source\n").skip(1) {
+            let (source, expected) = block.split_once("@@@@ expected\n").unwrap();
+            let source = source.replace("\\r\n", "\r\n");
+            assert_eq!(structure(&source), expected, "{source}");
+            checked += 1;
+        }
+        assert_eq!(checked, 176);
     }
 }

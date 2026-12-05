@@ -1,0 +1,3038 @@
+# Block diagrams with the parse Mermaid's own grammar gives them. The unit test
+# `parse_matches_mermaids_grammar` in src/diagram/block.rs reads each `@@@@ source` block, parses
+# it and expects the `@@@@ expected` block that follows: the top-level column count, then each
+# block, space and composite in order with its label, span and arrow directions (a composite's
+# contents indented below it), then each link with its ends, label, end marks and stroke. A
+# composite with no name shows `-`; `ERROR` means Mermaid refuses the diagram; `\r` at the end of
+# a source line stands for a carriage return.
+#
+# Produced from Mermaid 12.4.0 (tag mermaid@12.4.0, commit 9f93a44a, the release the corpus check
+# pins): `packages/mermaid/src/diagrams/block/parser/block.jison` built with the `jison` package
+# and run with Mermaid's own `blockDB.ts` as its database, over the block diagrams in Mermaid's
+# own examples (MIT licence; the corpus check's set) and over hand-written edge cases. Each source first had
+# Mermaid's preprocessing: carriage returns, front matter, directives and `%%` comment lines
+# removed, and `#59;` style codes encoded, as `preprocess.ts` and `Diagram.ts` do; codes are
+# decoded back in the labels. To reproduce, in a scratch folder:
+#   git clone --depth 1 --branch mermaid@12.4.0 https://github.com/mermaid-js/mermaid.git
+#   npm ci --ignore-scripts   (jison 0.4.18, es-toolkit 1.45.1 and esbuild 0.28.2, pinned)
+# then bundle `blockDB.ts` with esbuild, with its config, logging and HTML-sanitising imports
+# replaced by stubs (none changes the parse), build `block.jison` with jison's `Parser`, set the
+# parser's `yy` to the database, parse each diagram and print `getBlocks()` and `getEdges()`.
+#
+# Mermaid reads these differently, and this parser keeps its own reading on purpose; they are
+# left out below:
+# - `a o--o b` and `a x--x b`: Mermaid's lexer reads the `o` or `x` after a space as a block's
+#   name; this parser reads circle and cross ends, as Mermaid's flowcharts do.
+# - `a ~~~ b`: Mermaid's lexer reads `~~~` as a block's name; this parser reads an invisible link.
+# - `a --> b --> c`: Mermaid's grammar keeps only the last link and drops `a` and `b`; this
+#   parser keeps the chain.
+# - `a:2 --> b`: Mermaid's grammar drops the span of a block that starts a link; this parser
+#   keeps it.
+# - `a %% note`: Mermaid's block lexer has no end-of-line comment and draws blocks `%%` and
+#   `note`; this parser drops the comment, as in its other diagrams.
+# - `a; b`: Mermaid keeps `;` in the name `a;`; this parser ends a statement at `;`, as in its
+#   other diagrams.
+# - `title:` in front matter: refused for every kind of diagram, as the title is not drawn.
+# - `columns 0`, a span of `:0` and `space:0`: refused with a reason; Mermaid reads them, but a
+#   zero width or count draws nothing.
+# - `a --> a`: refused, as a link from a block to itself cannot be drawn on the grid.
+# - A composite named again inside another composite: Mermaid ignores the second mention; this
+#   parser refuses it as a likely mistake.
+# - A block named plainly and later as a block arrow: Mermaid keeps no directions (its database
+#   copies only the type and label to the first block); this parser gives the block the later
+#   directions.
+@@@@ source
+---
+description: >-
+  A block-arrow (`<["span 10"]>(x)`) is explicitly widened to span all 10
+  columns via `:10`, sitting above 10 single-letter blocks that fill the
+  remaining grid — verifying block-arrows honor an explicit width-in-columns
+  setting.
+---
+block-beta
+  columns 10
+
+  arrow<["span 10"]>(x):10
+  A
+  B
+  C
+  D
+  E
+  F
+  G
+  H
+  I
+  J
+@@@@ expected
+columns=10
+block arrow "span 10" span=10 dirs=x
+block A "A"
+block B "B"
+block C "C"
+block D "D"
+block E "E"
+block F "F"
+block G "G"
+block H "H"
+block I "I"
+block J "J"
+@@@@ source
+---
+description: >-
+  A single labeled block ("In the middle") is centered in a 3-column row by
+  flanking it with an implicit `space` block on each side, verifying space
+  blocks can be used for simple centering layout.
+---
+block
+  columns 3
+  space
+  middle["In the middle"]
+  space
+@@@@ expected
+columns=3
+space
+block middle "In the middle"
+space
+@@@@ source
+---
+description: >-
+  In a 2-column grid, blocks are given explicit spans of 2, 3, 1, and 2
+  columns respectively — two of which (`overflow:3` and `also_overflow:2`
+  following a `short:1`) exceed the declared 2-column width, verifying blocks
+  overflow the grid gracefully rather than breaking layout when their span
+  is wider than the available columns.
+---
+block-beta
+  columns 2
+  fit:2
+  overflow:3
+  short:1
+  also_overflow:2
+@@@@ expected
+columns=2
+block fit "fit" span=2
+block overflow "overflow" span=3
+block short "short"
+block also_overflow "also_overflow" span=2
+@@@@ source
+---
+description: >-
+  A single row in a 3-column grid mixes a single-column block with a long
+  text label, two blocks each explicitly spanning 2 columns, and a trailing
+  single-column block — verifying block width/sizing calculation when
+  labeled and multi-column-span blocks overflow the declared column count.
+---
+block
+  columns 3
+  a["A wide one"] b:2 c:2 d
+@@@@ expected
+columns=3
+block a "A wide one"
+block b "b" span=2
+block c "c" span=2
+block d "d"
+@@@@ source
+---
+description: >-
+  Smoke test for three basic block shapes rendered one per row: square
+  (`["..."]`), rounded (`("...")`), and circle (`(("..."))`).
+---
+block
+  A["square"]
+  B("rounded")
+  C(("circle"))
+@@@@ expected
+block A "square"
+block B "rounded"
+block C "circle"
+@@@@ source
+---
+description: >-
+  Smoke test for three more block shapes rendered one per row: the
+  "odd"/rect-left-inverse-arrow shape (`>"..."]`), diamond (`{"..."}`), and
+  hexagon (`{{"..."}}`).
+---
+block
+  A>"rect_left_inv_arrow"]
+  B{"diamond"}
+  C{{"hexagon"}}
+@@@@ expected
+block A "rect_left_inv_arrow"
+block B "diamond"
+block C "hexagon"
+@@@@ source
+---
+description: >-
+  Smoke test for a single stadium-shaped block (`(["..."])`).
+---
+block
+  A(["stadium"])
+@@@@ expected
+block A "stadium"
+@@@@ source
+---
+description: >-
+  Smoke test for slash-bracket block shapes: a lean-right block using the
+  matched `[/"..."/]` syntax, plus three blocks using only a single slash on
+  one side of the brackets (`["lean left"]`, `[/"trapezoid"]`, and
+  `["trapezoid alt"/]`) — exercising the shape parser's handling of the
+  slash-delimiter family used for lean/trapezoid shapes.
+---
+block
+  A[/"lean right"/]
+  B["lean left"]
+  C[/"trapezoid"]
+  D["trapezoid alt"/]
+@@@@ expected
+block A "lean right"
+block B "lean left"
+block C "trapezoid"
+block D "trapezoid alt"
+@@@@ source
+---
+description: >-
+  Composite block e spans all 3 columns and contains a single unsized child
+  block, f, which expands to fill the composite's entire available width,
+  followed by a top-level block g in the next row. Simpler single-child
+  sibling of the "f and g should split the available space" fixture.
+---
+block
+  columns 3
+  a:3
+  block:e:3
+  f
+  end
+  g
+@@@@ expected
+columns=3
+block a "a" span=3
+composite e "" span=3
+  block f "f"
+block g "g"
+@@@@ source
+---
+description: >-
+  A plain-line edge (`a --- b`) between two blocks, using the arrowless link
+  syntax, verifying the edge renders with no arrowheads on either end.
+---
+block-beta
+  a
+  b
+  a --- b
+@@@@ expected
+block a "a"
+block b "b"
+edge a -> b "" none none solid
+@@@@ source
+---
+description: >-
+  An edge with an inline text label (`A -- "apa" --> E`) connects block A to
+  a block E that is only implicitly declared via the edge itself, with a
+  `space` block placed between them — verifying labeled edges render
+  correctly and can implicitly create their target block.
+---
+block
+  A
+  space
+  A -- "apa" --> E
+@@@@ expected
+block A "A"
+space
+block E "E"
+edge A -> E "apa" none arrow solid
+@@@@ source
+---
+description: >-
+  A single anonymous sub-block explicitly set to `columns 1` holds three
+  plain ids, followed by two top-level ids — verifying a `columns` statement
+  inside one level of sub-block correctly aligns block widths with the
+  top-level blocks around it.
+---
+block
+  block
+  columns 1
+  id1
+  id2
+  id2.1
+  end
+  id3
+  id4
+@@@@ expected
+composite - "" columns=1
+  block id1 "id1"
+  block id2 "id2"
+  block id2.1 "id2.1"
+block id3 "id3"
+block id4 "id4"
+@@@@ source
+---
+description: >-
+  An outer `columns 1` sub-block nests an inner sub-block set to
+  `columns 3` (holding two plain ids and a labeled circle), followed by a
+  sibling id in the outer sub-block and a top-level id after it —
+  verifying width alignment holds through two levels of nested `columns`
+  statements before dropping back to a single top-level block.
+---
+block
+  columns 1
+  block
+  columns 1
+  block
+    columns 3
+    id1
+    id2
+    id2.1(("XYZ"))
+  end
+  id48
+  end
+  id3
+@@@@ expected
+columns=1
+composite - "" columns=1
+  composite - "" columns=3
+    block id1 "id1"
+    block id2 "id2"
+    block id2.1 "XYZ"
+  block id48 "id48"
+block id3 "id3"
+@@@@ source
+---
+description: >-
+  A 2-column block-beta grid where a sub-block contains a wide-labeled block
+  ("I am a wide one") alongside a plain id, followed by a top-level block in
+  the next row — verifying the outer grid's column width is calculated to
+  accommodate the wide content inside the nested sub-block.
+---
+block-beta
+  columns 2
+  block
+  id2["I am a wide one"]
+  id1
+  end
+  id["Next row"]
+@@@@ expected
+columns=2
+composite - ""
+  block id2 "I am a wide one"
+  block id1 "id1"
+block id "Next row"
+@@@@ source
+---
+description: >-
+  Seven block-arrows arranged in a compass-like 3-column layout (down, right,
+  x+y combined "Sync", left, up, x, y), each surrounded by `space` blocks to
+  position it on its own side — verifying block-arrows in every direction
+  render correctly when laid out spatially around a center point.
+---
+block
+  columns 3
+  space blockArrowId1<["down"]>(down) space
+  blockArrowId2<["right"]>(right) blockArrowId3<["Sync"]>(x, y) blockArrowId4<["left"]>(left)
+  space blockArrowId5<["up"]>(up) space
+  blockArrowId6<["x"]>(x) space blockArrowId7<["y"]>(y)
+@@@@ expected
+columns=3
+space
+block blockArrowId1 "down" dirs=down
+space
+block blockArrowId2 "right" dirs=right
+block blockArrowId3 "Sync" dirs=x,y
+block blockArrowId4 "left" dirs=left
+space
+block blockArrowId5 "up" dirs=up
+space
+block blockArrowId6 "x" dirs=x
+space
+block blockArrowId7 "y" dirs=y
+@@@@ source
+---
+description: >-
+  A top-level labeled block ("Hello") is followed by a sub-block with its
+  own `columns 3` statement laying out four labeled blocks ("to", "the",
+  "World", "World") across two internal rows — verifying a `columns`
+  statement scoped to a sub-block is respected independently of the outer
+  (default single-column) layout.
+---
+block
+  id1["Hello"]
+  block
+  columns 3
+  id2["to"]
+  id3["the"]
+  id4["World"]
+  id5["World"]
+  end
+@@@@ expected
+block id1 "Hello"
+composite - "" columns=3
+  block id2 "to"
+  block id3 "the"
+  block id4 "World"
+  block id5 "World"
+@@@@ source
+---
+description: >-
+  Block A connects to three implicitly-declared target blocks via the three
+  edge arrowhead types block diagrams support: circle (`--o`), normal arrow
+  (`-->`), and cross (`--x`) — verifying all edge/arrowhead variants render
+  correctly in one diagram.
+---
+block
+  columns 3
+  A space:5
+  A --o B
+  A --> C
+  A --x D
+@@@@ expected
+columns=3
+block A "A"
+space
+space
+space
+space
+space
+block B "B"
+block C "C"
+block D "D"
+edge A -> B "" none circle solid
+edge A -> C "" none arrow solid
+edge A -> D "" none cross solid
+@@@@ source
+---
+description: >-
+  An edge (`BL --> B`) originates from a named composite block BL (which
+  contains a child block D) and points to a sibling block B — verifying
+  edges can be drawn from a composite block itself, not just from blocks
+  inside it. Counterpart to the "edges to composite blocks" fixture, which
+  reverses the edge direction.
+---
+block
+  columns 3
+  B space
+  block BL
+  D
+  end
+  BL --> B
+@@@@ expected
+columns=3
+block B "B"
+space
+composite - ""
+  block BL "BL"
+  block D "D"
+edge BL -> B "" none arrow solid
+@@@@ source
+---
+description: >-
+  An edge (`B --> BL`) originates from a top-level block B and points to a
+  named composite block BL (which contains a child block D) — verifying
+  edges can target a composite block itself, not just blocks inside it.
+  Counterpart to the "edges from composite blocks" fixture, which reverses
+  the edge direction.
+---
+block
+  columns 3
+  B space
+  block BL
+  D
+  end
+  B --> BL
+@@@@ expected
+columns=3
+block B "B"
+space
+composite - ""
+  block BL "BL"
+  block D "D"
+edge B -> BL "" none arrow solid
+@@@@ source
+---
+description: >-
+  A sub-block containing two plain blocks (D, E) with no `columns` statement
+  of its own, nested below a top-level 2-column row (C, A, B) — verifying
+  sub-blocks fall back to sensible default layout when no explicit `columns`
+  value is given.
+---
+block
+  columns 2
+  C A B
+  block
+  D
+  E
+  end
+@@@@ expected
+columns=2
+block C "C"
+block A "A"
+block B "B"
+composite - ""
+  block D "D"
+  block E "E"
+@@@@ source
+---
+description: >-
+  A 9-column grid with nine rows of block pairs separated by `space`,
+  exercising every combination of block-diagram edge style (plain `-`,
+  thick `=`, dotted `.`) crossed with every arrowhead variant (none,
+  one-directional, bidirectional) — a comprehensive smoke test of all edge
+  types in a single diagram.
+---
+block-beta
+  columns 9
+  A space B
+  C space D
+  E space F
+  G space H
+  I space J
+  K space L
+  M space N
+  O space P
+  Q space R
+  A --- B
+  C --> D
+  E <--> F
+  G === H
+  I ==> J
+  K <==> L
+  M -.- N
+  O -.-> P
+  Q <-.-> R
+@@@@ expected
+columns=9
+block A "A"
+space
+block B "B"
+block C "C"
+space
+block D "D"
+block E "E"
+space
+block F "F"
+block G "G"
+space
+block H "H"
+block I "I"
+space
+block J "J"
+block K "K"
+space
+block L "L"
+block M "M"
+space
+block N "N"
+block O "O"
+space
+block P "P"
+block Q "Q"
+space
+block R "R"
+edge A -> B "" none none solid
+edge C -> D "" none arrow solid
+edge E -> F "" arrow arrow solid
+edge G -> H "" none none thick
+edge I -> J "" none arrow thick
+edge K -> L "" arrow arrow thick
+edge M -> N "" none none dotted
+edge O -> P "" none arrow dotted
+edge Q -> R "" arrow arrow dotted
+@@@@ source
+---
+description: >-
+  Both styling paths for block diagrams in one small diagram: a `classDef`
+  applied via `class` to block A, and a direct inline `style` statement
+  applied to block B — so a regression in either the class-based or
+  direct-style path shows up here.
+---
+block
+  A["My text here"]
+  B
+  classDef blue fill:#66f,stroke:#333,stroke-width:2px,color:#ff6;
+  class A blue
+  style B fill:#f9F,stroke:#333,stroke-width:4px
+@@@@ expected
+block A "My text here"
+block B "B"
+@@@@ source
+---
+description: >-
+  A rounded block A is explicitly widened to span 2 columns via `:2`,
+  alongside another block B also spanning 2 columns and a plain single-column
+  block C — verifying a plain (non-composite) block can be made wider than
+  its default single-column width using the `:N` span suffix.
+---
+block
+  A("rounded"):2
+  B:2
+  C
+@@@@ expected
+block A "rounded" span=2
+block B "B" span=2
+block C "C"
+@@@@ source
+---
+description: >-
+  An anonymous composite block is explicitly widened to span 2 columns via
+  `block:2`, containing a single child block A, followed by a plain
+  top-level block B — verifying a composite (sub-)block can be made wider
+  than its default width using the `:N` span suffix.
+---
+block
+  block:2
+  A
+  end
+  B
+@@@@ expected
+composite 2 ""
+  block A "A"
+block B "B"
+@@@@ source
+---
+description: >-
+  Three top-level blocks stacked in a single default column: a rounded block
+  A with a long text label, and two plain blocks B and C — verifying all
+  blocks in the column are widened to match the widest (labeled) block's
+  width.
+---
+block
+  A("This is the text")
+  B
+  C
+@@@@ expected
+block A "This is the text"
+block B "B"
+block C "C"
+@@@@ source
+---
+description: >-
+  A sub-block containing a rounded block A with a long text label plus a
+  plain block B is followed by a top-level block C — verifying that C, at
+  the outer level, is widened to match the full width of the composite
+  sub-block above it (whose own width is driven by A's label).
+---
+block
+  block
+  A("This is the text")
+  B
+  end
+  C
+@@@@ expected
+composite - ""
+  block A "This is the text"
+  block B "B"
+block C "C"
+@@@@ source
+---
+description: >-
+  A sub-block containing two plain, unsized blocks (D, E) sits above a
+  top-level rounded block with a long text label — verifying D and E split
+  the available width evenly between them, with that width driven by the
+  wider labeled block below.
+---
+block
+  block
+  D
+  E
+  end
+  db("This is the text in the box")
+@@@@ expected
+composite - ""
+  block D "D"
+  block E "E"
+block db "This is the text in the box"
+@@@@ source
+---
+description: >-
+  Composite block e is set to span all 3 columns and contains two unsized
+  child blocks, f and g, which split the composite's available width evenly
+  between them rather than shrinking to their content.
+---
+block
+  columns 3
+  a:3
+  block:e:3
+  f
+  g
+  end
+  h
+  i
+  j
+@@@@ expected
+columns=3
+block a "a" span=3
+composite e "" span=3
+  block f "f"
+  block g "g"
+block h "h"
+block i "i"
+block j "j"
+@@@@ source
+---
+description: >-
+  Hexagon-shaped blocks (`{{"..."}}`) at different positions in a 3-column
+  grid, including two single-column hexagons flanking a spacer and one
+  hexagon spanning all 3 columns via `:3`, verifying hexagon width and span
+  calculation alongside plain square blocks with HTML-escaped label text.
+---
+block-beta
+  columns 3
+  A1{{"Opening tag"}} space A3{{"Closing tag"}}
+  B1["&lt;tagname&gt;"] B2["content"] B3["&lt;/tagname&gt;"]
+  C{{"Element"}}:3
+@@@@ expected
+columns=3
+block A1 "Opening tag"
+space
+block A3 "Closing tag"
+block B1 "&lt;tagname&gt;"
+block B2 "content"
+block B3 "&lt;/tagname&gt;"
+block C "Element" span=3
+@@@@ source
+---
+description: >-
+  A block diagram forming a decision flowchart using directional block-arrows
+  (`<[...]>(down)`, `(right)`, `(up)`, `(x)`) between a circular Start node, a
+  diamond decision, two process blocks, and a circular End node, styled with
+  the "neo" look and the "neo-dark" theme plus explicit fill overrides on
+  Start and End. Sibling of the "neo" (light) theme variant of this same
+  diagram.
+config:
+  look: neo
+  theme: neo-dark
+---
+block-beta
+  columns 3
+  Start(("Start")) space:2
+  down<[" "]>(down) space:2
+  Decision{{"Make Decision"}} right<["Yes"]>(right) Process1["Process A"]
+  downAgain<["No"]>(down) space r3<["Done"]>(down)
+  Process2["Process B"] r2<["Done"]>(right) End(("End"))
+
+  style Start fill:#969;
+  style End fill:#696;
+@@@@ expected
+columns=3
+block Start "Start"
+space
+space
+block down " " dirs=down
+space
+space
+block Decision "Make Decision"
+block right "Yes" dirs=right
+block Process1 "Process A"
+block downAgain "No" dirs=down
+space
+block r3 "Done" dirs=down
+block Process2 "Process B"
+block r2 "Done" dirs=right
+block End "End"
+@@@@ source
+---
+description: >-
+  A block diagram forming a decision flowchart using directional block-arrows
+  (`<[...]>(down)`, `(right)`, `(up)`, `(x)`) between a circular Start node, a
+  diamond decision, two process blocks, and a circular End node, styled with
+  the "neo" look and the "neo" (light) theme plus explicit fill overrides on
+  Start and End. Identical diagram body to the "neo-dark" theme sibling,
+  differing only in the theme config value.
+config:
+  look: neo
+  theme: neo
+---
+block-beta
+  columns 3
+  Start(("Start")) space:2
+  down<[" "]>(down) space:2
+  Decision{{"Make Decision"}} right<["Yes"]>(right) Process1["Process A"]
+  downAgain<["No"]>(down) space r3<["Done"]>(down)
+  Process2["Process B"] r2<["Done"]>(right) End(("End"))
+
+  style Start fill:#969;
+  style End fill:#696;
+@@@@ expected
+columns=3
+block Start "Start"
+space
+space
+block down " " dirs=down
+space
+space
+block Decision "Make Decision"
+block right "Yes" dirs=right
+block Process1 "Process A"
+block downAgain "No" dirs=down
+space
+block r3 "Done" dirs=down
+block Process2 "Process B"
+block r2 "Done" dirs=right
+block End "End"
+@@@@ source
+---
+description: >-
+  Regression test for issue #7503: a 5-column grid where each row mixes a
+  narrow (`:1`) block with a long text label and a wide (`:4`) block with an
+  even longer label, verifying that the wide, heavily-labeled blocks don't
+  cause the narrow column's width to shrink or misalign across rows.
+---
+block-beta
+  columns 5
+  PA["Paid proceeds (actual) $613"]:1 DEF["Deficit $5,155"]:4
+  CA["Cash back (actual) $128"]:1 SPO["Spoilage (35 unsold) $5,640"]:4
+@@@@ expected
+columns=5
+block PA "Paid proceeds (actual) $613"
+block DEF "Deficit $5,155" span=4
+block CA "Cash back (actual) $128"
+block SPO "Spoilage (35 unsold) $5,640" span=4
+@@@@ source
+---
+description: >-
+  Regression test for issue #5706: a composite block (0_0) spanning all 4
+  outer columns holds its own 6-column grid mixing a 2-column-wide item, a
+  2-column spacer, and further spanning items, plus a doubly-nested composite
+  block (0_0_0) that itself overflows its declared 6 columns with 8
+  single-letter blocks — verifying deeply nested, column-spanning, and
+  overflowing blocks don't overlap.
+---
+block-beta
+  columns 4
+
+  block:0_0:4
+  columns 6
+      Example:2
+  space:2
+  ExampleOther:2
+  ExampleOther:1
+  block:0_0_0:6
+      a b c d e f g h
+  end
+  end
+@@@@ expected
+columns=4
+composite 0_0 "" span=4 columns=6
+  block Example "Example" span=2
+  space
+  space
+  block ExampleOther "ExampleOther" span=2
+  composite 0_0_0 "" span=6
+    block a "a"
+    block b "b"
+    block c "c"
+    block d "d"
+    block e "e"
+    block f "f"
+    block g "g"
+    block h "h"
+@@@@ source
+---
+description: >-
+  Two sibling composite blocks placed in the same outer 3-column grid: group1
+  spans 2 columns and lays out 4 items across its own 2-column grid (2
+  internal rows), while group2 spans all 3 columns and lays out 7 items
+  across 3 internal columns (3 internal rows) — verifying rows with
+  different resulting heights don't overlap vertically.
+---
+block
+  columns 3
+  a:3
+  block:group1:2
+  columns 2
+  h i j k
+  end
+  g
+  block:group2:3
+  l m n o p q r
+  end
+@@@@ expected
+columns=3
+block a "a" span=3
+composite group1 "" span=2 columns=2
+  block h "h"
+  block i "i"
+  block j "j"
+  block k "k"
+block g "g"
+composite group2 "" span=3
+  block l "l"
+  block m "m"
+  block n "n"
+  block o "o"
+  block p "p"
+  block q "q"
+  block r "r"
+@@@@ source
+---
+description: >-
+  Width-alignment test with two levels of nested anonymous sub-blocks, both
+  explicitly set to `columns 1`: an outer sub-block holding two plain ids
+  plus an inner sub-block containing a wider rounded block ("Wider then")
+  and a circle, followed by a top-level id — verifying that the wider
+  innermost content widens the blocks above it through two levels of
+  nesting. "Alt" variant of the similarly-named single-level release fixture.
+---
+block
+  columns 1
+  block
+  id1
+  id2
+  block
+    columns 1
+    id3("Wider then")
+    id5(("id5"))
+  end
+  end
+  id4
+@@@@ expected
+columns=1
+composite - ""
+  block id1 "id1"
+  block id2 "id2"
+  composite - "" columns=1
+    block id3 "Wider then"
+    block id5 "id5"
+block id4 "id4"
+@@@@ source
+---
+description: >-
+  An edge (`D --> B`) drawn from a block D nested inside an anonymous
+  sub-block out to a sibling block B at the top level of the diagram,
+  verifying edges can originate from within a sub-block and target a block
+  outside it.
+---
+block
+  columns 3
+  B space
+  block
+  D
+  end
+  D --> B
+@@@@ expected
+columns=3
+block B "B"
+space
+composite - ""
+  block D "D"
+edge D -> B "" none arrow solid
+@@@@ source
+---
+description: >-
+  Two blocks, A and B, separated by an explicit `space` block in a 5-column
+  row, connected by an edge with a cross/x arrowhead (`A --x B`) — verifying
+  edge routing works correctly across an intervening space block.
+---
+block
+  columns 5
+  A space B
+  A --x B
+@@@@ expected
+columns=5
+block A "A"
+space
+block B "B"
+edge A -> B "" none cross solid
+@@@@ source
+---
+description: >-
+  Three sibling composite blocks (ingest/transform/store) under the
+  "redux-color" redux colour theme — one palette slot per container, unambiguous
+  ordering so a reversed colour cycle would show.
+config:
+  theme: redux-color
+  look: neo
+---
+block-beta
+  columns 1
+  block:ingest
+    columns 2
+    a["Fetch"] b["Validate"]
+  end
+  block:transform
+    columns 2
+    c["Normalise"] d["Enrich"]
+  end
+  block:store
+    e["Warehouse"]
+  end
+@@@@ expected
+columns=1
+composite ingest "" columns=2
+  block a "Fetch"
+  block b "Validate"
+composite transform "" columns=2
+  block c "Normalise"
+  block d "Enrich"
+composite store ""
+  block e "Warehouse"
+@@@@ source
+---
+description: >-
+  Three sibling composite blocks (ingest/transform/store) under the
+  "redux-dark-color" redux colour theme — one palette slot per container,
+  unambiguous ordering so a reversed colour cycle would show.
+config:
+  theme: redux-dark-color
+  look: neo
+---
+block-beta
+  columns 1
+  block:ingest
+    columns 2
+    a["Fetch"] b["Validate"]
+  end
+  block:transform
+    columns 2
+    c["Normalise"] d["Enrich"]
+  end
+  block:store
+    e["Warehouse"]
+  end
+@@@@ expected
+columns=1
+composite ingest "" columns=2
+  block a "Fetch"
+  block b "Validate"
+composite transform "" columns=2
+  block c "Normalise"
+  block d "Enrich"
+composite store ""
+  block e "Warehouse"
+@@@@ source
+---
+description: >-
+  Three sibling composite blocks (ingest/transform/store) under the "redux-dark"
+  redux colour theme — one palette slot per container, unambiguous ordering so a
+  reversed colour cycle would show.
+config:
+  theme: redux-dark
+  look: neo
+---
+block-beta
+  columns 1
+  block:ingest
+    columns 2
+    a["Fetch"] b["Validate"]
+  end
+  block:transform
+    columns 2
+    c["Normalise"] d["Enrich"]
+  end
+  block:store
+    e["Warehouse"]
+  end
+@@@@ expected
+columns=1
+composite ingest "" columns=2
+  block a "Fetch"
+  block b "Validate"
+composite transform "" columns=2
+  block c "Normalise"
+  block d "Enrich"
+composite store ""
+  block e "Warehouse"
+@@@@ source
+---
+description: >-
+  Three sibling composite blocks (ingest/transform/store) under the "redux"
+  redux colour theme — one palette slot per container, unambiguous ordering so a
+  reversed colour cycle would show.
+config:
+  theme: redux
+  look: neo
+---
+block-beta
+  columns 1
+  block:ingest
+    columns 2
+    a["Fetch"] b["Validate"]
+  end
+  block:transform
+    columns 2
+    c["Normalise"] d["Enrich"]
+  end
+  block:store
+    e["Warehouse"]
+  end
+@@@@ expected
+columns=1
+composite ingest "" columns=2
+  block a "Fetch"
+  block b "Validate"
+composite transform "" columns=2
+  block c "Normalise"
+  block d "Enrich"
+composite store ""
+  block e "Warehouse"
+@@@@ source
+---
+description: >-
+  A flat block diagram with no containers under the "redux-color" redux colour
+  theme — nothing here should take a palette colour, since there's no container
+  to colour.
+config:
+  theme: redux-color
+  look: neo
+---
+block-beta
+  columns 3
+  a["One"] b["Two"] c["Three"]
+@@@@ expected
+columns=3
+block a "One"
+block b "Two"
+block c "Three"
+@@@@ source
+---
+description: >-
+  A flat block diagram with no containers under the "redux-dark-color" redux
+  colour theme — nothing here should take a palette colour, since there's no
+  container to colour.
+config:
+  theme: redux-dark-color
+  look: neo
+---
+block-beta
+  columns 3
+  a["One"] b["Two"] c["Three"]
+@@@@ expected
+columns=3
+block a "One"
+block b "Two"
+block c "Three"
+@@@@ source
+---
+description: >-
+  A flat block diagram with no containers under the "redux-dark" redux colour
+  theme — nothing here should take a palette colour, since there's no container
+  to colour.
+config:
+  theme: redux-dark
+  look: neo
+---
+block-beta
+  columns 3
+  a["One"] b["Two"] c["Three"]
+@@@@ expected
+columns=3
+block a "One"
+block b "Two"
+block c "Three"
+@@@@ source
+---
+description: >-
+  A flat block diagram with no containers under the "redux" redux colour theme —
+  nothing here should take a palette colour, since there's no container to
+  colour.
+config:
+  theme: redux
+  look: neo
+---
+block-beta
+  columns 3
+  a["One"] b["Two"] c["Three"]
+@@@@ expected
+columns=3
+block a "One"
+block b "Two"
+block c "Three"
+@@@@ source
+---
+description: >-
+  Nested composite blocks (an "outer" container holding two inner containers,
+  plus a top-level sibling) under the "redux-color" redux colour theme —
+  verifies the palette applies at more than one nesting depth.
+config:
+  theme: redux-color
+  look: neo
+---
+block-beta
+  columns 1
+  block:outer
+    columns 1
+    block:inner1
+      a["one"] b["two"]
+    end
+    block:inner2
+      c["three"]
+    end
+  end
+  block:sibling
+    d["four"]
+  end
+@@@@ expected
+columns=1
+composite outer "" columns=1
+  composite inner1 ""
+    block a "one"
+    block b "two"
+  composite inner2 ""
+    block c "three"
+composite sibling ""
+  block d "four"
+@@@@ source
+---
+description: >-
+  Nested composite blocks (an "outer" container holding two inner containers,
+  plus a top-level sibling) under the "redux-dark-color" redux colour theme —
+  verifies the palette applies at more than one nesting depth.
+config:
+  theme: redux-dark-color
+  look: neo
+---
+block-beta
+  columns 1
+  block:outer
+    columns 1
+    block:inner1
+      a["one"] b["two"]
+    end
+    block:inner2
+      c["three"]
+    end
+  end
+  block:sibling
+    d["four"]
+  end
+@@@@ expected
+columns=1
+composite outer "" columns=1
+  composite inner1 ""
+    block a "one"
+    block b "two"
+  composite inner2 ""
+    block c "three"
+composite sibling ""
+  block d "four"
+@@@@ source
+---
+description: >-
+  Nested composite blocks (an "outer" container holding two inner containers,
+  plus a top-level sibling) under the "redux-dark" redux colour theme — verifies
+  the palette applies at more than one nesting depth.
+config:
+  theme: redux-dark
+  look: neo
+---
+block-beta
+  columns 1
+  block:outer
+    columns 1
+    block:inner1
+      a["one"] b["two"]
+    end
+    block:inner2
+      c["three"]
+    end
+  end
+  block:sibling
+    d["four"]
+  end
+@@@@ expected
+columns=1
+composite outer "" columns=1
+  composite inner1 ""
+    block a "one"
+    block b "two"
+  composite inner2 ""
+    block c "three"
+composite sibling ""
+  block d "four"
+@@@@ source
+---
+description: >-
+  Nested composite blocks (an "outer" container holding two inner containers,
+  plus a top-level sibling) under the "redux" redux colour theme — verifies the
+  palette applies at more than one nesting depth.
+config:
+  theme: redux
+  look: neo
+---
+block-beta
+  columns 1
+  block:outer
+    columns 1
+    block:inner1
+      a["one"] b["two"]
+    end
+    block:inner2
+      c["three"]
+    end
+  end
+  block:sibling
+    d["four"]
+  end
+@@@@ expected
+columns=1
+composite outer "" columns=1
+  composite inner1 ""
+    block a "one"
+    block b "two"
+  composite inner2 ""
+    block c "three"
+composite sibling ""
+  block d "four"
+@@@@ source
+---
+description: >-
+  Every block shape mermaid can draw, all inside one container, under the
+  "redux-color" redux colour theme — the plain shapes are deliberately left
+  uncoloured (parity with flowchart nodes); only the container around them
+  should pick up a palette colour.
+config:
+  theme: redux-color
+  look: neo
+---
+block-beta
+  columns 1
+  block:shapes
+    columns 4
+    sq["Square"] rn(("Circle")) di{"Diamond"} hx{{"Hexagon"}}
+    st(["Stadium"]) sr[["Subroutine"]] lr[/"Lean"/] tr[/"Trapezoid"\]
+  end
+@@@@ expected
+columns=1
+composite shapes "" columns=4
+  block sq "Square"
+  block rn "Circle"
+  block di "Diamond"
+  block hx "Hexagon"
+  block st "Stadium"
+  block sr "Subroutine"
+  block lr "Lean"
+  block tr "Trapezoid"
+@@@@ source
+---
+description: >-
+  Every block shape mermaid can draw, all inside one container, under the
+  "redux-dark-color" redux colour theme — the plain shapes are deliberately left
+  uncoloured (parity with flowchart nodes); only the container around them
+  should pick up a palette colour.
+config:
+  theme: redux-dark-color
+  look: neo
+---
+block-beta
+  columns 1
+  block:shapes
+    columns 4
+    sq["Square"] rn(("Circle")) di{"Diamond"} hx{{"Hexagon"}}
+    st(["Stadium"]) sr[["Subroutine"]] lr[/"Lean"/] tr[/"Trapezoid"\]
+  end
+@@@@ expected
+columns=1
+composite shapes "" columns=4
+  block sq "Square"
+  block rn "Circle"
+  block di "Diamond"
+  block hx "Hexagon"
+  block st "Stadium"
+  block sr "Subroutine"
+  block lr "Lean"
+  block tr "Trapezoid"
+@@@@ source
+---
+description: >-
+  Every block shape mermaid can draw, all inside one container, under the
+  "redux-dark" redux colour theme — the plain shapes are deliberately left
+  uncoloured (parity with flowchart nodes); only the container around them
+  should pick up a palette colour.
+config:
+  theme: redux-dark
+  look: neo
+---
+block-beta
+  columns 1
+  block:shapes
+    columns 4
+    sq["Square"] rn(("Circle")) di{"Diamond"} hx{{"Hexagon"}}
+    st(["Stadium"]) sr[["Subroutine"]] lr[/"Lean"/] tr[/"Trapezoid"\]
+  end
+@@@@ expected
+columns=1
+composite shapes "" columns=4
+  block sq "Square"
+  block rn "Circle"
+  block di "Diamond"
+  block hx "Hexagon"
+  block st "Stadium"
+  block sr "Subroutine"
+  block lr "Lean"
+  block tr "Trapezoid"
+@@@@ source
+---
+description: >-
+  Every block shape mermaid can draw, all inside one container, under the
+  "redux" redux colour theme — the plain shapes are deliberately left uncoloured
+  (parity with flowchart nodes); only the container around them should pick up a
+  palette colour.
+config:
+  theme: redux
+  look: neo
+---
+block-beta
+  columns 1
+  block:shapes
+    columns 4
+    sq["Square"] rn(("Circle")) di{"Diamond"} hx{{"Hexagon"}}
+    st(["Stadium"]) sr[["Subroutine"]] lr[/"Lean"/] tr[/"Trapezoid"\]
+  end
+@@@@ expected
+columns=1
+composite shapes "" columns=4
+  block sq "Square"
+  block rn "Circle"
+  block di "Diamond"
+  block hx "Hexagon"
+  block st "Stadium"
+  block sr "Subroutine"
+  block lr "Lean"
+  block tr "Trapezoid"
+@@@@ source
+---
+description: >-
+  Two sibling containers under the "redux-color" redux colour theme, one of them
+  ("mine") given an explicit `style` override — verifies explicit user styling
+  keeps winning over the palette (style becomes an inline attribute; palette
+  rules aren't !important).
+config:
+  theme: redux-color
+  look: neo
+---
+block-beta
+  columns 1
+  block:palette
+    a["Palette"]
+  end
+  block:mine
+    b["Mine"]
+  end
+  style mine fill:#00ff00,stroke:#0000ff
+@@@@ expected
+columns=1
+composite palette ""
+  block a "Palette"
+composite mine ""
+  block b "Mine"
+@@@@ source
+---
+description: >-
+  Two sibling containers under the "redux-dark-color" redux colour theme, one of
+  them ("mine") given an explicit `style` override — verifies explicit user
+  styling keeps winning over the palette (style becomes an inline attribute;
+  palette rules aren't !important).
+config:
+  theme: redux-dark-color
+  look: neo
+---
+block-beta
+  columns 1
+  block:palette
+    a["Palette"]
+  end
+  block:mine
+    b["Mine"]
+  end
+  style mine fill:#00ff00,stroke:#0000ff
+@@@@ expected
+columns=1
+composite palette ""
+  block a "Palette"
+composite mine ""
+  block b "Mine"
+@@@@ source
+---
+description: >-
+  Two sibling containers under the "redux-dark" redux colour theme, one of them
+  ("mine") given an explicit `style` override — verifies explicit user styling
+  keeps winning over the palette (style becomes an inline attribute; palette
+  rules aren't !important).
+config:
+  theme: redux-dark
+  look: neo
+---
+block-beta
+  columns 1
+  block:palette
+    a["Palette"]
+  end
+  block:mine
+    b["Mine"]
+  end
+  style mine fill:#00ff00,stroke:#0000ff
+@@@@ expected
+columns=1
+composite palette ""
+  block a "Palette"
+composite mine ""
+  block b "Mine"
+@@@@ source
+---
+description: >-
+  Two sibling containers under the "redux" redux colour theme, one of them
+  ("mine") given an explicit `style` override — verifies explicit user styling
+  keeps winning over the palette (style becomes an inline attribute; palette
+  rules aren't !important).
+config:
+  theme: redux
+  look: neo
+---
+block-beta
+  columns 1
+  block:palette
+    a["Palette"]
+  end
+  block:mine
+    b["Mine"]
+  end
+  style mine fill:#00ff00,stroke:#0000ff
+@@@@ expected
+columns=1
+composite palette ""
+  block a "Palette"
+composite mine ""
+  block b "Mine"
+@@@@ source
+block-beta
+  block:ID
+    A
+    B["This label is intentionally very wide so that it clearly exceeds the two hundred pixel default wrap threshold"]
+    C
+  end
+@@@@ expected
+composite ID ""
+  block A "A"
+  block B "This label is intentionally very wide so that it clearly exceeds the two hundred pixel default wrap threshold"
+  block C "C"
+@@@@ source
+block-beta
+  columns 1
+  block:group
+    A["one"]
+    B["two"]
+  end
+@@@@ expected
+columns=1
+composite group ""
+  block A "one"
+  block B "two"
+@@@@ source
+block
+columns 1
+  db(("DB"))
+  blockArrowId6<["&nbsp;&nbsp;&nbsp;"]>(down)
+  block:ID
+    A
+    B["A wide one in the middle"]
+    C
+  end
+  space
+  D
+  ID --> D
+  C --> D
+  style B fill:#969,stroke:#333,stroke-width:4px
+@@@@ expected
+columns=1
+block db "DB"
+block blockArrowId6 "&nbsp;&nbsp;&nbsp;" dirs=down
+composite ID ""
+  block A "A"
+  block B "A wide one in the middle"
+  block C "C"
+space
+block D "D"
+edge ID -> D "" none arrow solid
+edge C -> D "" none arrow solid
+@@@@ source
+block
+  a b c
+@@@@ expected
+block a "a"
+block b "b"
+block c "c"
+@@@@ source
+block
+  columns 3
+  a b c d
+@@@@ expected
+columns=3
+block a "a"
+block b "b"
+block c "c"
+block d "d"
+@@@@ source
+block
+  columns 3
+  a["A label"] b:2 c:2 d
+@@@@ expected
+columns=3
+block a "A label"
+block b "b" span=2
+block c "c" span=2
+block d "d"
+@@@@ source
+block
+    block
+      D
+    end
+    A["A: I am a wide one"]
+@@@@ expected
+composite - ""
+  block D "D"
+block A "A: I am a wide one"
+@@@@ source
+block
+  columns 3
+  a:3
+  block:group1:2
+    columns 2
+    h i j k
+  end
+  g
+  block:group2:3
+    %% columns auto (default)
+    l m n o p q r
+  end
+@@@@ expected
+columns=3
+block a "a" span=3
+composite group1 "" span=2 columns=2
+  block h "h"
+  block i "i"
+  block j "j"
+  block k "k"
+block g "g"
+composite group2 "" span=3
+  block l "l"
+  block m "m"
+  block n "n"
+  block o "o"
+  block p "p"
+  block q "q"
+  block r "r"
+@@@@ source
+block
+  block
+    columns 1
+    a["A label"] b c d
+  end
+@@@@ expected
+composite - "" columns=1
+  block a "A label"
+  block b "b"
+  block c "c"
+  block d "d"
+@@@@ source
+block
+    id1("This is the text in the box")
+@@@@ expected
+block id1 "This is the text in the box"
+@@@@ source
+block
+    id1(["This is the text in the box"])
+@@@@ expected
+block id1 "This is the text in the box"
+@@@@ source
+block
+    id1[["This is the text in the box"]]
+@@@@ expected
+block id1 "This is the text in the box"
+@@@@ source
+block
+    id1[("Database")]
+@@@@ expected
+block id1 "Database"
+@@@@ source
+block
+    id1(("This is the text in the circle"))
+@@@@ expected
+block id1 "This is the text in the circle"
+@@@@ source
+block
+  id1>"This is the text in the box"]
+@@@@ expected
+block id1 "This is the text in the box"
+@@@@ source
+block
+    id1{"This is the text in the box"}
+@@@@ expected
+block id1 "This is the text in the box"
+@@@@ source
+block
+    id1{{"This is the text in the box"}}
+@@@@ expected
+block id1 "This is the text in the box"
+@@@@ source
+block
+  id1[/"This is the text in the box"/]
+  id2[\"This is the text in the box"\]
+  A[/"Christmas"\]
+  B[\"Go shopping"/]
+@@@@ expected
+block id1 "This is the text in the box"
+block id2 "This is the text in the box"
+block A "Christmas"
+block B "Go shopping"
+@@@@ source
+block
+    id1((("This is the text in the circle")))
+@@@@ expected
+block id1 "This is the text in the circle"
+@@@@ source
+block
+  blockArrowId<["Label"]>(right)
+  blockArrowId2<["Label"]>(left)
+  blockArrowId3<["Label"]>(up)
+  blockArrowId4<["Label"]>(down)
+  blockArrowId5<["Label"]>(x)
+  blockArrowId6<["Label"]>(y)
+  blockArrowId7<["Label"]>(x, down)
+@@@@ expected
+block blockArrowId "Label" dirs=right
+block blockArrowId2 "Label" dirs=left
+block blockArrowId3 "Label" dirs=up
+block blockArrowId4 "Label" dirs=down
+block blockArrowId5 "Label" dirs=x
+block blockArrowId6 "Label" dirs=y
+block blockArrowId7 "Label" dirs=x,down
+@@@@ source
+block
+  columns 3
+  a space b
+  c   d   e
+@@@@ expected
+columns=3
+block a "a"
+space
+block b "b"
+block c "c"
+block d "d"
+block e "e"
+@@@@ source
+block
+  ida space:3 idb idc
+@@@@ expected
+block ida "ida"
+space
+space
+space
+block idb "idb"
+block idc "idc"
+@@@@ source
+block
+  A space B
+  A-->B
+@@@@ expected
+block A "A"
+space
+block B "B"
+edge A -> B "" none arrow solid
+@@@@ source
+block
+  A space:2 B
+  A-- "X" -->B
+@@@@ expected
+block A "A"
+space
+space
+block B "B"
+edge A -> B "X" none arrow solid
+@@@@ source
+block
+columns 1
+  db(("DB"))
+  blockArrowId6<["&nbsp;&nbsp;&nbsp;"]>(down)
+  block:ID
+    A
+    B["A wide one in the middle"]
+    C
+  end
+  space
+  D
+  ID --> D
+  C --> D
+  style B fill:#939,stroke:#333,stroke-width:4px
+@@@@ expected
+columns=1
+block db "DB"
+block blockArrowId6 "&nbsp;&nbsp;&nbsp;" dirs=down
+composite ID ""
+  block A "A"
+  block B "A wide one in the middle"
+  block C "C"
+space
+block D "D"
+edge ID -> D "" none arrow solid
+edge C -> D "" none arrow solid
+@@@@ source
+block
+  id1 space id2
+  id1("Start")-->id2("Stop")
+  style id1 fill:#636,stroke:#333,stroke-width:4px
+  style id2 fill:#bbf,stroke:#f66,stroke-width:2px,color:#fff,stroke-dasharray: 5 5
+@@@@ expected
+block id1 "Start"
+space
+block id2 "Stop"
+edge id1 -> id2 "" none arrow solid
+@@@@ source
+block
+  A space B
+  A-->B
+  classDef blue fill:#6e6ce6,stroke:#333,stroke-width:4px;
+  class A blue
+  style B fill:#bbf,stroke:#f66,stroke-width:2px,color:#fff,stroke-dasharray: 5 5
+@@@@ expected
+block A "A"
+space
+block B "B"
+edge A -> B "" none arrow solid
+@@@@ source
+block
+  columns 3
+  Frontend blockArrowId6<[" "]>(right) Backend
+  space:2 down<[" "]>(down)
+  Disk left<[" "]>(left) Database[("Database")]
+
+  classDef front fill:#696,stroke:#333;
+  classDef back fill:#969,stroke:#333;
+  class Frontend front
+  class Backend,Database back
+@@@@ expected
+columns=3
+block Frontend "Frontend"
+block blockArrowId6 " " dirs=right
+block Backend "Backend"
+space
+space
+block down " " dirs=down
+block Disk "Disk"
+block left " " dirs=left
+block Database "Database"
+@@@@ source
+block
+  columns 3
+  Start(("Start")) space:2
+  down<[" "]>(down) space:2
+  Decision{{"Make Decision"}} right<["Yes"]>(right) Process1["Process A"]
+  downAgain<["No"]>(down) space r3<["Done"]>(down)
+  Process2["Process B"] r2<["Done"]>(right) End(("End"))
+
+  style Start fill:#969;
+  style End fill:#696;
+@@@@ expected
+columns=3
+block Start "Start"
+space
+space
+block down " " dirs=down
+space
+space
+block Decision "Make Decision"
+block right "Yes" dirs=right
+block Process1 "Process A"
+block downAgain "No" dirs=down
+space
+block r3 "Done" dirs=down
+block Process2 "Process B"
+block r2 "Done" dirs=right
+block End "End"
+@@@@ source
+block
+  A space B
+  A --> B
+@@@@ expected
+block A "A"
+space
+block B "B"
+edge A -> B "" none arrow solid
+@@@@ source
+  block
+    A
+    style A fill#969;
+@@@@ expected
+block A "A"
+@@@@ source
+block
+  A
+  style A fill:#969,stroke:#333;
+@@@@ expected
+block A "A"
+@@@@ source
+block-beta
+  a1x0(-"Label 0"(((
+  a1x1(-"Label 1")))
+  a1x2(-"Label 2"))
+  a1x3(-"Label 3"}}
+  a1x4(-"Label 4"}
+  a1x5(-"Label 5"(-
+  a1x6(-"Label 6"-)
+  a1x7(-"Label 7"((
+  a1x8(-"Label 8"]]
+  a1x9(-"Label 9"(
+  a1x10(-"Label 10"])
+  a1x11(-"Label 11"\]
+  a1x12(-"Label 12"/]
+  a1x13(-"Label 13")]
+  a1x14(-"Label 14")
+  a1x15(-"Label 15"]>
+  a1x16(-"Label 16"]
+@@@@ expected
+block a1x0 "Label 0"
+block a1x1 "Label 1"
+block a1x2 "Label 2"
+block a1x3 "Label 3"
+block a1x4 "Label 4"
+block a1x5 "Label 5"
+block a1x6 "Label 6"
+block a1x7 "Label 7"
+block a1x8 "Label 8"
+block a1x9 "Label 9"
+block a1x10 "Label 10"
+block a1x11 "Label 11"
+block a1x12 "Label 12"
+block a1x13 "Label 13"
+block a1x14 "Label 14"
+block a1x15 "Label 15"
+block a1x16 "Label 16"
+@@@@ source
+block-beta
+  a2x0))"Label 0"(((
+  a2x1))"Label 1")))
+  a2x2))"Label 2"))
+  a2x3))"Label 3"}}
+  a2x4))"Label 4"}
+  a2x5))"Label 5"(-
+  a2x6))"Label 6"-)
+  a2x7))"Label 7"((
+  a2x8))"Label 8"]]
+  a2x9))"Label 9"(
+  a2x10))"Label 10"])
+  a2x11))"Label 11"\]
+  a2x12))"Label 12"/]
+  a2x13))"Label 13")]
+  a2x14))"Label 14")
+  a2x15))"Label 15"]>
+  a2x16))"Label 16"]
+@@@@ expected
+block a2x0 "Label 0"
+block a2x1 "Label 1"
+block a2x2 "Label 2"
+block a2x3 "Label 3"
+block a2x4 "Label 4"
+block a2x5 "Label 5"
+block a2x6 "Label 6"
+block a2x7 "Label 7"
+block a2x8 "Label 8"
+block a2x9 "Label 9"
+block a2x10 "Label 10"
+block a2x11 "Label 11"
+block a2x12 "Label 12"
+block a2x13 "Label 13"
+block a2x14 "Label 14"
+block a2x15 "Label 15"
+block a2x16 "Label 16"
+@@@@ source
+block-beta
+  a3x0)"Label 0"(((
+  a3x1)"Label 1")))
+  a3x2)"Label 2"))
+  a3x3)"Label 3"}}
+  a3x4)"Label 4"}
+  a3x5)"Label 5"(-
+  a3x6)"Label 6"-)
+  a3x7)"Label 7"((
+  a3x8)"Label 8"]]
+  a3x9)"Label 9"(
+  a3x10)"Label 10"])
+  a3x11)"Label 11"\]
+  a3x12)"Label 12"/]
+  a3x13)"Label 13")]
+  a3x14)"Label 14")
+  a3x15)"Label 15"]>
+  a3x16)"Label 16"]
+@@@@ expected
+block a3x0 "Label 0"
+block a3x1 "Label 1"
+block a3x2 "Label 2"
+block a3x3 "Label 3"
+block a3x4 "Label 4"
+block a3x5 "Label 5"
+block a3x6 "Label 6"
+block a3x7 "Label 7"
+block a3x8 "Label 8"
+block a3x9 "Label 9"
+block a3x10 "Label 10"
+block a3x11 "Label 11"
+block a3x12 "Label 12"
+block a3x13 "Label 13"
+block a3x14 "Label 14"
+block a3x15 "Label 15"
+block a3x16 "Label 16"
+@@@@ source
+block-beta
+  a4x0((("Label 0"(((
+  a4x1((("Label 1")))
+  a4x2((("Label 2"))
+  a4x3((("Label 3"}}
+  a4x4((("Label 4"}
+  a4x5((("Label 5"(-
+  a4x6((("Label 6"-)
+  a4x7((("Label 7"((
+  a4x8((("Label 8"]]
+  a4x9((("Label 9"(
+  a4x10((("Label 10"])
+  a4x11((("Label 11"\]
+  a4x12((("Label 12"/]
+  a4x13((("Label 13")]
+  a4x14((("Label 14")
+  a4x15((("Label 15"]>
+  a4x16((("Label 16"]
+@@@@ expected
+block a4x0 "Label 0"
+block a4x1 "Label 1"
+block a4x2 "Label 2"
+block a4x3 "Label 3"
+block a4x4 "Label 4"
+block a4x5 "Label 5"
+block a4x6 "Label 6"
+block a4x7 "Label 7"
+block a4x8 "Label 8"
+block a4x9 "Label 9"
+block a4x10 "Label 10"
+block a4x11 "Label 11"
+block a4x12 "Label 12"
+block a4x13 "Label 13"
+block a4x14 "Label 14"
+block a4x15 "Label 15"
+block a4x16 "Label 16"
+@@@@ source
+block-beta
+  a5x0(("Label 0"(((
+  a5x1(("Label 1")))
+  a5x2(("Label 2"))
+  a5x3(("Label 3"}}
+  a5x4(("Label 4"}
+  a5x5(("Label 5"(-
+  a5x6(("Label 6"-)
+  a5x7(("Label 7"((
+  a5x8(("Label 8"]]
+  a5x9(("Label 9"(
+  a5x10(("Label 10"])
+  a5x11(("Label 11"\]
+  a5x12(("Label 12"/]
+  a5x13(("Label 13")]
+  a5x14(("Label 14")
+  a5x15(("Label 15"]>
+  a5x16(("Label 16"]
+@@@@ expected
+block a5x0 "Label 0"
+block a5x1 "Label 1"
+block a5x2 "Label 2"
+block a5x3 "Label 3"
+block a5x4 "Label 4"
+block a5x5 "Label 5"
+block a5x6 "Label 6"
+block a5x7 "Label 7"
+block a5x8 "Label 8"
+block a5x9 "Label 9"
+block a5x10 "Label 10"
+block a5x11 "Label 11"
+block a5x12 "Label 12"
+block a5x13 "Label 13"
+block a5x14 "Label 14"
+block a5x15 "Label 15"
+block a5x16 "Label 16"
+@@@@ source
+block-beta
+  a6x0{{"Label 0"(((
+  a6x1{{"Label 1")))
+  a6x2{{"Label 2"))
+  a6x3{{"Label 3"}}
+  a6x4{{"Label 4"}
+  a6x5{{"Label 5"(-
+  a6x6{{"Label 6"-)
+  a6x7{{"Label 7"((
+  a6x8{{"Label 8"]]
+  a6x9{{"Label 9"(
+  a6x10{{"Label 10"])
+  a6x11{{"Label 11"\]
+  a6x12{{"Label 12"/]
+  a6x13{{"Label 13")]
+  a6x14{{"Label 14")
+  a6x15{{"Label 15"]>
+  a6x16{{"Label 16"]
+@@@@ expected
+block a6x0 "Label 0"
+block a6x1 "Label 1"
+block a6x2 "Label 2"
+block a6x3 "Label 3"
+block a6x4 "Label 4"
+block a6x5 "Label 5"
+block a6x6 "Label 6"
+block a6x7 "Label 7"
+block a6x8 "Label 8"
+block a6x9 "Label 9"
+block a6x10 "Label 10"
+block a6x11 "Label 11"
+block a6x12 "Label 12"
+block a6x13 "Label 13"
+block a6x14 "Label 14"
+block a6x15 "Label 15"
+block a6x16 "Label 16"
+@@@@ source
+block-beta
+  a7x0{"Label 0"(((
+  a7x1{"Label 1")))
+  a7x2{"Label 2"))
+  a7x3{"Label 3"}}
+  a7x4{"Label 4"}
+  a7x5{"Label 5"(-
+  a7x6{"Label 6"-)
+  a7x7{"Label 7"((
+  a7x8{"Label 8"]]
+  a7x9{"Label 9"(
+  a7x10{"Label 10"])
+  a7x11{"Label 11"\]
+  a7x12{"Label 12"/]
+  a7x13{"Label 13")]
+  a7x14{"Label 14")
+  a7x15{"Label 15"]>
+  a7x16{"Label 16"]
+@@@@ expected
+block a7x0 "Label 0"
+block a7x1 "Label 1"
+block a7x2 "Label 2"
+block a7x3 "Label 3"
+block a7x4 "Label 4"
+block a7x5 "Label 5"
+block a7x6 "Label 6"
+block a7x7 "Label 7"
+block a7x8 "Label 8"
+block a7x9 "Label 9"
+block a7x10 "Label 10"
+block a7x11 "Label 11"
+block a7x12 "Label 12"
+block a7x13 "Label 13"
+block a7x14 "Label 14"
+block a7x15 "Label 15"
+block a7x16 "Label 16"
+@@@@ source
+block-beta
+  a8x0>"Label 0"(((
+  a8x1>"Label 1")))
+  a8x2>"Label 2"))
+  a8x3>"Label 3"}}
+  a8x4>"Label 4"}
+  a8x5>"Label 5"(-
+  a8x6>"Label 6"-)
+  a8x7>"Label 7"((
+  a8x8>"Label 8"]]
+  a8x9>"Label 9"(
+  a8x10>"Label 10"])
+  a8x11>"Label 11"\]
+  a8x12>"Label 12"/]
+  a8x13>"Label 13")]
+  a8x14>"Label 14")
+  a8x15>"Label 15"]>
+  a8x16>"Label 16"]
+@@@@ expected
+block a8x0 "Label 0"
+block a8x1 "Label 1"
+block a8x2 "Label 2"
+block a8x3 "Label 3"
+block a8x4 "Label 4"
+block a8x5 "Label 5"
+block a8x6 "Label 6"
+block a8x7 "Label 7"
+block a8x8 "Label 8"
+block a8x9 "Label 9"
+block a8x10 "Label 10"
+block a8x11 "Label 11"
+block a8x12 "Label 12"
+block a8x13 "Label 13"
+block a8x14 "Label 14"
+block a8x15 "Label 15"
+block a8x16 "Label 16"
+@@@@ source
+block-beta
+  a9x0(["Label 0"(((
+  a9x1(["Label 1")))
+  a9x2(["Label 2"))
+  a9x3(["Label 3"}}
+  a9x4(["Label 4"}
+  a9x5(["Label 5"(-
+  a9x6(["Label 6"-)
+  a9x7(["Label 7"((
+  a9x8(["Label 8"]]
+  a9x9(["Label 9"(
+  a9x10(["Label 10"])
+  a9x11(["Label 11"\]
+  a9x12(["Label 12"/]
+  a9x13(["Label 13")]
+  a9x14(["Label 14")
+  a9x15(["Label 15"]>
+  a9x16(["Label 16"]
+@@@@ expected
+block a9x0 "Label 0"
+block a9x1 "Label 1"
+block a9x2 "Label 2"
+block a9x3 "Label 3"
+block a9x4 "Label 4"
+block a9x5 "Label 5"
+block a9x6 "Label 6"
+block a9x7 "Label 7"
+block a9x8 "Label 8"
+block a9x9 "Label 9"
+block a9x10 "Label 10"
+block a9x11 "Label 11"
+block a9x12 "Label 12"
+block a9x13 "Label 13"
+block a9x14 "Label 14"
+block a9x15 "Label 15"
+block a9x16 "Label 16"
+@@@@ source
+block-beta
+  a10x0("Label 0"(((
+  a10x1("Label 1")))
+  a10x2("Label 2"))
+  a10x3("Label 3"}}
+  a10x4("Label 4"}
+  a10x5("Label 5"(-
+  a10x6("Label 6"-)
+  a10x7("Label 7"((
+  a10x8("Label 8"]]
+  a10x9("Label 9"(
+  a10x10("Label 10"])
+  a10x11("Label 11"\]
+  a10x12("Label 12"/]
+  a10x13("Label 13")]
+  a10x14("Label 14")
+  a10x15("Label 15"]>
+  a10x16("Label 16"]
+@@@@ expected
+block a10x0 "Label 0"
+block a10x1 "Label 1"
+block a10x2 "Label 2"
+block a10x3 "Label 3"
+block a10x4 "Label 4"
+block a10x5 "Label 5"
+block a10x6 "Label 6"
+block a10x7 "Label 7"
+block a10x8 "Label 8"
+block a10x9 "Label 9"
+block a10x10 "Label 10"
+block a10x11 "Label 11"
+block a10x12 "Label 12"
+block a10x13 "Label 13"
+block a10x14 "Label 14"
+block a10x15 "Label 15"
+block a10x16 "Label 16"
+@@@@ source
+block-beta
+  a11x0[["Label 0"(((
+  a11x1[["Label 1")))
+  a11x2[["Label 2"))
+  a11x3[["Label 3"}}
+  a11x4[["Label 4"}
+  a11x5[["Label 5"(-
+  a11x6[["Label 6"-)
+  a11x7[["Label 7"((
+  a11x8[["Label 8"]]
+  a11x9[["Label 9"(
+  a11x10[["Label 10"])
+  a11x11[["Label 11"\]
+  a11x12[["Label 12"/]
+  a11x13[["Label 13")]
+  a11x14[["Label 14")
+  a11x15[["Label 15"]>
+  a11x16[["Label 16"]
+@@@@ expected
+block a11x0 "Label 0"
+block a11x1 "Label 1"
+block a11x2 "Label 2"
+block a11x3 "Label 3"
+block a11x4 "Label 4"
+block a11x5 "Label 5"
+block a11x6 "Label 6"
+block a11x7 "Label 7"
+block a11x8 "Label 8"
+block a11x9 "Label 9"
+block a11x10 "Label 10"
+block a11x11 "Label 11"
+block a11x12 "Label 12"
+block a11x13 "Label 13"
+block a11x14 "Label 14"
+block a11x15 "Label 15"
+block a11x16 "Label 16"
+@@@@ source
+block-beta
+  a12x0[|"Label 0"(((
+  a12x1[|"Label 1")))
+  a12x2[|"Label 2"))
+  a12x3[|"Label 3"}}
+  a12x4[|"Label 4"}
+  a12x5[|"Label 5"(-
+  a12x6[|"Label 6"-)
+  a12x7[|"Label 7"((
+  a12x8[|"Label 8"]]
+  a12x9[|"Label 9"(
+  a12x10[|"Label 10"])
+  a12x11[|"Label 11"\]
+  a12x12[|"Label 12"/]
+  a12x13[|"Label 13")]
+  a12x14[|"Label 14")
+  a12x15[|"Label 15"]>
+  a12x16[|"Label 16"]
+@@@@ expected
+block a12x0 "Label 0"
+block a12x1 "Label 1"
+block a12x2 "Label 2"
+block a12x3 "Label 3"
+block a12x4 "Label 4"
+block a12x5 "Label 5"
+block a12x6 "Label 6"
+block a12x7 "Label 7"
+block a12x8 "Label 8"
+block a12x9 "Label 9"
+block a12x10 "Label 10"
+block a12x11 "Label 11"
+block a12x12 "Label 12"
+block a12x13 "Label 13"
+block a12x14 "Label 14"
+block a12x15 "Label 15"
+block a12x16 "Label 16"
+@@@@ source
+block-beta
+  a13x0[("Label 0"(((
+  a13x1[("Label 1")))
+  a13x2[("Label 2"))
+  a13x3[("Label 3"}}
+  a13x4[("Label 4"}
+  a13x5[("Label 5"(-
+  a13x6[("Label 6"-)
+  a13x7[("Label 7"((
+  a13x8[("Label 8"]]
+  a13x9[("Label 9"(
+  a13x10[("Label 10"])
+  a13x11[("Label 11"\]
+  a13x12[("Label 12"/]
+  a13x13[("Label 13")]
+  a13x14[("Label 14")
+  a13x15[("Label 15"]>
+  a13x16[("Label 16"]
+@@@@ expected
+block a13x0 "Label 0"
+block a13x1 "Label 1"
+block a13x2 "Label 2"
+block a13x3 "Label 3"
+block a13x4 "Label 4"
+block a13x5 "Label 5"
+block a13x6 "Label 6"
+block a13x7 "Label 7"
+block a13x8 "Label 8"
+block a13x9 "Label 9"
+block a13x10 "Label 10"
+block a13x11 "Label 11"
+block a13x12 "Label 12"
+block a13x13 "Label 13"
+block a13x14 "Label 14"
+block a13x15 "Label 15"
+block a13x16 "Label 16"
+@@@@ source
+block-beta
+  a15x0[\"Label 0"(((
+  a15x1[\"Label 1")))
+  a15x2[\"Label 2"))
+  a15x3[\"Label 3"}}
+  a15x4[\"Label 4"}
+  a15x5[\"Label 5"(-
+  a15x6[\"Label 6"-)
+  a15x7[\"Label 7"((
+  a15x8[\"Label 8"]]
+  a15x9[\"Label 9"(
+  a15x10[\"Label 10"])
+  a15x11[\"Label 11"\]
+  a15x12[\"Label 12"/]
+  a15x13[\"Label 13")]
+  a15x14[\"Label 14")
+  a15x15[\"Label 15"]>
+  a15x16[\"Label 16"]
+@@@@ expected
+block a15x0 "Label 0"
+block a15x1 "Label 1"
+block a15x2 "Label 2"
+block a15x3 "Label 3"
+block a15x4 "Label 4"
+block a15x5 "Label 5"
+block a15x6 "Label 6"
+block a15x7 "Label 7"
+block a15x8 "Label 8"
+block a15x9 "Label 9"
+block a15x10 "Label 10"
+block a15x11 "Label 11"
+block a15x12 "Label 12"
+block a15x13 "Label 13"
+block a15x14 "Label 14"
+block a15x15 "Label 15"
+block a15x16 "Label 16"
+@@@@ source
+block-beta
+  a16x0[/"Label 0"(((
+  a16x1[/"Label 1")))
+  a16x2[/"Label 2"))
+  a16x3[/"Label 3"}}
+  a16x4[/"Label 4"}
+  a16x5[/"Label 5"(-
+  a16x6[/"Label 6"-)
+  a16x7[/"Label 7"((
+  a16x8[/"Label 8"]]
+  a16x9[/"Label 9"(
+  a16x10[/"Label 10"])
+  a16x11[/"Label 11"\]
+  a16x12[/"Label 12"/]
+  a16x13[/"Label 13")]
+  a16x14[/"Label 14")
+  a16x15[/"Label 15"]>
+  a16x16[/"Label 16"]
+@@@@ expected
+block a16x0 "Label 0"
+block a16x1 "Label 1"
+block a16x2 "Label 2"
+block a16x3 "Label 3"
+block a16x4 "Label 4"
+block a16x5 "Label 5"
+block a16x6 "Label 6"
+block a16x7 "Label 7"
+block a16x8 "Label 8"
+block a16x9 "Label 9"
+block a16x10 "Label 10"
+block a16x11 "Label 11"
+block a16x12 "Label 12"
+block a16x13 "Label 13"
+block a16x14 "Label 14"
+block a16x15 "Label 15"
+block a16x16 "Label 16"
+@@@@ source
+block-beta
+  a17x0["Label 0"(((
+  a17x1["Label 1")))
+  a17x2["Label 2"))
+  a17x3["Label 3"}}
+  a17x4["Label 4"}
+  a17x5["Label 5"(-
+  a17x6["Label 6"-)
+  a17x7["Label 7"((
+  a17x8["Label 8"]]
+  a17x9["Label 9"(
+  a17x10["Label 10"])
+  a17x11["Label 11"\]
+  a17x12["Label 12"/]
+  a17x13["Label 13")]
+  a17x14["Label 14")
+  a17x15["Label 15"]>
+  a17x16["Label 16"]
+@@@@ expected
+block a17x0 "Label 0"
+block a17x1 "Label 1"
+block a17x2 "Label 2"
+block a17x3 "Label 3"
+block a17x4 "Label 4"
+block a17x5 "Label 5"
+block a17x6 "Label 6"
+block a17x7 "Label 7"
+block a17x8 "Label 8"
+block a17x9 "Label 9"
+block a17x10 "Label 10"
+block a17x11 "Label 11"
+block a17x12 "Label 12"
+block a17x13 "Label 13"
+block a17x14 "Label 14"
+block a17x15 "Label 15"
+block a17x16 "Label 16"
+@@@@ source
+block-beta
+a -.- "lbl" --> b
+@@@@ expected
+ERROR
+@@@@ source
+block-beta
+columns 3
+block:outer:2
+  columns 2
+  block:inner
+    a b
+  end
+  c
+end
+d
+@@@@ expected
+columns=3
+composite outer "" span=2 columns=2
+  composite inner ""
+    block a "a"
+    block b "b"
+  block c "c"
+block d "d"
+@@@@ source
+block-beta
+block
+  a
+end
+@@@@ expected
+composite - ""
+  block a "a"
+@@@@ source
+block-beta
+block
+  block
+    a
+  end
+end
+@@@@ expected
+composite - ""
+  composite - ""
+    block a "a"
+@@@@ source
+block-beta
+block:g["Group"]
+  a
+end
+@@@@ expected
+composite g "Group"
+  block a "a"
+@@@@ source
+block-beta
+block:g["Group"]:2
+  a
+end
+b
+@@@@ expected
+composite g "Group" span=2
+  block a "a"
+block b "b"
+@@@@ source
+block-beta
+columns 4
+a:2 b:3
+c["C"]:2
+@@@@ expected
+columns=4
+block a "a" span=2
+block b "b" span=3
+block c "C" span=2
+@@@@ source
+block-beta
+space
+a space b
+space:3
+c
+@@@@ expected
+space
+block a "a"
+space
+block b "b"
+space
+space
+space
+block c "c"
+@@@@ source
+block-beta
+columns auto
+a b
+@@@@ expected
+block a "a"
+block b "b"
+@@@@ source
+block-beta
+columns 1
+columns 2
+a b
+@@@@ expected
+columns=2
+block a "a"
+block b "b"
+@@@@ source
+block-beta
+block:g
+  columns 3
+  a
+end
+@@@@ expected
+composite g "" columns=3
+  block a "a"
+@@@@ source
+block-beta
+a --> b
+@@@@ expected
+block a "a"
+block b "b"
+edge a -> b "" none arrow solid
+@@@@ source
+block-beta
+a --- b
+@@@@ expected
+block a "a"
+block b "b"
+edge a -> b "" none none solid
+@@@@ source
+block-beta
+a -.- b
+@@@@ expected
+block a "a"
+block b "b"
+edge a -> b "" none none dotted
+@@@@ source
+block-beta
+a -.-> b
+@@@@ expected
+block a "a"
+block b "b"
+edge a -> b "" none arrow dotted
+@@@@ source
+block-beta
+a ==> b
+@@@@ expected
+block a "a"
+block b "b"
+edge a -> b "" none arrow thick
+@@@@ source
+block-beta
+a === b
+@@@@ expected
+block a "a"
+block b "b"
+edge a -> b "" none none thick
+@@@@ source
+block-beta
+a <--> b
+@@@@ expected
+block a "a"
+block b "b"
+edge a -> b "" arrow arrow solid
+@@@@ source
+block-beta
+a --x b
+@@@@ expected
+block a "a"
+block b "b"
+edge a -> b "" none cross solid
+@@@@ source
+block-beta
+a --o b
+@@@@ expected
+block a "a"
+block b "b"
+edge a -> b "" none circle solid
+@@@@ source
+block-beta
+a ----> b
+@@@@ expected
+block a "a"
+block b "b"
+edge a -> b "" none arrow solid
+@@@@ source
+block-beta
+a -- "lbl" --> b
+@@@@ expected
+block a "a"
+block b "b"
+edge a -> b "lbl" none arrow solid
+@@@@ source
+block-beta
+a == "lbl" ==> b
+@@@@ expected
+block a "a"
+block b "b"
+edge a -> b "lbl" none arrow thick
+@@@@ source
+block-beta
+a -. "lbl" .-> b
+@@@@ expected
+block a "a"
+block b "b"
+edge a -> b "lbl" none arrow dotted
+@@@@ source
+block-beta
+a-->b
+@@@@ expected
+block a "a"
+block b "b"
+edge a -> b "" none arrow solid
+@@@@ source
+block-beta
+a --> b["B"]
+@@@@ expected
+block a "a"
+block b "B"
+edge a -> b "" none arrow solid
+@@@@ source
+block-beta
+a["A"] --> b
+@@@@ expected
+block a "A"
+block b "b"
+edge a -> b "" none arrow solid
+@@@@ source
+block-beta
+a
+b
+a --> b
+b --> a
+@@@@ expected
+block a "a"
+block b "b"
+edge a -> b "" none arrow solid
+edge b -> a "" none arrow solid
+@@@@ source
+block-beta
+a["A"]
+a --> b
+b["B"]
+@@@@ expected
+block a "A"
+block b "B"
+edge a -> b "" none arrow solid
+@@@@ source
+block-beta
+a<["x"]>(right)
+@@@@ expected
+block a "x" dirs=right
+@@@@ source
+block-beta
+a<["x"]>(left, right)
+@@@@ expected
+block a "x" dirs=left,right
+@@@@ source
+block-beta
+a<["x"]>(up)
+b<["y"]>(down)
+c<["z"]>(x)
+d<["w"]>(y)
+@@@@ expected
+block a "x" dirs=up
+block b "y" dirs=down
+block c "z" dirs=x
+block d "w" dirs=y
+@@@@ source
+block-beta
+a<["x"]>( right )
+@@@@ expected
+block a "x" dirs=right
+@@@@ source
+block-beta
+a<[" "]>(right)
+@@@@ expected
+block a " " dirs=right
+@@@@ source
+block-beta
+a["x: y, z"]
+@@@@ expected
+block a "x: y, z"
+@@@@ source
+block-beta
+a["A#59;B"]
+@@@@ expected
+block a "A;B"
+@@@@ source
+block-beta
+a["#35;1 &lt; 2"]
+@@@@ expected
+block a "#1 &lt; 2"
+@@@@ source
+block-beta
+a["it's (ok) [yes] {no}"]
+@@@@ expected
+block a "it's (ok) [yes] {no}"
+@@@@ source
+block-beta
+%% a comment
+a b
+%% another
+@@@@ expected
+block a "a"
+block b "b"
+@@@@ source
+block-beta\r
+a b\r
+c --> a\r
+@@@@ expected
+block a "a"
+block b "b"
+block c "c"
+edge c -> a "" none arrow solid
+@@@@ source
+%%{init: {"theme": "dark"}}%%
+block-beta
+a
+@@@@ expected
+block a "a"
+@@@@ source
+block
+a b
+@@@@ expected
+block a "a"
+block b "b"
+@@@@ source
+block-beta columns 2
+a b
+@@@@ expected
+columns=2
+block a "a"
+block b "b"
+@@@@ source
+block-beta
+a b c
+@@@@ expected
+block a "a"
+block b "b"
+block c "c"
+@@@@ source
+block-beta
+a a
+@@@@ expected
+block a "a"
+@@@@ source
+block-beta
+a a["X"]
+@@@@ expected
+block a "X"
+@@@@ source
+block-beta
+a["X"] a
+@@@@ expected
+block a "X"
+@@@@ source
+block-beta
+classDef blue fill:#00f
+a
+class a blue
+style a fill:#f00
+@@@@ expected
+block a "a"
+@@@@ source
+block-beta
+block:g
+  a
+end
+g --> a
+@@@@ expected
+composite g ""
+  block a "a"
+edge g -> a "" none arrow solid
+@@@@ source
+block-beta
+block:g
+  a
+end
+b --> g
+@@@@ expected
+composite g ""
+  block a "a"
+block b "b"
+edge b -> g "" none arrow solid
+@@@@ source
+block-beta
+block:g
+a
+@@@@ expected
+ERROR
+@@@@ source
+block-beta
+a
+end
+@@@@ expected
+ERROR
+@@@@ source
+block-beta
+a.b c/d e#f 1
+@@@@ expected
+block a.b "a.b"
+block c/d "c/d"
+block e#f "e#f"
+block 1 "1"
+@@@@ source
+block-beta
+a["`md`"]
+@@@@ expected
+ERROR
+@@@@ source
+block-beta
+a["x"] b("y") c(("z")) d{"w"}
+@@@@ expected
+block a "x"
+block b "y"
+block c "z"
+block d "w"
+@@@@ source
+block-beta
+a -- "l" b
+@@@@ expected
+ERROR
+@@@@ source
+block-beta
+a["unterminated]
+@@@@ expected
+ERROR
+@@@@ source
+block-beta
+a[x]
+@@@@ expected
+ERROR
+@@@@ source
+block-beta
+  a  b  
+@@@@ expected
+block a "a"
+block b "b"
+@@@@ source
+block-beta
+
+
+a
+@@@@ expected
+block a "a"
+@@@@ source
+block-beta
+a	b
+@@@@ expected
+block a "a"
+block b "b"
+@@@@ source
+block-beta
+  a0x0-)"Label 0"(((
+  a0x1-)"Label 1")))
+  a0x2-)"Label 2"))
+  a0x3-)"Label 3"}}
+  a0x4-)"Label 4"}
+  a0x5-)"Label 5"(-
+  a0x6-)"Label 6"-)
+  a0x7-)"Label 7"((
+  a0x8-)"Label 8"]]
+  a0x9-)"Label 9"(
+  a0x10-)"Label 10"])
+  a0x11-)"Label 11"\]
+  a0x12-)"Label 12"/]
+  a0x13-)"Label 13")]
+  a0x14-)"Label 14")
+  a0x15-)"Label 15"]>
+  a0x16-)"Label 16"]
+@@@@ expected
+block a0x0 "Label 0"
+block a0x1 "Label 1"
+block a0x2 "Label 2"
+block a0x3 "Label 3"
+block a0x4 "Label 4"
+block a0x5 "Label 5"
+block a0x6 "Label 6"
+block a0x7 "Label 7"
+block a0x8 "Label 8"
+block a0x9 "Label 9"
+block a0x10 "Label 10"
+block a0x11 "Label 11"
+block a0x12 "Label 12"
+block a0x13 "Label 13"
+block a0x14 "Label 14"
+block a0x15 "Label 15"
+block a0x16 "Label 16"
+@@@@ source
+block-beta
+  a14x0)))"Label 0"(((
+  a14x1)))"Label 1")))
+  a14x2)))"Label 2"))
+  a14x3)))"Label 3"}}
+  a14x4)))"Label 4"}
+  a14x5)))"Label 5"(-
+  a14x6)))"Label 6"-)
+  a14x7)))"Label 7"((
+  a14x8)))"Label 8"]]
+  a14x9)))"Label 9"(
+  a14x10)))"Label 10"])
+  a14x11)))"Label 11"\]
+  a14x12)))"Label 12"/]
+  a14x13)))"Label 13")]
+  a14x14)))"Label 14")
+  a14x15)))"Label 15"]>
+  a14x16)))"Label 16"]
+@@@@ expected
+ERROR
+@@@@ source
+block-beta
+a[|"x"|]
+@@@@ expected
+ERROR
+@@@@ source
+block-beta
+a["x"|]
+@@@@ expected
+ERROR
+@@@@ source
+block-beta
+a(("x"|]
+@@@@ expected
+ERROR
+@@@@ source
+block-beta
+a <-- "lbl" --> b
+@@@@ expected
+block a "a"
+block b "b"
+edge a -> b "lbl" none arrow solid
+@@@@ source
+block-beta
+a -- "lbl" <--> b
+@@@@ expected
+block a "a"
+block b "b"
+edge a -> b "lbl" arrow arrow solid
+@@@@ source
+block-beta
+a == "lbl" --> b
+@@@@ expected
+block a "a"
+block b "b"
+edge a -> b "lbl" none arrow solid
+@@@@ source
+---
+description: >-
+  A 3-column grid combining a `space:3` full-row spacer, plain id rows, and
+  a series of block-arrows exercising every supported direction keyword
+  (right, left, up, down, x, y) plus a combined two-axis direction
+  (`x, down`) — verifying block-arrow direction parsing and the `space:N`
+  statement together in one diagram.
+---
+block
+  columns 3
+  space:3
+  ida idb idc
+  id1  id2
+  blockArrowId<["Label"]>(right)
+  blockArrowId2<["Label"]>(left)
+  blockArrowId3<["Label"]>(up)
+  blockArrowId4<["Label"]>(down)
+  blockArrowId5<["Label"]>(x)
+  blockArrowId6<["Label"]>(y)
+  blockArrowId6<["Label"]>(x, down)
+@@@@ expected
+columns=3
+space
+space
+space
+block ida "ida"
+block idb "idb"
+block idc "idc"
+block id1 "id1"
+block id2 "id2"
+block blockArrowId "Label" dirs=right
+block blockArrowId2 "Label" dirs=left
+block blockArrowId3 "Label" dirs=up
+block blockArrowId4 "Label" dirs=down
+block blockArrowId5 "Label" dirs=x
+block blockArrowId6 "Label" dirs=y
+@@@@ source
+block-beta
+a<["x"]>(right)
+b
+a<["y"]>(left)
+@@@@ expected
+block a "y" dirs=right
+block b "b"

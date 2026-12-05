@@ -1,0 +1,1523 @@
+# Architecture diagrams with the parse Mermaid's own grammar gives them. The unit test
+# `parse_matches_mermaids_grammar` in src/diagram/architecture.rs reads each `@@@@ source` block,
+# parses it and expects the `@@@@ expected` block that follows: the title, each group, service
+# and junction with its title and parent group, each edge with its ends (`group:<id>` for an end
+# that is a group), sides, arrows and label, then each alignment. A service with no title shows
+# its id, as this renderer draws it; `ERROR` means Mermaid refuses the diagram; `\r` at the end of
+# a source line stands for a carriage return.
+#
+# Produced from Mermaid 12.4.0 (tag mermaid@12.4.0, commit 9f93a44a, the release the corpus check
+# pins): `packages/parser/src/language/architecture/architecture.langium` generated with
+# `langium generate` (the package's own `langium-config.json`) and run through Mermaid's own
+# `parse('architecture', text)`, `architectureParser.ts` and `architectureDb.ts`, over the
+# architecture diagrams in Mermaid's own examples (MIT licence; the corpus check's set) and over hand-written
+# edge cases. Each source first had Mermaid's preprocessing: carriage returns, front matter,
+# directives and `%%` comment lines removed, and `#59;` style codes encoded, as `preprocess.ts`
+# and `Diagram.ts` do; codes are decoded back in the titles. To reproduce, in a scratch folder:
+#   git clone --depth 1 --branch mermaid@12.4.0 https://github.com/mermaid-js/mermaid.git
+#   npm ci --ignore-scripts   (langium 4.4.0, langium-cli 4.4.0, chevrotain 13.2.0 and esbuild
+#                              0.28.2, pinned as in Mermaid's lockfile)
+#   langium generate          (in packages/parser)
+# then bundle `architectureParser.ts` with esbuild, with its config, logging and HTML-sanitising
+# imports replaced by stubs (none changes the parse), parse each diagram into an
+# `ArchitectureDB` and print its title, groups, services, junctions, edges and alignments.
+#
+# Mermaid reads these differently, and this parser keeps its own reading on purpose; they are
+# left out below:
+# - `a{group}` when `a` is in no group: Mermaid accepts the modifier with no group to attach the
+#   edge to; this parser refuses it with a reason.
+# - Ids that start with a capital L, R, T or B (`Backend`), and the id `title`: Mermaid's lexer
+#   reads the letter as a port side, or the word as a title, and refuses the diagram; this
+#   parser reads the id.
+# - `a:R -- L:a`: refused, as an edge from a service to itself cannot be drawn on the grid.
+# - `architecture-beta` with nothing in it: refused, as there is nothing to draw.
+# - `title:` in front matter: refused for every kind of diagram, as the title is not drawn.
+@@@@ source
+---
+description: >-
+  Three source services each feed a single downstream processor, with an
+  explicit `align row src1 src2 src3` directive — checking that the align
+  statement keeps sibling nodes in a row even though their edges converge on
+  one common downstream node.
+---
+architecture-beta
+  service src1(server)[Source 1]
+  service src2(server)[Source 2]
+  service src3(server)[Source 3]
+  service proc(server)[Processor]
+  src1:B --> T:proc
+  src2:B --> T:proc
+  src3:B --> T:proc
+  align row src1 src2 src3
+@@@@ expected
+service src1 "Source 1" in=-
+service src2 "Source 2" in=-
+service src3 "Source 3" in=-
+service proc "Processor" in=-
+edge src1:B -""-> T:proc
+edge src2:B -""-> T:proc
+edge src3:B -""-> T:proc
+align row src1 src2 src3
+@@@@ source
+---
+description: >-
+  Two tiers of three services each, aligned into a 2x3 grid using both
+  `align row` (one per tier) and `align column` (pairing each tier-1 node
+  with its tier-2 counterpart) together — verifying combined row+column
+  alignment directives.
+---
+architecture-beta
+  group tier1(cloud)[Tier 1]
+  service a1(server)[A1] in tier1
+  service a2(server)[A2] in tier1
+  service a3(server)[A3] in tier1
+  group tier2(database)[Tier 2]
+  service b1(database)[B1] in tier2
+  service b2(database)[B2] in tier2
+  service b3(database)[B3] in tier2
+  a1:B --> T:b1
+  a2:B --> T:b2
+  a3:B --> T:b3
+  align row a1 a2 a3
+  align row b1 b2 b3
+  align column a1 b1
+  align column a2 b2
+  align column a3 b3
+@@@@ expected
+group tier1 "Tier 1" in=-
+group tier2 "Tier 2" in=-
+service a1 "A1" in=tier1
+service a2 "A2" in=tier1
+service a3 "A3" in=tier1
+service b1 "B1" in=tier2
+service b2 "B2" in=tier2
+service b3 "B3" in=tier2
+edge a1:B -""-> T:b1
+edge a2:B -""-> T:b2
+edge a3:B -""-> T:b3
+align row a1 a2 a3
+align row b1 b2 b3
+align column a1 b1
+align column a2 b2
+align column a3 b3
+@@@@ source
+---
+description: >-
+  A simple architecture-beta diagram (one group with a database, two disks,
+  and a server) that declares `title`, `accTitle`, and `accDescr` directly
+  in the diagram body, verifying those accessibility/title statements are
+  supported and rendered correctly.
+---
+architecture-beta
+  title Simple Architecture Diagram
+  accTitle: Accessibility Title
+  accDescr: Accessibility Description
+  group api(cloud)[API]
+
+  service db(database)[Database] in api
+  service disk1(disk)[Storage] in api
+  service disk2(disk)[Storage] in api
+  service server(server)[Server] in api
+
+  db:L -- R:server
+  disk1:T -- B:server
+  disk2:T -- B:db
+@@@@ expected
+title: Simple Architecture Diagram
+group api "API" in=-
+service db "Database" in=api
+service disk1 "Storage" in=api
+service disk2 "Storage" in=api
+service server "Server" in=api
+edge db:L -""- R:server
+edge disk1:T -""- B:server
+edge disk2:T -""- B:db
+@@@@ source
+---
+description: >-
+  Five ungrouped servers in a plus/star layout, identical in structure to
+  the edge-labels fixture, but connected with directed `-->` arrows instead
+  of undirected/labeled edges — checking directional-arrow rendering across
+  every compass-port combination.
+---
+architecture-beta
+  service servC(server)[Server 1]
+  service servL(server)[Server 2]
+  service servR(server)[Server 3]
+  service servT(server)[Server 4]
+  service servB(server)[Server 5]
+
+  servC:L --> R:servL
+  servC:R --> L:servR
+  servC:T --> B:servT
+  servC:B --> T:servB
+
+  servL:T --> L:servT
+  servL:B --> L:servB
+  servR:T --> R:servT
+  servR:B --> R:servB
+@@@@ expected
+service servC "Server 1" in=-
+service servL "Server 2" in=-
+service servR "Server 3" in=-
+service servT "Server 4" in=-
+service servB "Server 5" in=-
+edge servC:L -""-> R:servL
+edge servC:R -""-> L:servR
+edge servC:T -""-> B:servT
+edge servC:B -""-> T:servB
+edge servL:T -""-> L:servT
+edge servL:B -""-> L:servB
+edge servR:T -""-> R:servT
+edge servR:B -""-> R:servB
+@@@@ source
+---
+description: >-
+  Two ungrouped junctions (juncC, juncR) each fanning in from a couple of
+  disk/gateway services and then linked to each other by a plain
+  service-to-service undirected edge — a simpler, groupless counterpart to
+  the complex-junction-edges fixture which nests junctions inside groups and
+  links them via `{group}`-scoped edges.
+---
+architecture-beta
+  service left_disk(disk)[Disk]
+  service top_disk(disk)[Disk]
+  service bottom_disk(disk)[Disk]
+  service top_gateway(internet)[Gateway]
+  service bottom_gateway(internet)[Gateway]
+  junction juncC
+  junction juncR
+
+  left_disk:R -- L:juncC
+  top_disk:B -- T:juncC
+  bottom_disk:T -- B:juncC
+  juncC:R -- L:juncR
+  top_gateway:B -- T:juncR
+  bottom_gateway:T -- B:juncR
+@@@@ expected
+service left_disk "Disk" in=-
+service top_disk "Disk" in=-
+service bottom_disk "Disk" in=-
+service top_gateway "Gateway" in=-
+service bottom_gateway "Gateway" in=-
+junction juncC in=-
+junction juncR in=-
+edge left_disk:R -""- L:juncC
+edge top_disk:B -""- T:juncC
+edge bottom_disk:T -""- B:juncC
+edge juncC:R -""- L:juncR
+edge top_gateway:B -""- T:juncR
+edge bottom_gateway:T -""- B:juncR
+@@@@ source
+---
+description: >-
+  A single service declared with a nonexistent icon name
+  (`iconnamedoesntexist`), verifying that architecture-beta falls back to a
+  default/placeholder icon instead of failing to render.
+---
+architecture-beta
+  service unknown(iconnamedoesntexist)[Unknown Icon]
+@@@@ expected
+service unknown "Unknown Icon" in=-
+@@@@ source
+---
+description: >-
+  A single "cell" service connected to two others ("colspan" and "rowspan")
+  with differently-sized labels on the R/L and B/T ports, checking that edge
+  length adapts to the label/node sizes rather than using a fixed length
+  that would overlap or leave excess gaps.
+---
+architecture-beta
+  service cell[Table Cell]
+  service colspan[colspan]
+  service rowspan[rowspan]
+  cell:R --> L:colspan
+  cell:B --> T:rowspan
+@@@@ expected
+service cell "Table Cell" in=-
+service colspan "colspan" in=-
+service rowspan "rowspan" in=-
+edge cell:R -""-> L:colspan
+edge cell:B -""-> T:rowspan
+@@@@ source
+---
+description: >-
+  Three databases inside a group all connect from the same right-to-left
+  port pair (`:R --> L:`) into a single MCP server, combined with an
+  explicit `align column db1 db2 db3`, verifying the three same-port
+  siblings stack vertically without overlapping.
+---
+architecture-beta
+  group api(cloud)[API]
+  service db1(database)[DB1] in api
+  service db2(database)[DB2] in api
+  service db3(database)[DB3] in api
+  service mcp(server)[MCP] in api
+  db1:R --> L:mcp
+  db2:R --> L:mcp
+  db3:R --> L:mcp
+  align column db1 db2 db3
+@@@@ expected
+group api "API" in=-
+service db1 "DB1" in=api
+service db2 "DB2" in=api
+service db3 "DB3" in=api
+service mcp "MCP" in=api
+edge db1:R -""-> L:mcp
+edge db2:R -""-> L:mcp
+edge db3:R -""-> L:mcp
+align column db1 db2 db3
+@@@@ source
+---
+description: >-
+  A deeply nested architecture-beta diagram (subscription > vnet > subnet
+  groups, plus a separately nested shared/environment hierarchy) with
+  `randomize: false` set explicitly, verifying that layout stays
+  deterministic for a complex multi-level nesting structure.
+config:
+  architecture:
+    randomize: false
+---
+architecture-beta
+  group sub1(cloud)[Subscription A]
+  group vnet1(cloud)[VNet A] in sub1
+  service vm1(server)[VM] in vnet1
+
+  group sub2(cloud)[Subscription B]
+  group shared(cloud)[Shared] in sub2
+  service reg(database)[Registry] in shared
+
+  group env(cloud)[Environment] in sub2
+  group vnet(cloud)[VNet] in env
+  group snet1(cloud)[App Subnet] in vnet
+  service nsg(server)[NSG] in snet1
+  service asp(server)[App Plan] in snet1
+  service web(server)[Web App] in snet1
+
+  group snet2(cloud)[PE Subnet] in vnet
+  service pe1(server)[PE Blob] in snet2
+  service pe2(server)[PE Bus] in snet2
+
+  service storage(disk)[Storage] in env
+  service container(disk)[Container] in env
+  service bus(server)[Service Bus] in env
+  service dns(server)[DNS Zone] in env
+
+  service client(internet)[Client]
+
+  reg:B --> T:web
+  nsg:R --> L:asp
+  asp:R --> L:web
+  web:R --> L:pe1
+  pe1:R --> L:storage
+  storage:B --> T:container
+  web:B --> T:pe2
+  pe2:R --> L:bus
+  vm1:R --> L:pe2
+@@@@ expected
+group sub1 "Subscription A" in=-
+group vnet1 "VNet A" in=sub1
+group sub2 "Subscription B" in=-
+group shared "Shared" in=sub2
+group env "Environment" in=sub2
+group vnet "VNet" in=env
+group snet1 "App Subnet" in=vnet
+group snet2 "PE Subnet" in=vnet
+service vm1 "VM" in=vnet1
+service reg "Registry" in=shared
+service nsg "NSG" in=snet1
+service asp "App Plan" in=snet1
+service web "Web App" in=snet1
+service pe1 "PE Blob" in=snet2
+service pe2 "PE Bus" in=snet2
+service storage "Storage" in=env
+service container "Container" in=env
+service bus "Service Bus" in=env
+service dns "DNS Zone" in=env
+service client "Client" in=-
+edge reg:B -""-> T:web
+edge nsg:R -""-> L:asp
+edge asp:R -""-> L:web
+edge web:R -""-> L:pe1
+edge pe1:R -""-> L:storage
+edge storage:B -""-> T:container
+edge web:B -""-> T:pe2
+edge pe2:R -""-> L:bus
+edge vm1:R -""-> L:pe2
+@@@@ source
+---
+description: >-
+  A small architecture-beta diagram (one VM in a nested group, a web app and
+  database in a sibling subscription group) rendered with an explicit
+  `seed: 42` override, verifying that setting a custom seed still produces a
+  deterministic layout.
+config:
+  architecture:
+    seed: 42
+---
+architecture-beta
+  group sub1(cloud)[Subscription A]
+  group vnet1(cloud)[VNet A] in sub1
+  service vm1(server)[VM] in vnet1
+
+  group sub2(cloud)[Subscription B]
+  service web(server)[Web App] in sub2
+  service db(database)[Registry] in sub2
+
+  vm1:R --> L:web
+  web:R --> L:db
+@@@@ expected
+group sub1 "Subscription A" in=-
+group vnet1 "VNet A" in=sub1
+group sub2 "Subscription B" in=-
+service vm1 "VM" in=vnet1
+service web "Web App" in=sub2
+service db "Registry" in=sub2
+edge vm1:R -""-> L:web
+edge web:R -""-> L:db
+@@@@ source
+---
+description: >-
+  Baseline architecture-beta smoke test: one cloud group containing a
+  database and two disk services plus a server, with an ungrouped internet
+  gateway connected in via undirected edges on various ports.
+---
+architecture-beta
+  group api(cloud)[API]
+
+  service db(database)[Database] in api
+  service disk1(disk)[Storage] in api
+  service disk2(disk)[Storage] in api
+  service server(server)[Server] in api
+  service gateway(internet)[Gateway]
+
+  db:L -- R:server
+  disk1:T -- B:server
+  disk2:T -- B:db
+  server:T -- B:gateway
+@@@@ expected
+group api "API" in=-
+service db "Database" in=api
+service disk1 "Storage" in=api
+service disk2 "Storage" in=api
+service server "Server" in=api
+service gateway "Gateway" in=-
+edge db:L -""- R:server
+edge disk1:T -""- B:server
+edge disk2:T -""- B:db
+edge server:T -""- B:gateway
+@@@@ source
+---
+description: >-
+  A hub with six databases fanned out symmetrically via a chain of junctions
+  (three to the left, three to the right of a central junction) beneath a
+  federated environment, checking that the computed diagram height stays
+  reasonable rather than growing unbounded as junction chains get long.
+---
+architecture-beta
+  group federated(cloud)[Federated Environment]
+  service server1(server)[System] in federated
+  service edge(server)[Edge Device] in federated
+  server1:R -- L:edge
+
+  group on_prem(cloud)[Hub]
+  service firewall(server)[Firewall Device] in on_prem
+  service server(server)[Server] in on_prem
+  firewall:R -- L:server
+
+  service db1(database)[db1] in on_prem
+  service db2(database)[db2] in on_prem
+  service db3(database)[db3] in on_prem
+  service db4(database)[db4] in on_prem
+  service db5(database)[db5] in on_prem
+  service db6(database)[db6] in on_prem
+
+  junction mid in on_prem
+  server:B -- T:mid
+
+  junction 1Leftofmid in on_prem
+  1Leftofmid:R -- L:mid
+  1Leftofmid:B -- T:db1
+
+  junction 2Leftofmid in on_prem
+  2Leftofmid:R -- L:1Leftofmid
+  2Leftofmid:B -- T:db2
+
+  junction 3Leftofmid in on_prem
+  3Leftofmid:R -- L:2Leftofmid
+  3Leftofmid:B -- T:db3
+
+  junction 1RightOfMid in on_prem
+  mid:R -- L:1RightOfMid
+  1RightOfMid:B -- T:db4
+
+  junction 2RightOfMid in on_prem
+  1RightOfMid:R -- L:2RightOfMid
+  2RightOfMid:B -- T:db5
+
+  junction 3RightOfMid in on_prem
+  2RightOfMid:R -- L:3RightOfMid
+  3RightOfMid:B -- T:db6
+
+  edge:R -- L:firewall
+@@@@ expected
+group federated "Federated Environment" in=-
+group on_prem "Hub" in=-
+service server1 "System" in=federated
+service edge "Edge Device" in=federated
+service firewall "Firewall Device" in=on_prem
+service server "Server" in=on_prem
+service db1 "db1" in=on_prem
+service db2 "db2" in=on_prem
+service db3 "db3" in=on_prem
+service db4 "db4" in=on_prem
+service db5 "db5" in=on_prem
+service db6 "db6" in=on_prem
+junction mid in=on_prem
+junction 1Leftofmid in=on_prem
+junction 2Leftofmid in=on_prem
+junction 3Leftofmid in=on_prem
+junction 1RightOfMid in=on_prem
+junction 2RightOfMid in=on_prem
+junction 3RightOfMid in=on_prem
+edge server1:R -""- L:edge
+edge firewall:R -""- L:server
+edge server:B -""- T:mid
+edge 1Leftofmid:R -""- L:mid
+edge 1Leftofmid:B -""- T:db1
+edge 2Leftofmid:R -""- L:1Leftofmid
+edge 2Leftofmid:B -""- T:db2
+edge 3Leftofmid:R -""- L:2Leftofmid
+edge 3Leftofmid:B -""- T:db3
+edge mid:R -""- L:1RightOfMid
+edge 1RightOfMid:B -""- T:db4
+edge 1RightOfMid:R -""- L:2RightOfMid
+edge 2RightOfMid:B -""- T:db5
+edge 2RightOfMid:R -""- L:3RightOfMid
+edge 3RightOfMid:B -""- T:db6
+edge edge:R -""- L:firewall
+@@@@ source
+---
+description: >-
+  Two groups (left, right) each containing a junction that fans in/out to
+  multiple disk or gateway services, then the two group-level junctions
+  themselves are connected via a `{group}`-scoped directed edge
+  (`juncC{group}:R --> L:juncR{group}`) — exercising junction-to-junction
+  edges at the group boundary rather than the service level.
+---
+architecture-beta
+  group left
+  group right
+  service left_disk(disk)[Disk] in left
+  service top_disk(disk)[Disk] in left
+  service bottom_disk(disk)[Disk] in left
+  service top_gateway(internet)[Gateway] in right
+  service bottom_gateway(internet)[Gateway] in right
+  junction juncC in left
+  junction juncR in right
+
+  left_disk:R -- L:juncC
+  top_disk:B -- T:juncC
+  bottom_disk:T -- B:juncC
+
+  top_gateway:B --> T:juncR
+  bottom_gateway:T --> B:juncR
+
+  juncC{group}:R --> L:juncR{group}
+@@@@ expected
+group left "" in=-
+group right "" in=-
+service left_disk "Disk" in=left
+service top_disk "Disk" in=left
+service bottom_disk "Disk" in=left
+service top_gateway "Gateway" in=right
+service bottom_gateway "Gateway" in=right
+junction juncC in=left
+junction juncR in=right
+edge left_disk:R -""- L:juncC
+edge top_disk:B -""- T:juncC
+edge bottom_disk:T -""- B:juncC
+edge top_gateway:B -""-> T:juncR
+edge bottom_gateway:T -""-> B:juncR
+edge group:left:R -""-> L:group:right
+@@@@ source
+---
+description: >-
+  Five ungrouped servers arranged in a plus/star pattern (one center, four
+  around it) connected by undirected edges each carrying an inline
+  `-[Label]-` edge label, verifying label rendering across every
+  compass-port combination.
+---
+architecture-beta
+  service servC(server)[Server 1]
+  service servL(server)[Server 2]
+  service servR(server)[Server 3]
+  service servT(server)[Server 4]
+  service servB(server)[Server 5]
+
+  servC:L -[Label]- R:servL
+  servC:R -[Label]- L:servR
+  servC:T -[Label]- B:servT
+  servC:B -[Label]- T:servB
+
+  servL:T -[Label]- L:servT
+  servL:B -[Label]- L:servB
+  servR:T -[Label]- R:servT
+  servR:B -[Label]- R:servB
+@@@@ expected
+service servC "Server 1" in=-
+service servL "Server 2" in=-
+service servR "Server 3" in=-
+service servT "Server 4" in=-
+service servB "Server 5" in=-
+edge servC:L -"Label"- R:servL
+edge servC:R -"Label"- L:servR
+edge servC:T -"Label"- B:servT
+edge servC:B -"Label"- T:servB
+edge servL:T -"Label"- L:servT
+edge servL:B -"Label"- L:servB
+edge servR:T -"Label"- R:servT
+edge servR:B -"Label"- R:servB
+@@@@ source
+---
+description: >-
+  Five cloud groups (left, right, top, bottom, center), each holding a single
+  disk service, connected via directed `{group}`-scoped edges
+  (e.g. `left_disk{group}:R --> L:center_disk{group}`) from each outer group
+  into the center one — exercising group-to-group edges drawn at the group
+  boundary rather than between individual services.
+---
+architecture-beta
+  group left_group(cloud)[Left]
+  group right_group(cloud)[Right]
+  group top_group(cloud)[Top]
+  group bottom_group(cloud)[Bottom]
+  group center_group(cloud)[Center]
+
+  service left_disk(disk)[Disk] in left_group
+  service right_disk(disk)[Disk] in right_group
+  service top_disk(disk)[Disk] in top_group
+  service bottom_disk(disk)[Disk] in bottom_group
+  service center_disk(disk)[Disk] in center_group
+
+  left_disk{group}:R --> L:center_disk{group}
+  right_disk{group}:L --> R:center_disk{group}
+  top_disk{group}:B --> T:center_disk{group}
+  bottom_disk{group}:T --> B:center_disk{group}
+@@@@ expected
+group left_group "Left" in=-
+group right_group "Right" in=-
+group top_group "Top" in=-
+group bottom_group "Bottom" in=-
+group center_group "Center" in=-
+service left_disk "Disk" in=left_group
+service right_disk "Disk" in=right_group
+service top_disk "Disk" in=top_group
+service bottom_disk "Disk" in=bottom_group
+service center_disk "Disk" in=center_group
+edge group:left_group:R -""-> L:group:center_group
+edge group:right_group:L -""-> R:group:center_group
+edge group:top_group:B -""-> T:group:center_group
+edge group:bottom_group:T -""-> B:group:center_group
+@@@@ source
+---
+description: >-
+  A top-level API group containing two nested subgroups (public, private)
+  plus an ungrouped-icon gateway also placed inside the parent group, with
+  services inside each subgroup connected across the subgroup boundary —
+  exercising two-level group nesting with cross-subgroup edges.
+---
+architecture-beta
+  group api[API]
+  group public[Public API] in api
+  group private[Private API] in api
+
+  service serv1(server)[Server] in public
+
+  service serv2(server)[Server] in private
+  service db(database)[Database] in private
+
+  service gateway(internet)[Gateway] in api
+
+  serv1:B -- T:serv2
+  serv2:L -- R:db
+  serv1:L -- R:gateway
+@@@@ expected
+group api "API" in=-
+group public "Public API" in=api
+group private "Private API" in=api
+service serv1 "Server" in=public
+service serv2 "Server" in=private
+service db "Database" in=private
+service gateway "Gateway" in=api
+edge serv1:B -""- T:serv2
+edge serv2:L -""- R:db
+edge serv1:L -""- R:gateway
+@@@@ source
+---
+description: >-
+  Five ungrouped services where a single storage node (s3) receives edges
+  from three different sides (L from db, T from serv1, B from serv2) and
+  serv1 also connects on a fourth port to a disk — checking that layout
+  correctly splits/directs multiple edges converging on different ports of
+  the same node.
+---
+architecture-beta
+  service db(database)[Database]
+  service s3(disk)[Storage]
+  service serv1(server)[Server 1]
+  service serv2(server)[Server 2]
+  service disk(disk)[Disk]
+
+  db:L -- R:s3
+  serv1:L -- T:s3
+  serv2:L -- B:s3
+  serv1:T -- B:disk
+@@@@ expected
+service db "Database" in=-
+service s3 "Storage" in=-
+service serv1 "Server 1" in=-
+service serv2 "Server 2" in=-
+service disk "Disk" in=-
+edge db:L -""- R:s3
+edge serv1:L -""- T:s3
+edge serv2:L -""- B:s3
+edge serv1:T -""- B:disk
+@@@@ source
+---
+description: >-
+  The same deeply nested subscription/vnet/subnet architecture-beta diagram
+  as the deterministic-layout fixture, but with `randomize: true` set,
+  verifying that enabling layout randomization does not throw errors on a
+  complex multi-level nested structure.
+config:
+  architecture:
+    randomize: true
+---
+architecture-beta
+  group sub1(cloud)[Subscription A]
+  group vnet1(cloud)[VNet A] in sub1
+  service vm1(server)[VM] in vnet1
+
+  group sub2(cloud)[Subscription B]
+  group shared(cloud)[Shared] in sub2
+  service reg(database)[Registry] in shared
+
+  group env(cloud)[Environment] in sub2
+  group vnet(cloud)[VNet] in env
+  group snet1(cloud)[App Subnet] in vnet
+  service nsg(server)[NSG] in snet1
+  service asp(server)[App Plan] in snet1
+  service web(server)[Web App] in snet1
+
+  group snet2(cloud)[PE Subnet] in vnet
+  service pe1(server)[PE Blob] in snet2
+  service pe2(server)[PE Bus] in snet2
+
+  service storage(disk)[Storage] in env
+  service container(disk)[Container] in env
+  service bus(server)[Service Bus] in env
+  service dns(server)[DNS Zone] in env
+
+  service client(internet)[Client]
+
+  reg:B --> T:web
+  nsg:R --> L:asp
+  asp:R --> L:web
+  web:R --> L:pe1
+  pe1:R --> L:storage
+  storage:B --> T:container
+  web:B --> T:pe2
+  pe2:R --> L:bus
+  vm1:R --> L:pe2
+@@@@ expected
+group sub1 "Subscription A" in=-
+group vnet1 "VNet A" in=sub1
+group sub2 "Subscription B" in=-
+group shared "Shared" in=sub2
+group env "Environment" in=sub2
+group vnet "VNet" in=env
+group snet1 "App Subnet" in=vnet
+group snet2 "PE Subnet" in=vnet
+service vm1 "VM" in=vnet1
+service reg "Registry" in=shared
+service nsg "NSG" in=snet1
+service asp "App Plan" in=snet1
+service web "Web App" in=snet1
+service pe1 "PE Blob" in=snet2
+service pe2 "PE Bus" in=snet2
+service storage "Storage" in=env
+service container "Container" in=env
+service bus "Service Bus" in=env
+service dns "DNS Zone" in=env
+service client "Client" in=-
+edge reg:B -""-> T:web
+edge nsg:R -""-> L:asp
+edge asp:R -""-> L:web
+edge web:R -""-> L:pe1
+edge pe1:R -""-> L:storage
+edge storage:B -""-> T:container
+edge web:B -""-> T:pe2
+edge pe2:R -""-> L:bus
+edge vm1:R -""-> L:pe2
+@@@@ source
+---
+description: >-
+  The same linear three-service chain (A→B→C) as the default-fcose-knobs
+  fixture, but with architecture.idealEdgeLengthMultiplier set to 3 —
+  visibly stretches the gap between successive nodes, chosen as a clean
+  demonstration of the knob (unlike the 3-DB→MCP #6120 repro, whose spatial
+  overlap comes from the BFS map collapsing siblings before fcose runs, which
+  this knob cannot fix).
+config:
+  architecture:
+    idealEdgeLengthMultiplier: 3
+---
+architecture-beta
+  service a(server)[A]
+  service b(server)[B]
+  service c(server)[C]
+  a:R --> L:b
+  b:R --> L:c
+@@@@ expected
+service a "A" in=-
+service b "B" in=-
+service c "C" in=-
+edge a:R -""-> L:b
+edge b:R -""-> L:c
+@@@@ source
+---
+description: >-
+  A linear three-service chain (A→B→C) rendered with fcose's default layout
+  knobs — the baseline companion to the increased-idealEdgeLengthMultiplier
+  variant of the same chain, so the two only differ by that one config value.
+---
+architecture-beta
+  service a(server)[A]
+  service b(server)[B]
+  service c(server)[C]
+  a:R --> L:b
+  b:R --> L:c
+@@@@ expected
+service a "A" in=-
+service b "B" in=-
+service c "C" in=-
+edge a:R -""-> L:b
+edge b:R -""-> L:c
+@@@@ source
+architecture-beta
+    group api(cloud)[API]
+
+    service db(database)[Database] in api
+    service disk1(disk)[Storage] in api
+    service disk2(disk)[Storage] in api
+    service server(server)[Server] in api
+
+    db:L -- R:server
+    disk1:T -- B:server
+    disk2:T -- B:db
+@@@@ expected
+group api "API" in=-
+service db "Database" in=api
+service disk1 "Storage" in=api
+service disk2 "Storage" in=api
+service server "Server" in=api
+edge db:L -""- R:server
+edge disk1:T -""- B:server
+edge disk2:T -""- B:db
+@@@@ source
+architecture-beta
+    group api(cloud)[API]
+    service db1(database)[DB1] in api
+    service db2(database)[DB2] in api
+    service db3(database)[DB3] in api
+    service mcp(server)[MCP] in api
+    db1:R --> L:mcp
+    db2:R --> L:mcp
+    db3:R --> L:mcp
+    align column db1 db2 db3
+@@@@ expected
+group api "API" in=-
+service db1 "DB1" in=api
+service db2 "DB2" in=api
+service db3 "DB3" in=api
+service mcp "MCP" in=api
+edge db1:R -""-> L:mcp
+edge db2:R -""-> L:mcp
+edge db3:R -""-> L:mcp
+align column db1 db2 db3
+@@@@ source
+architecture-beta
+    service src1(server)[Source 1]
+    service src2(server)[Source 2]
+    service src3(server)[Source 3]
+    service proc(server)[Processor]
+    src1:B --> T:proc
+    src2:B --> T:proc
+    src3:B --> T:proc
+    align row src1 src2 src3
+@@@@ expected
+service src1 "Source 1" in=-
+service src2 "Source 2" in=-
+service src3 "Source 3" in=-
+service proc "Processor" in=-
+edge src1:B -""-> T:proc
+edge src2:B -""-> T:proc
+edge src3:B -""-> T:proc
+align row src1 src2 src3
+@@@@ source
+architecture-beta
+    group sources(cloud)[Sources]
+        service src_a(server)[Source A] in sources
+        service src_b(server)[Source B] in sources
+        service src_c(server)[Source C] in sources
+
+    group storage(database)[Storage]
+        service db_one(database)[DB One] in storage
+        service db_two(database)[DB Two] in storage
+        service db_three(database)[DB Three] in storage
+
+    group output(disk)[Output]
+        service brief(disk)[Brief] in output
+        service analyst(server)[Analyst] in output
+        service delivery(cloud)[Delivery] in output
+
+    src_a:B --> T:db_one
+    src_b:B --> T:db_two
+    src_c:B --> T:db_three
+    db_two:B --> T:brief
+    brief:R --> L:analyst
+    analyst:R --> L:delivery
+
+    align row src_a src_b src_c
+    align row db_one db_two db_three
+    align row brief analyst delivery
+
+    align column src_a db_one
+    align column src_b db_two brief
+    align column src_c db_three
+@@@@ expected
+group sources "Sources" in=-
+group storage "Storage" in=-
+group output "Output" in=-
+service src_a "Source A" in=sources
+service src_b "Source B" in=sources
+service src_c "Source C" in=sources
+service db_one "DB One" in=storage
+service db_two "DB Two" in=storage
+service db_three "DB Three" in=storage
+service brief "Brief" in=output
+service analyst "Analyst" in=output
+service delivery "Delivery" in=output
+edge src_a:B -""-> T:db_one
+edge src_b:B -""-> T:db_two
+edge src_c:B -""-> T:db_three
+edge db_two:B -""-> T:brief
+edge brief:R -""-> L:analyst
+edge analyst:R -""-> L:delivery
+align row src_a src_b src_c
+align row db_one db_two db_three
+align row brief analyst delivery
+align column src_a db_one
+align column src_b db_two brief
+align column src_c db_three
+@@@@ source
+architecture-beta
+    service left_disk(disk)[Disk]
+    service top_disk(disk)[Disk]
+    service bottom_disk(disk)[Disk]
+    service top_gateway(internet)[Gateway]
+    service bottom_gateway(internet)[Gateway]
+    junction junctionCenter
+    junction junctionRight
+
+    left_disk:R -- L:junctionCenter
+    top_disk:B -- T:junctionCenter
+    bottom_disk:T -- B:junctionCenter
+    junctionCenter:R -- L:junctionRight
+    top_gateway:B -- T:junctionRight
+    bottom_gateway:T -- B:junctionRight
+@@@@ expected
+service left_disk "Disk" in=-
+service top_disk "Disk" in=-
+service bottom_disk "Disk" in=-
+service top_gateway "Gateway" in=-
+service bottom_gateway "Gateway" in=-
+junction junctionCenter in=-
+junction junctionRight in=-
+edge left_disk:R -""- L:junctionCenter
+edge top_disk:B -""- T:junctionCenter
+edge bottom_disk:T -""- B:junctionCenter
+edge junctionCenter:R -""- L:junctionRight
+edge top_gateway:B -""- T:junctionRight
+edge bottom_gateway:T -""- B:junctionRight
+@@@@ source
+architecture-beta
+    group api(logos:aws-lambda)[API]
+
+    service db(logos:aws-aurora)[Database] in api
+    service disk1(logos:aws-glacier)[Storage] in api
+    service disk2(logos:aws-s3)[Storage] in api
+    service server(logos:aws-ec2)[Server] in api
+
+    db:L -- R:server
+    disk1:T -- B:server
+    disk2:T -- B:db
+@@@@ expected
+group api "API" in=-
+service db "Database" in=api
+service disk1 "Storage" in=api
+service disk2 "Storage" in=api
+service server "Server" in=api
+edge db:L -""- R:server
+edge disk1:T -""- B:server
+edge disk2:T -""- B:db
+@@@@ source
+architecture-beta
+group api(cloud)[API]
+service db(database)[Database] in api
+service web(server)[Web] in api
+db:L -- R:web
+@@@@ expected
+group api "API" in=-
+service db "Database" in=api
+service web "Web" in=api
+edge db:L -""- R:web
+@@@@ source
+architecture-beta
+group outer[Outer]
+group inner[Inner] in outer
+service a[A] in inner
+junction j in outer
+@@@@ expected
+group outer "Outer" in=-
+group inner "Inner" in=outer
+service a "A" in=inner
+junction j in=outer
+@@@@ source
+architecture-beta
+group g
+service a
+@@@@ expected
+group g "" in=-
+service a "a" in=-
+@@@@ source
+architecture-beta
+service a "txt"[T]
+service b 'x'[U]
+@@@@ expected
+service a "T" in=-
+service b "U" in=-
+@@@@ source
+architecture-beta
+service a(logos:aws-s3)[S3]
+service b(internet)[Net]
+@@@@ expected
+service a "S3" in=-
+service b "Net" in=-
+@@@@ source
+architecture-beta
+service a[A, B: C]
+@@@@ expected
+service a "A, B: C" in=-
+@@@@ source
+architecture-beta
+service a["quoted [x]"]
+@@@@ expected
+service a "quoted [x]" in=-
+@@@@ source
+architecture-beta
+service a['single']
+@@@@ expected
+service a "single" in=-
+@@@@ source
+architecture-beta
+service a[a "b" c]
+@@@@ expected
+service a "a "b" c" in=-
+@@@@ source
+architecture-beta
+service a[ spaced ]
+@@@@ expected
+service a "spaced" in=-
+@@@@ source
+architecture-beta
+service a[x#59;y]
+@@@@ expected
+service a "x;y" in=-
+@@@@ source
+architecture-beta
+service a
+service b
+a:R -- L:b
+@@@@ expected
+service a "a" in=-
+service b "b" in=-
+edge a:R -""- L:b
+@@@@ source
+architecture-beta
+service a
+service b
+a:R --> L:b
+@@@@ expected
+service a "a" in=-
+service b "b" in=-
+edge a:R -""-> L:b
+@@@@ source
+architecture-beta
+service a
+service b
+a:R <-- L:b
+@@@@ expected
+service a "a" in=-
+service b "b" in=-
+edge a:R <-""- L:b
+@@@@ source
+architecture-beta
+service a
+service b
+a:R <--> L:b
+@@@@ expected
+service a "a" in=-
+service b "b" in=-
+edge a:R <-""-> L:b
+@@@@ source
+architecture-beta
+service a
+service b
+a:R -[lbl]- L:b
+@@@@ expected
+service a "a" in=-
+service b "b" in=-
+edge a:R -"lbl"- L:b
+@@@@ source
+architecture-beta
+service a
+service b
+a:R -[lbl]-> L:b
+@@@@ expected
+service a "a" in=-
+service b "b" in=-
+edge a:R -"lbl"-> L:b
+@@@@ source
+architecture-beta
+service a
+service b
+a:R <-[lbl]-> L:b
+@@@@ expected
+service a "a" in=-
+service b "b" in=-
+edge a:R <-"lbl"-> L:b
+@@@@ source
+architecture-beta
+service a
+service b
+a:T -- B:b
+@@@@ expected
+service a "a" in=-
+service b "b" in=-
+edge a:T -""- B:b
+@@@@ source
+architecture-beta
+service a
+service b
+a:R--L:b
+@@@@ expected
+service a "a" in=-
+service b "b" in=-
+edge a:R -""- L:b
+@@@@ source
+architecture-beta
+service a
+service b
+a:R -["q [y]"]- L:b
+@@@@ expected
+service a "a" in=-
+service b "b" in=-
+edge a:R -"q [y]"- L:b
+@@@@ source
+architecture-beta
+group g
+group h
+service a in g
+service b in h
+a{group}:R --> L:b{group}
+@@@@ expected
+group g "" in=-
+group h "" in=-
+service a "a" in=g
+service b "b" in=h
+edge group:g:R -""-> L:group:h
+@@@@ source
+architecture-beta
+group g
+service a in g
+service b in g
+a{group}:R --> L:b
+@@@@ expected
+ERROR
+@@@@ source
+architecture-beta
+group g
+service a in g
+service b
+a{group}:R -- L:b
+@@@@ expected
+group g "" in=-
+service a "a" in=g
+service b "b" in=-
+edge group:g:R -""- L:b
+@@@@ source
+architecture-beta
+junction j
+service a
+service b
+a:R -- L:j
+j:R -- L:b
+@@@@ expected
+service a "a" in=-
+service b "b" in=-
+junction j in=-
+edge a:R -""- L:j
+edge j:R -""- L:b
+@@@@ source
+architecture-beta
+service a
+service b
+service c
+align row a b c
+@@@@ expected
+service a "a" in=-
+service b "b" in=-
+service c "c" in=-
+align row a b c
+@@@@ source
+architecture-beta
+service a
+service b
+align column a b
+@@@@ expected
+service a "a" in=-
+service b "b" in=-
+align column a b
+@@@@ source
+architecture-beta
+service a
+align row a
+@@@@ expected
+ERROR
+@@@@ source
+architecture-beta
+service a
+service b
+align row a a
+@@@@ expected
+ERROR
+@@@@ source
+architecture-beta
+group g
+service a
+align row a g
+@@@@ expected
+ERROR
+@@@@ source
+architecture-beta
+title My: diagram, here
+service a
+@@@@ expected
+title: My: diagram, here
+service a "a" in=-
+@@@@ source
+architecture-beta
+title
+service a
+@@@@ expected
+service a "a" in=-
+@@@@ source
+architecture-beta
+accTitle: x
+accDescr: y
+service a
+@@@@ expected
+service a "a" in=-
+@@@@ source
+architecture-beta
+accDescr {
+multi
+}
+service a
+@@@@ expected
+service a "a" in=-
+@@@@ source
+architecture-beta
+%% a comment
+service a
+%% another
+@@@@ expected
+service a "a" in=-
+@@@@ source
+architecture-beta
+service a %% trailing
+@@@@ expected
+service a "a" in=-
+@@@@ source
+architecture-beta\r
+service a\r
+service b\r
+a:R -- L:b\r
+@@@@ expected
+service a "a" in=-
+service b "b" in=-
+edge a:R -""- L:b
+@@@@ source
+architecture-beta
+group h in g
+group g
+@@@@ expected
+ERROR
+@@@@ source
+architecture-beta
+service a
+service a
+@@@@ expected
+ERROR
+@@@@ source
+architecture-beta
+service a
+group a
+@@@@ expected
+ERROR
+@@@@ source
+architecture-beta
+service a
+service b
+a:R -- L:c
+@@@@ expected
+ERROR
+@@@@ source
+architecture-beta
+service a in b
+service b
+@@@@ expected
+ERROR
+@@@@ source
+architecture-beta
+service a in a
+@@@@ expected
+ERROR
+@@@@ source
+architecture-beta
+service 1db
+@@@@ expected
+service 1db "1db" in=-
+@@@@ source
+architecture-beta
+service row
+@@@@ expected
+ERROR
+@@@@ source
+architecture-beta
+service a-b_c
+@@@@ expected
+service a-b_c "a-b_c" in=-
+@@@@ source
+architecture-beta
+service -a
+@@@@ expected
+ERROR
+@@@@ source
+architecture-beta
+group g
+service a
+g:R -- L:a
+@@@@ expected
+ERROR
+@@@@ source
+architecture-beta
+service a
+service b
+a:X -- L:b
+@@@@ expected
+ERROR
+@@@@ source
+architecture-beta
+service a[unclosed
+@@@@ expected
+ERROR
+@@@@ source
+architecture-beta
+service a(bad icon)
+@@@@ expected
+ERROR
+@@@@ source
+architecture-beta
+service a[A] extra
+@@@@ expected
+ERROR
+@@@@ source
+architecture-beta
+junction j[J]
+@@@@ expected
+ERROR
+@@@@ source
+architecture-beta
+group g(cloud)
+@@@@ expected
+group g "" in=-
+@@@@ source
+architecture-beta
+service a(cloud)"x"
+@@@@ expected
+ERROR
+@@@@ source
+architecture-beta
+
+
+service a
+@@@@ expected
+service a "a" in=-
+@@@@ source
+architecture-beta service a
+@@@@ expected
+service a "a" in=-
+@@@@ source
+architecture-beta
+service a[""]
+@@@@ expected
+service a "" in=-
+@@@@ source
+architecture-beta
+service a[ ]
+@@@@ expected
+service a "" in=-
+@@@@ source
+architecture-beta
+align row a b
+service a
+service b
+@@@@ expected
+service a "a" in=-
+service b "b" in=-
+align row a b
+@@@@ source
+architecture-beta
+a:R -- L:b
+service a
+service b
+@@@@ expected
+service a "a" in=-
+service b "b" in=-
+edge a:R -""- L:b
+@@@@ source
+architecture-beta
+service a in g
+group g
+@@@@ expected
+group g "" in=-
+service a "a" in=g
+@@@@ source
+architecture-beta
+service a	in	g
+group g
+@@@@ expected
+group g "" in=-
+service a "a" in=g
+@@@@ source
+architecture-beta
+junction j in g
+service a
+j:R -- L:a
+group g
+@@@@ expected
+group g "" in=-
+service a "a" in=-
+junction j in=g
+edge j:R -""- L:a
+@@@@ source
+architecture-beta
+service a
+service b
+a : R -- L : b
+@@@@ expected
+service a "a" in=-
+service b "b" in=-
+edge a:R -""- L:b
+@@@@ source
+architecture-beta
+service a
+service b
+a:R - [x] - L:b
+@@@@ expected
+service a "a" in=-
+service b "b" in=-
+edge a:R -"x"- L:b
+@@@@ source
+architecture-beta
+group g
+service a in g
+service b
+a {group} : R -- L : b
+@@@@ expected
+group g "" in=-
+service a "a" in=g
+service b "b" in=-
+edge group:g:R -""- L:b
+@@@@ source
+architecture-beta
+service a
+service b
+a:R -- > L:b
+@@@@ expected
+service a "a" in=-
+service b "b" in=-
+edge a:R -""-> L:b
+@@@@ source
+architecture-beta
+service a
+service b
+a:R >-- L:b
+@@@@ expected
+service a "a" in=-
+service b "b" in=-
+edge a:R <-""- L:b
+@@@@ source
+architecture-beta
+service a
+service b
+a:R --< L:b
+@@@@ expected
+service a "a" in=-
+service b "b" in=-
+edge a:R -""-> L:b
+@@@@ source
+architecture-beta
+service a[]
+@@@@ expected
+ERROR
+@@@@ source
+architecture-beta
+service a
+service b
+a:R -[]- L:b
+@@@@ expected
+ERROR
+@@@@ source
+architecture-beta
+service in
+@@@@ expected
+ERROR
+@@@@ source
+architecture-beta
+service group
+@@@@ expected
+ERROR
+@@@@ source
+architecture-beta
+service service
+@@@@ expected
+ERROR
+@@@@ source
+architecture-beta
+service junction
+@@@@ expected
+ERROR
