@@ -216,7 +216,8 @@ impl Builder {
                 self.nodes[idx].label = label;
                 self.nodes[idx].explicit_label = true;
             }
-            if !parsed.dirs.is_empty() {
+            // A block arrow keeps the directions it was first given, as in Mermaid.
+            if self.nodes[idx].dirs.is_empty() {
                 self.nodes[idx].dirs = parsed.dirs;
             }
             return Ok(idx);
@@ -550,6 +551,6 @@ mod tests {
             assert_eq!(structure(&source), expected, "{source}");
             checked += 1;
         }
-        assert_eq!(checked, 174);
+        assert_eq!(checked, 176);
     }
 }
