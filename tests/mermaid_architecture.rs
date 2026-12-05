@@ -365,12 +365,13 @@ fn architecture_wraps_titles_validates_arrows_groups_tabs_and_bounds() {
             .contains("1..=512 columns")
     );
 
-    for bad_arrow in [
+    // As in Mermaid's grammar, `<` or `>` at either end is an arrow into that end.
+    for arrow in [
         "architecture-beta\n  service a\n  service b\n  a:R >-- L:b",
         "architecture-beta\n  service a\n  service b\n  a:R --< L:b",
         "architecture-beta\n  service a\n  service b\n  a:R >--< L:b",
     ] {
-        assert!(architecture(bad_arrow).is_err(), "{bad_arrow}");
+        assert!(architecture(arrow).is_ok(), "{arrow}");
     }
 
     assert!(

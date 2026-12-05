@@ -352,32 +352,48 @@ fn resolve_endpoint(
 
 fn parse_edge(cur: &mut Cursor<'_>, builder: &mut ArchBuilder) -> Result<()> {
     let number = cur.number;
+    // As in Mermaid's grammar, spaces may separate any 2 parts of an edge, and `<` or `>` at
+    // either end is an arrow into that end.
+    let group = |cur: &mut Cursor<'_>| {
+        cur.skip_ws();
+        let found = cur.rest().starts_with("{group}");
+        if found {
+            cur.at += "{group}".len();
+        }
+        cur.skip_ws();
+        found
+    };
+    let arrow = |cur: &mut Cursor<'_>| {
+        cur.skip_ws();
+        let found = cur.rest().starts_with(['<', '>']);
+        if found {
+            cur.at += 1;
+        }
+        cur.skip_ws();
+        found.then_some(EndMark::Arrow)
+    };
     let lhs_id = take_id(cur)?;
-    let lhs_group = cur.rest().starts_with("{group}");
-    if lhs_group {
-        cur.at += "{group}".len();
-    }
+    let lhs_group = group(cur);
     if !cur.rest().starts_with(':') {
         return Err(format!("Line {number}: expected `:` before port direction"));
     }
     cur.at += 1;
+    cur.skip_ws();
     let from_side = parse_side(number, cur.rest().as_bytes().first().copied())?;
     cur.at += 1;
-
-    cur.skip_ws();
-    let tail = if cur.rest().starts_with('<') {
-        cur.at += 1;
-        Some(EndMark::Arrow)
-    } else {
-        None
-    };
+    let tail = arrow(cur);
 
     let label = if cur.rest().starts_with("--") {
         cur.at += 2;
         String::new()
-    } else if cur.rest().starts_with("-[") {
+    } else if cur.rest().starts_with('-') {
         cur.at += 1;
+        cur.skip_ws();
+        if !cur.rest().starts_with('[') {
+            return Err(format!("Line {number}: expected `--` or `-[label]-`"));
+        }
         let text = read_bracket_title(cur)?;
+        cur.skip_ws();
         if !cur.rest().starts_with('-') {
             return Err(format!("Line {number}: expected `-` after edge label"));
         }
@@ -387,25 +403,17 @@ fn parse_edge(cur: &mut Cursor<'_>, builder: &mut ArchBuilder) -> Result<()> {
         return Err(format!("Line {number}: expected `--` or `-[label]-`"));
     };
 
-    let head = if cur.rest().starts_with('>') {
-        cur.at += 1;
-        Some(EndMark::Arrow)
-    } else {
-        None
-    };
-
-    cur.skip_ws();
+    let head = arrow(cur);
     let to_side = parse_side(number, cur.rest().as_bytes().first().copied())?;
     cur.at += 1;
+    cur.skip_ws();
     if !cur.rest().starts_with(':') {
         return Err(format!("Line {number}: expected `:` after port direction"));
     }
     cur.at += 1;
+    cur.skip_ws();
     let rhs_id = take_id(cur)?;
-    let rhs_group = cur.rest().starts_with("{group}");
-    if rhs_group {
-        cur.at += "{group}".len();
-    }
+    let rhs_group = group(cur);
     expect_eol(cur)?;
 
     let from = resolve_endpoint(builder, number, &lhs_id, lhs_group)?;

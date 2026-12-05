@@ -1433,3 +1433,59 @@ group g "" in=-
 service a "a" in=-
 junction j in=g
 edge j:R -""- L:a
+@@@@ source
+architecture-beta
+service a
+service b
+a : R -- L : b
+@@@@ expected
+service a "a" in=-
+service b "b" in=-
+edge a:R -""- L:b
+@@@@ source
+architecture-beta
+service a
+service b
+a:R - [x] - L:b
+@@@@ expected
+service a "a" in=-
+service b "b" in=-
+edge a:R -"x"- L:b
+@@@@ source
+architecture-beta
+group g
+service a in g
+service b
+a {group} : R -- L : b
+@@@@ expected
+group g "" in=-
+service a "a" in=g
+service b "b" in=-
+edge group:g:R -""- L:b
+@@@@ source
+architecture-beta
+service a
+service b
+a:R -- > L:b
+@@@@ expected
+service a "a" in=-
+service b "b" in=-
+edge a:R -""-> L:b
+@@@@ source
+architecture-beta
+service a
+service b
+a:R >-- L:b
+@@@@ expected
+service a "a" in=-
+service b "b" in=-
+edge a:R <-""- L:b
+@@@@ source
+architecture-beta
+service a
+service b
+a:R --< L:b
+@@@@ expected
+service a "a" in=-
+service b "b" in=-
+edge a:R -""-> L:b
