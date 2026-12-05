@@ -10,9 +10,14 @@ use super::{
     MAX_EDGES, NodeData,
 };
 use crate::Result;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 pub(super) fn parse(source: &str) -> Result<ArchDoc> {
+    parse_with_ids(source).map(|(doc, _)| doc)
+}
+
+/// The parse, with each group, service and junction by its identifier.
+pub(super) fn parse_with_ids(source: &str) -> Result<(ArchDoc, HashMap<String, Entry>)> {
     let mut header_line: Option<usize> = None;
     let mut scanner = MermaidScanner::default();
     let mut builder = ArchBuilder::new();
@@ -45,13 +50,14 @@ pub(super) fn parse(source: &str) -> Result<ArchDoc> {
             "Line {first}: an architecture diagram needs at least one group, service or junction"
         ));
     }
-    Ok(ArchDoc {
+    let doc = ArchDoc {
         title: builder.title,
         groups: builder.groups,
         nodes: builder.nodes,
         edges: builder.edges,
         aligns: builder.aligns,
-    })
+    };
+    Ok((doc, builder.by_id))
 }
 
 fn take_id(cur: &mut Cursor<'_>) -> Result<String> {
