@@ -10,7 +10,7 @@
 # pins): `packages/parser/src/language/architecture/architecture.langium` generated with
 # `langium generate` (the package's own `langium-config.json`) and run through Mermaid's own
 # `parse('architecture', text)`, `architectureParser.ts` and `architectureDb.ts`, over the
-# architecture diagrams in Mermaid's own examples (the corpus check's set) and over hand-written
+# architecture diagrams in Mermaid's own examples (MIT licence; the corpus check's set) and over hand-written
 # edge cases. Each source first had Mermaid's preprocessing: carriage returns, front matter,
 # directives and `%%` comment lines removed, and `#59;` style codes encoded, as `preprocess.ts`
 # and `Diagram.ts` do; codes are decoded back in the titles. To reproduce, in a scratch folder:
