@@ -98,7 +98,10 @@ fn take_id(cur: &mut Cursor<'_>) -> Result<String> {
     if id.is_empty() || id.starts_with('-') || id.ends_with('-') {
         return Err(format!("Line {number}: expected architecture identifier"));
     }
-    if matches!(id, "align" | "row" | "column") {
+    if matches!(
+        id,
+        "align" | "row" | "column" | "group" | "service" | "junction" | "in"
+    ) {
         return Err(format!("Line {number}: `{id}` is a reserved keyword"));
     }
     Ok(id.to_owned())

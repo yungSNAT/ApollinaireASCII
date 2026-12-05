@@ -1501,3 +1501,23 @@ service b
 a:R -[]- L:b
 @@@@ expected
 ERROR
+@@@@ source
+architecture-beta
+service in
+@@@@ expected
+ERROR
+@@@@ source
+architecture-beta
+service group
+@@@@ expected
+ERROR
+@@@@ source
+architecture-beta
+service service
+@@@@ expected
+ERROR
+@@@@ source
+architecture-beta
+service junction
+@@@@ expected
+ERROR
