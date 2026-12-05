@@ -175,6 +175,9 @@ fn read_quoted_string(cur: &mut Cursor<'_>) -> Result<String> {
 fn read_bracket_title(cur: &mut Cursor<'_>) -> Result<String> {
     let number = cur.number;
     cur.at += 1;
+    if cur.rest().starts_with(']') {
+        return Err(format!("Line {number}: a `[title]` cannot be empty"));
+    }
     let text = if cur.rest().starts_with(['"', '\'']) {
         let s = read_quoted_string(cur)?;
         if !cur.rest().starts_with(']') {

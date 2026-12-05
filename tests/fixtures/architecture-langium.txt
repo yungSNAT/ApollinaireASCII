@@ -1489,3 +1489,15 @@ a:R --< L:b
 service a "a" in=-
 service b "b" in=-
 edge a:R -""-> L:b
+@@@@ source
+architecture-beta
+service a[]
+@@@@ expected
+ERROR
+@@@@ source
+architecture-beta
+service a
+service b
+a:R -[]- L:b
+@@@@ expected
+ERROR
