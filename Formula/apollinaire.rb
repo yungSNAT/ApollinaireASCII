@@ -1,27 +1,27 @@
 class Apollinaire < Formula
   desc "Static art, block lettering and animation as real ASCII text"
   homepage "https://yungsnat.github.io/ApollinaireASCII/"
-  version "0.4.2"
+  version "0.5.0"
   license "MIT"
 
   on_macos do
     on_arm do
-      url "https://github.com/yungSNAT/ApollinaireASCII/releases/download/v0.4.2/apollinaire-v0.4.2-aarch64-apple-darwin.tar.gz"
-      sha256 "43a43eebde11dd5b3872a055ad2c16988fb3c2907902f574df0f435d1d66ccc4"
+      url "https://github.com/yungSNAT/ApollinaireASCII/releases/download/v0.5.0/apollinaire-v0.5.0-aarch64-apple-darwin.tar.gz"
+      sha256 "6374fefd56f2835bafb3e8b96489c570f0b49e41ec70b7c1e58be3e53f040ae5"
     end
     on_intel do
-      url "https://github.com/yungSNAT/ApollinaireASCII/releases/download/v0.4.2/apollinaire-v0.4.2-x86_64-apple-darwin.tar.gz"
-      sha256 "804ad2830975ebd572f16f74ef23b6ed1ba3416e0c7f3602ee72a8a6c6ed6bbf"
+      url "https://github.com/yungSNAT/ApollinaireASCII/releases/download/v0.5.0/apollinaire-v0.5.0-x86_64-apple-darwin.tar.gz"
+      sha256 "db6f6744f7375da95ba2933addfca13f2f29562d88167f2de04b6f92686dfd5b"
     end
   end
   on_linux do
     on_arm do
-      url "https://github.com/yungSNAT/ApollinaireASCII/releases/download/v0.4.2/apollinaire-v0.4.2-aarch64-unknown-linux-musl.tar.gz"
-      sha256 "c917f0a2efe2ce0c7029bed4d3e776c701f83647aaa407eac3104335fe292845"
+      url "https://github.com/yungSNAT/ApollinaireASCII/releases/download/v0.5.0/apollinaire-v0.5.0-aarch64-unknown-linux-musl.tar.gz"
+      sha256 "3f2995722e8891b9813c1b28034868dfcd07dbfe48bf70d6a95d253528c64532"
     end
     on_intel do
-      url "https://github.com/yungSNAT/ApollinaireASCII/releases/download/v0.4.2/apollinaire-v0.4.2-x86_64-unknown-linux-musl.tar.gz"
-      sha256 "fcad798f5b61e17c2ee1763133362055ffeec0dc6d4a134bdbb93f327b42cfbf"
+      url "https://github.com/yungSNAT/ApollinaireASCII/releases/download/v0.5.0/apollinaire-v0.5.0-x86_64-unknown-linux-musl.tar.gz"
+      sha256 "225dd4e878e21597615efac6a4319a164c4e8e86499819b9f5f6c506f62ecf4a"
     end
   end
 
