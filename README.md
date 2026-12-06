@@ -60,13 +60,13 @@ Download the archive for your platform from [Releases](https://github.com/yungSN
 From v0.3.0, each archive has a signed build provenance attestation. To confirm an archive was built by this repository's release workflow from its release tag, run:
 
 ```sh
-gh attestation verify apollinaire-v0.4.2-x86_64-unknown-linux-musl.tar.gz \
+gh attestation verify apollinaire-v0.5.0-x86_64-unknown-linux-musl.tar.gz \
   --repo yungSNAT/ApollinaireASCII \
   --signer-workflow yungSNAT/ApollinaireASCII/.github/workflows/release.yml \
-  --source-ref refs/tags/v0.4.2
+  --source-ref refs/tags/v0.5.0
 ```
 
-From v0.4.2, each release also attaches the attestation itself as `apollinaire-<tag>.sigstore.json`. Add `--bundle apollinaire-v0.4.2.sigstore.json` to the command above to check an archive against that file instead of fetching the attestation from GitHub.
+From v0.4.2, each release also attaches the attestation itself as `apollinaire-<tag>.sigstore.json`. Add `--bundle apollinaire-v0.5.0.sigstore.json` to the command above to check an archive against that file instead of fetching the attestation from GitHub.
 
 v0.3.0 was built before the account was renamed, so its attestation names EquityBot, a name this repository no longer holds. The `--source-digest` line pins the commit the v0.3.0 tag points to, so only an archive built from that commit passes:
 
@@ -89,7 +89,7 @@ For unreleased changes on `master`, use `cargo install --locked --git https://gi
 From v0.4.0, each archive holds shell completions in `completions/` and a manual page in `man/`, and the release attaches:
 
 - `apollinaire_<version>_amd64.deb` and `_arm64.deb`, which install the command, manual page and bash, zsh and fish completions: `sudo apt install ./apollinaire_<version>_amd64.deb`.
-- From the release after v0.4.2, `apollinaire-<version>-1.x86_64.rpm` and `.aarch64.rpm`, which install the same files on Fedora, RHEL and openSUSE: `sudo dnf install ./apollinaire-<version>-1.x86_64.rpm`.
+- From v0.5.0, `apollinaire-<version>-1.x86_64.rpm` and `.aarch64.rpm`, which install the same files on Fedora, RHEL and openSUSE: `sudo dnf install ./apollinaire-<version>-1.x86_64.rpm`.
 - A Scoop manifest: `scoop install https://github.com/yungSNAT/ApollinaireASCII/releases/latest/download/apollinaire.json`.
 - A Homebrew formula, `apollinaire.rb`. Its copy in `Formula/` makes this repository a tap: `brew tap yungsnat/apollinaire https://github.com/yungSNAT/ApollinaireASCII`, then `brew install yungsnat/apollinaire/apollinaire`.
 
