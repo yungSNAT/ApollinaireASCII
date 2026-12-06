@@ -34,3 +34,12 @@ fn readme_counts_every_catalogue_piece() {
         .expect("README.md has no count of original pieces");
     assert_eq!(counted, apollinaire_ascii::art::CATALOGUE.len());
 }
+
+/// The badge row carries no fork badge; upstream credit is prose in Credits and Licence.
+#[test]
+fn readme_has_no_fork_badge() {
+    let readme =
+        std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/README.md")).unwrap();
+    let readme = readme.to_lowercase();
+    assert!(!readme.contains("[![fork of") && !readme.contains("fork-of.svg"));
+}
