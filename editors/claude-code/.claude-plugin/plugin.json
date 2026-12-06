@@ -1,6 +1,6 @@
 {
   "name": "apollinaire-mermaid",
-  "version": "0.4.2",
+  "version": "0.5.0",
   "description": "Render fenced Mermaid blocks in Markdown to pure printable ASCII with apollinaire, without Node.js or a browser.",
   "author": {
     "name": "Ryan Duguid"
