@@ -1,58 +1,17 @@
 // Copyright 2026 Ryan Duguid
 // SPDX-License-Identifier: MIT
 
+mod mermaid_support;
+
 use apollinaire_ascii::{
     MAX_INPUT_BYTES,
     diagram::{mermaid, mermaid_with_max_width, mindmap},
 };
-use std::{fs, path::Path};
+use mermaid_support::rows;
 
-/// Each `tests/fixtures/mindmap/*.mmd` drawn matches the `.txt` beside it. A `%% max-width: N`
-/// first line draws it within N columns. `BLESS=1` rewrites the expected files.
 #[test]
 fn mindmap_fixtures_match_their_golden_drawings() {
-    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mindmap");
-    let mut checked = 0;
-    for entry in fs::read_dir(&folder).unwrap() {
-        let path = entry.unwrap().path();
-        if path.extension().is_none_or(|e| e != "mmd") {
-            continue;
-        }
-        let source = fs::read_to_string(&path).unwrap().replace("\r\n", "\n");
-        let width = source
-            .lines()
-            .next()
-            .and_then(|line| line.strip_prefix("%% max-width: "))
-            .map(|n| n.trim().parse::<usize>().unwrap());
-        let frame = match width {
-            Some(width) => mermaid_with_max_width(&source, width),
-            None => mermaid(&source),
-        }
-        .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
-        let drawn = frame.text() + "\n";
-        assert!(drawn.bytes().all(|b| b == b'\n' || (32..=126).contains(&b)));
-        if let Some(width) = width {
-            assert!(frame.width() <= width, "{}:\n{drawn}", path.display());
-        }
-        let golden = path.with_extension("txt");
-        if std::env::var_os("BLESS").is_some() {
-            fs::write(&golden, &drawn).unwrap();
-        }
-        let expected = fs::read_to_string(&golden)
-            .unwrap_or_else(|error| panic!("{}: {error}", golden.display()))
-            .replace("\r\n", "\n");
-        assert_eq!(drawn, expected, "{}", path.display());
-        checked += 1;
-    }
-    assert_eq!(checked, 3);
-}
-
-/// The drawing's rows without the right padding.
-fn rows(map: apollinaire_ascii::Frame) -> Vec<String> {
-    map.text()
-        .lines()
-        .map(|line| line.trim_end().to_owned())
-        .collect()
+    mermaid_support::golden("mindmap", 3, None);
 }
 
 #[test]

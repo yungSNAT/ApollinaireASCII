@@ -1,24 +1,13 @@
 // Copyright 2026 Ryan Duguid
 // SPDX-License-Identifier: MIT
 
+mod mermaid_support;
+
 use apollinaire_ascii::{
-    Frame, MAX_INPUT_BYTES,
+    MAX_INPUT_BYTES,
     diagram::{class_diagram, er_diagram, mermaid, state_diagram},
 };
-
-fn assert_ascii(frame: &Frame) {
-    assert!(
-        frame.cells().iter().all(|b| (32..=126).contains(b)),
-        "non-ASCII cell in frame:\n{}",
-        frame.text()
-    );
-    assert!(
-        frame
-            .text()
-            .bytes()
-            .all(|b| b == b'\n' || (32..=126).contains(&b))
-    );
-}
+use mermaid_support::assert_ascii;
 
 #[test]
 fn state_diagram_draws_start_end_labels_descriptions_and_self_loops() {

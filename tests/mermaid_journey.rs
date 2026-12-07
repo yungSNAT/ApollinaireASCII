@@ -1,58 +1,20 @@
 // Copyright 2026 Ryan Duguid
 // SPDX-License-Identifier: MIT
 
+mod mermaid_support;
+
 use apollinaire_ascii::{
     MAX_INPUT_BYTES,
     diagram::{journey, mermaid, mermaid_with_max_width},
 };
-use std::{fs, path::Path};
 
-/// Each `tests/fixtures/journey/*.mmd` drawn matches the `.txt` beside it. A `%% max-width: N`
-/// first line draws it within N columns. `BLESS=1` rewrites the expected files.
 #[test]
 fn journey_fixtures_match_their_golden_drawings() {
-    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/journey");
-    let mut checked = 0;
-    for entry in fs::read_dir(&folder).unwrap() {
-        let path = entry.unwrap().path();
-        if path.extension().is_none_or(|e| e != "mmd") {
-            continue;
-        }
-        let source = fs::read_to_string(&path).unwrap().replace("\r\n", "\n");
-        let width = source
-            .lines()
-            .next()
-            .and_then(|line| line.strip_prefix("%% max-width: "))
-            .map(|n| n.trim().parse::<usize>().unwrap());
-        let frame = match width {
-            Some(width) => mermaid_with_max_width(&source, width),
-            None => mermaid(&source),
-        }
-        .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
-        let drawn = frame.text() + "\n";
-        assert!(drawn.bytes().all(|b| b == b'\n' || (32..=126).contains(&b)));
-        if let Some(width) = width {
-            assert!(frame.width() <= width, "{}:\n{drawn}", path.display());
-        }
-        let golden = path.with_extension("txt");
-        if std::env::var_os("BLESS").is_some() {
-            fs::write(&golden, &drawn).unwrap();
-        }
-        let expected = fs::read_to_string(&golden)
-            .unwrap_or_else(|error| panic!("{}: {error}", golden.display()))
-            .replace("\r\n", "\n");
-        assert_eq!(drawn, expected, "{}", path.display());
-        checked += 1;
-    }
-    assert_eq!(checked, 3);
+    mermaid_support::golden("journey", 3, None);
 }
 
-/// The drawing's rows without the right padding.
 fn rows(source: &str) -> Vec<String> {
-    let text = journey(source).unwrap().text();
-    text.lines()
-        .map(|line| line.trim_end().to_owned())
-        .collect()
+    mermaid_support::rows(journey(source).unwrap())
 }
 
 #[test]

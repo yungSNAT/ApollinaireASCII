@@ -14,6 +14,24 @@ fn box_at(x: i32, y: i32, w: i32, h: i32, container: bool, lines: Vec<&str>) -> 
     }
 }
 
+fn edge(
+    from: usize,
+    to: usize,
+    (from_side, to_side): (Option<Side>, Option<Side>),
+    label: &[&str],
+) -> GridEdge {
+    GridEdge {
+        from,
+        to,
+        from_side,
+        to_side,
+        tail: None,
+        head: Some(EndMark::Arrow),
+        stroke: Stroke::Solid,
+        label: label.iter().map(|&s| s.to_owned()).collect(),
+    }
+}
+
 #[test]
 fn route_edge_place_label_and_draw_edges_handle_degenerate_and_occupied_endpoints() {
     let boxes = vec![
@@ -21,16 +39,7 @@ fn route_edge_place_label_and_draw_edges_handle_degenerate_and_occupied_endpoint
         box_at(5, 0, 5, 3, false, vec!["B"]),
     ];
     let enclosed_by = vec![vec![], vec![]];
-    let edge = GridEdge {
-        from: 0,
-        to: 1,
-        from_side: None,
-        to_side: None,
-        tail: None,
-        head: Some(EndMark::Arrow),
-        stroke: Stroke::Solid,
-        label: vec!["ok".into()],
-    };
+    let edge = edge(0, 1, (None, None), &["ok"]);
     let hull = (-3, -3, 12, 5);
     let box_index = BoxIndex::new(&boxes, hull);
     let empty_segs = BTreeMap::new();
@@ -107,16 +116,7 @@ fn segment_cost_handles_untitled_container_and_wide_unobstructed_direct_edge() {
         box_at(550, 2, 5, 3, false, vec!["B"]),
     ];
     let enclosed_by = vec![vec![], vec![0], vec![]];
-    let edge = GridEdge {
-        from: 1,
-        to: 2,
-        from_side: None,
-        to_side: None,
-        tail: None,
-        head: Some(EndMark::Arrow),
-        stroke: Stroke::Solid,
-        label: Vec::new(),
-    };
+    let edge = edge(1, 2, (None, None), &[]);
     let hull = (-3, -3, 560, 10);
     let box_index = BoxIndex::new(&boxes, hull);
     let empty_segs = BTreeMap::new();
@@ -211,16 +211,7 @@ fn place_label_scores_placed_label_overlaps_and_fit_width_covers_search_paths() 
                 box_at(0, 0, 5, 3, false, vec!["A"]),
                 box_at(0, 252, 5, 3, false, vec!["B"]),
             ],
-            edges: vec![GridEdge {
-                from: 0,
-                to: 1,
-                from_side: Some(Side::Top),
-                to_side: Some(Side::Bottom),
-                tail: None,
-                head: Some(EndMark::Arrow),
-                stroke: Stroke::Solid,
-                label: vec!["deep".into()],
-            }],
+            edges: vec![edge(0, 1, (Some(Side::Top), Some(Side::Bottom)), &["deep"])],
         })
     });
     assert!(post_tall.unwrap_err().contains("1..=256 rows"));
@@ -232,16 +223,12 @@ fn place_label_scores_placed_label_overlaps_and_fit_width_covers_search_paths() 
                 box_at(0, 0, 5, 3, false, vec!["A"]),
                 box_at(0, 5, 5, 3, false, vec!["B"]),
             ],
-            edges: vec![GridEdge {
-                from: 0,
-                to: 1,
-                from_side: Some(Side::Right),
-                to_side: Some(Side::Left),
-                tail: None,
-                head: Some(EndMark::Arrow),
-                stroke: Stroke::Solid,
-                label: vec!["wide_edge_tag".into()],
-            }],
+            edges: vec![edge(
+                0,
+                1,
+                (Some(Side::Right), Some(Side::Left)),
+                &["wide_edge_tag"],
+            )],
         })
     });
     assert!(
@@ -276,35 +263,13 @@ fn place_label_scores_placed_label_overlaps_and_fit_width_covers_search_paths() 
                 },
             ],
             edges: vec![
-                GridEdge {
-                    from: 1,
-                    to: 2,
-                    from_side: None,
-                    to_side: None,
-                    tail: None,
-                    head: Some(EndMark::Arrow),
-                    stroke: Stroke::Solid,
-                    label: vec![
-                        "a".into(),
-                        "b".into(),
-                        "c".into(),
-                        "d".into(),
-                        "e".into(),
-                        "f".into(),
-                        "g".into(),
-                        "h".into(),
-                    ],
-                },
-                GridEdge {
-                    from: 0,
-                    to: 3,
-                    from_side: None,
-                    to_side: None,
-                    tail: None,
-                    head: Some(EndMark::Arrow),
-                    stroke: Stroke::Solid,
-                    label: Vec::new(),
-                },
+                edge(
+                    1,
+                    2,
+                    (None, None),
+                    &["a", "b", "c", "d", "e", "f", "g", "h"],
+                ),
+                edge(0, 3, (None, None), &[]),
             ],
         })
     };
@@ -454,16 +419,7 @@ fn route_edge_trims_excess_hanan_coordinates_cleanly() {
         used_v: &empty_segs,
         crossing_cost: 600,
     };
-    let edge = GridEdge {
-        from: 0,
-        to: 1,
-        from_side: None,
-        to_side: None,
-        tail: None,
-        head: Some(EndMark::Arrow),
-        stroke: Stroke::Solid,
-        label: Vec::new(),
-    };
+    let edge = edge(0, 1, (None, None), &[]);
     let pts = route_edge(&env, &edge, (Side::Right, Side::Left), (5, 1), (379, 1));
     assert_eq!(pts.first(), Some(&(5, 1)));
     assert_eq!(pts.last(), Some(&(379, 1)));

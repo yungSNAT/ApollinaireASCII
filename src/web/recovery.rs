@@ -385,10 +385,7 @@ fn launch(app: &mut App, operation: Operation) -> Result<()> {
                 Ok(()) => {
                     match operation {
                         Operation::Restore(project) => {
-                            app.open_layers(project, 0);
-                            app.seek(0);
-                            input("width")?.set_value(&app.project().width().to_string());
-                            input("height")?.set_value(&app.project().height().to_string());
+                            app.open_project(project)?;
                             app.recovery.enabled = true;
                             app.recovery.saved_revision = app.recovery.revision;
                         }

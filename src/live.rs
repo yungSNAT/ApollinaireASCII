@@ -382,42 +382,39 @@ impl Bridge {
     }
 }
 
-fn read_request(arguments: &serde_json::Map<String, Value>) -> Result<Value, String> {
-    if let Some(key) = arguments
-        .keys()
-        .find(|key| !["layer", "frame", "composite"].contains(&key.as_str()))
-    {
+fn request(
+    op: &str,
+    arguments: &serde_json::Map<String, Value>,
+    allowed: impl Fn(&str) -> bool,
+) -> Result<Value, String> {
+    if let Some(key) = arguments.keys().find(|key| !allowed(key.as_str())) {
         return Err(format!("Unknown argument {key}"));
     }
-    let mut request = json!({"op": "read"});
+    let mut body = json!({"op": op});
     for (key, value) in arguments {
-        request[key] = value.clone();
+        body[key] = value.clone();
     }
-    Ok(request)
+    Ok(body)
+}
+
+fn read_request(arguments: &serde_json::Map<String, Value>) -> Result<Value, String> {
+    request("read", arguments, |key| {
+        ["layer", "frame", "composite"].contains(&key)
+    })
 }
 
 fn write_request(arguments: &serde_json::Map<String, Value>) -> Result<(Value, bool), String> {
-    if let Some(key) = arguments
-        .keys()
-        .find(|key| !WRITE_KEYS.contains(&key.as_str()) && key.as_str() != "dry_run")
-    {
-        return Err(format!("Unknown argument {key}"));
-    }
-    let mut request = json!({"op": "write"});
-    for (key, value) in arguments {
-        request[key] = value.clone();
-    }
+    let req = request("write", arguments, |key| {
+        WRITE_KEYS.contains(&key) || key == "dry_run"
+    })?;
     let needs_sha256 = arguments.contains_key("expected_sha256");
-    Ok((request, needs_sha256))
+    Ok((req, needs_sha256))
 }
 
 fn batch_request(arguments: &serde_json::Map<String, Value>) -> Result<(Value, bool), String> {
-    if let Some(key) = arguments
-        .keys()
-        .find(|key| !["writes", "dry_run"].contains(&key.as_str()))
-    {
-        return Err(format!("Unknown argument {key}"));
-    }
+    let req = request("batch", arguments, |key| {
+        ["writes", "dry_run"].contains(&key)
+    })?;
     let writes = arguments
         .get("writes")
         .and_then(Value::as_array)
@@ -433,11 +430,7 @@ fn batch_request(arguments: &serde_json::Map<String, Value>) -> Result<(Value, b
         }
         needs_sha256 |= obj.contains_key("expected_sha256");
     }
-    let mut request = json!({"op": "batch"});
-    for (key, value) in arguments {
-        request[key] = value.clone();
-    }
-    Ok((request, needs_sha256))
+    Ok((req, needs_sha256))
 }
 
 /// An element tool's request, after the names its schema allows; the editor checks the rest.
@@ -466,17 +459,7 @@ fn element_request(
             &["element", "revision", "force", "dry_run"],
         ),
     };
-    if let Some(key) = arguments
-        .keys()
-        .find(|key| !allowed.contains(&key.as_str()))
-    {
-        return Err(format!("Unknown argument {key}"));
-    }
-    let mut request = json!({"op": op});
-    for (key, value) in arguments {
-        request[key] = value.clone();
-    }
-    Ok(request)
+    request(op, arguments, |key| allowed.contains(&key))
 }
 
 /// The highest element id an element tool's result shows given out: the element it names, or

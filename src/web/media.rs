@@ -207,7 +207,7 @@ pub(super) fn controls(app: &App) -> Result<()> {
     set_disabled("camera-record", !ready)?;
     set_disabled("camera-stop", app.camera.is_none())
 }
-fn begin(app: &mut App, message: &str) -> Result<u32> {
+pub(super) fn begin(app: &mut App, message: &str) -> Result<u32> {
     app.pause();
     app.loading = true;
     app.ticket = app.ticket.wrapping_add(1);
@@ -221,10 +221,7 @@ fn current(ticket: u32) -> bool {
 /// Commits a finished capture unless it was cancelled or superseded.
 fn finish(app: &mut App, project: Animation, message: &str) -> Result<()> {
     // A converted video or recording replaces every layer, as opening a file does.
-    app.open_layers(crate::Layered::single(project), 0);
-    app.seek(0);
-    input("width")?.set_value(&app.project().width().to_string());
-    input("height")?.set_value(&app.project().height().to_string());
+    app.open_project(crate::Layered::single(project))?;
     app.display(true)?;
     status(message, false);
     Ok(())
@@ -629,16 +626,7 @@ fn tick() -> Result<()> {
             return Ok(());
         }
         let frames = std::mem::take(&mut recording.frames);
-        let project = video::frame_durations(&recording.times, end).and_then(|durations| {
-            Animation::new(
-                frames
-                    .into_iter()
-                    .zip(durations)
-                    .map(|(frame, duration_ms)| TimedFrame { frame, duration_ms })
-                    .collect(),
-                true,
-            )
-        });
+        let project = video::timed(frames, &recording.times, end);
         stop(app);
         let project = match project {
             Ok(project) => project,

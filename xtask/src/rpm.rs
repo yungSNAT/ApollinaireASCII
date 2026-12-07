@@ -19,7 +19,7 @@ pub use unix::build;
 
 #[cfg(unix)]
 mod unix {
-    use crate::deb::unix::{Layout, stage};
+    use crate::deb::unix::{Layout, run, stage};
     use crate::shared::fail as io;
     use std::{fs, path::Path, process::Command};
 
@@ -55,19 +55,14 @@ mod unix {
         let spec = staging.0.join("apollinaire.spec");
         fs::write(&spec, spec_text(version, &root)).map_err(io(&spec))?;
         let top = staging.0.join("top");
-        let status = Command::new("rpmbuild")
+        run(Command::new("rpmbuild")
             .arg("-bb")
             .args(["--target", arch])
             .arg("--define")
             .arg(format!("_topdir {}", top.display()))
             .arg("--define")
             .arg("_build_name_fmt apollinaire.rpm")
-            .arg(&spec)
-            .status()
-            .map_err(|error| format!("Cannot run rpmbuild: {error}"))?;
-        if !status.success() {
-            return Err(format!("rpmbuild failed: {status}"));
-        }
+            .arg(&spec))?;
         let built = top.join("RPMS/apollinaire.rpm");
         fs::copy(&built, out).map_err(io(&built))?;
         Ok(())

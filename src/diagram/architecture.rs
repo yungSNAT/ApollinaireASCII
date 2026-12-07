@@ -264,14 +264,10 @@ mod tests {
     /// own grammar gives it; the file says how those were made and which diagrams are left out.
     #[test]
     fn parse_matches_mermaids_grammar() {
-        let fixture = include_str!("../../tests/fixtures/architecture-langium.txt");
-        let mut checked = 0;
-        for block in fixture.split("@@@@ source\n").skip(1) {
-            let (source, expected) = block.split_once("@@@@ expected\n").unwrap();
-            let source = source.replace("\\r\n", "\r\n");
-            assert_eq!(structure(&source), expected, "{source}");
-            checked += 1;
-        }
-        assert_eq!(checked, 102);
+        crate::diagram::assert_grammar_fixture(
+            include_str!("../../tests/fixtures/architecture-langium.txt"),
+            102,
+            structure,
+        );
     }
 }

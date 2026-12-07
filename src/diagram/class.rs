@@ -5,8 +5,8 @@
 //! relationships; see [`class_diagram`].
 
 use super::graph::{
-    BoxNode, Edge, EndMark, Flow, Graph, MAX_LINKS, MAX_NODES, count_entry, layout_fitted,
-    parse_direction,
+    BoxNode, Edge, EndMark, Flow, Graph, MAX_LINKS, MAX_NODES, count_entry, direction_statement,
+    layout_fitted,
 };
 use super::{decode, split_statements};
 use crate::{Frame, MAX_INPUT_BYTES, Result};
@@ -310,17 +310,7 @@ impl Reader {
             return Ok(());
         }
         if first == "direction" {
-            let mut parts = stmt.split_whitespace();
-            let _ = parts.next();
-            let dir = parts.next().ok_or_else(|| {
-                format!("Line {number}: direction needs one of TD, TB, BT, LR or RL")
-            })?;
-            if parts.next().is_some() {
-                return Err(format!(
-                    "Line {number}: unexpected text after direction {dir}"
-                ));
-            }
-            self.flow = Some(parse_direction(number, dir)?);
+            self.flow = Some(direction_statement(number, stmt)?);
             return Ok(());
         }
         if first == "class" {

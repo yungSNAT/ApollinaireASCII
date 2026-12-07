@@ -103,7 +103,7 @@ fn keyword<'a>(text: &'a str, keyword: &str) -> Option<&'a str> {
 
 /// Whether `text` starts an `accTitle:` or `accDescr:` line (`Some(false)`) or an
 /// `accDescr {` block (`Some(true)`), read in any case as Mermaid's timeline lexer does.
-fn accessibility(text: &str) -> Option<bool> {
+pub(super) fn accessibility(text: &str) -> Option<bool> {
     let head = text.get(..8)?;
     let describes = if head.eq_ignore_ascii_case("acctitle") {
         false
@@ -537,13 +537,10 @@ mod tests {
     /// own grammar gives it; the file says how those were made.
     #[test]
     fn parse_matches_mermaids_grammar() {
-        let fixture = include_str!("../../tests/fixtures/timeline-jison.txt");
-        let mut checked = 0;
-        for block in fixture.split("@@@@ source\n").skip(1) {
-            let (source, expected) = block.split_once("@@@@ expected\n").unwrap();
-            assert_eq!(structure(source), expected, "{source}");
-            checked += 1;
-        }
-        assert_eq!(checked, 68);
+        crate::diagram::assert_grammar_fixture(
+            include_str!("../../tests/fixtures/timeline-jison.txt"),
+            68,
+            structure,
+        );
     }
 }

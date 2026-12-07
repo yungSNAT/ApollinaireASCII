@@ -236,6 +236,17 @@ impl Builder {
         self.current_items().push(Item::Node(idx));
         Ok(idx)
     }
+
+    fn push_box_scope(&mut self, number: usize, idx: usize) {
+        self.stack.push((
+            number,
+            Scope {
+                box_node: Some(idx),
+                columns: None,
+                items: Vec::new(),
+            },
+        ));
+    }
 }
 
 fn parse(source: &str) -> Result<BlockDoc> {
@@ -387,14 +398,7 @@ fn parse_statement(number: usize, stmt: &str, builder: &mut Builder) -> Result<(
                 ));
             }
             let idx = builder.add_anonymous_container(number)?;
-            builder.stack.push((
-                number,
-                Scope {
-                    box_node: Some(idx),
-                    columns: None,
-                    items: Vec::new(),
-                },
-            ));
+            builder.push_box_scope(number, idx);
             continue;
         }
         if cur.rest().starts_with("block:") {
@@ -407,14 +411,7 @@ fn parse_statement(number: usize, stmt: &str, builder: &mut Builder) -> Result<(
             }
             let parsed = parse_node(&mut cur, true)?;
             let idx = builder.add_named_container(number, parsed)?;
-            builder.stack.push((
-                number,
-                Scope {
-                    box_node: Some(idx),
-                    columns: None,
-                    items: Vec::new(),
-                },
-            ));
+            builder.push_box_scope(number, idx);
             continue;
         }
 
@@ -543,14 +540,10 @@ mod tests {
     /// own grammar gives it; the file says how those were made and which diagrams are left out.
     #[test]
     fn parse_matches_mermaids_grammar() {
-        let fixture = include_str!("../../tests/fixtures/block-jison.txt");
-        let mut checked = 0;
-        for block in fixture.split("@@@@ source\n").skip(1) {
-            let (source, expected) = block.split_once("@@@@ expected\n").unwrap();
-            let source = source.replace("\\r\n", "\r\n");
-            assert_eq!(structure(&source), expected, "{source}");
-            checked += 1;
-        }
-        assert_eq!(checked, 176);
+        crate::diagram::assert_grammar_fixture(
+            include_str!("../../tests/fixtures/block-jison.txt"),
+            176,
+            structure,
+        );
     }
 }

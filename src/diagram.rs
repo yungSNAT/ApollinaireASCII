@@ -1041,3 +1041,15 @@ fn branches(depths: &[usize]) -> Vec<(String, String)> {
     prefixes.reverse();
     prefixes
 }
+
+#[cfg(test)]
+fn assert_grammar_fixture(fixture: &str, count: usize, structure: impl Fn(&str) -> String) {
+    let mut checked = 0;
+    for block in fixture.split("@@@@ source\n").skip(1) {
+        let (source, expected) = block.split_once("@@@@ expected\n").unwrap();
+        let source = source.replace("\\r\n", "\r\n");
+        assert_eq!(structure(&source), expected, "{source}");
+        checked += 1;
+    }
+    assert_eq!(checked, count);
+}

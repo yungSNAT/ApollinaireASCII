@@ -4,8 +4,8 @@
 //! Sampling and timing for video and camera frames.
 //! The browser decodes media and supplies RGBA pixels; this module never sees a decoder or device.
 use crate::{
-    Frame, Glyphs, MAX_FRAMES, MAX_PROJECT_CELLS, RenderOptions, Result, dimensions,
-    image_renderer::check_pixels, render_image_as,
+    Animation, Frame, Glyphs, MAX_FRAMES, MAX_PROJECT_CELLS, RenderOptions, Result, TimedFrame,
+    dimensions, image_renderer::check_pixels, render_image_as,
 };
 use image::{DynamicImage, RgbaImage};
 
@@ -71,6 +71,19 @@ pub fn frame_durations(times_ms: &[f64], end_ms: f64) -> Result<Vec<u32>> {
             Ok(duration as u32)
         })
         .collect()
+}
+
+/// Pair decoded `frames` with durations from their capture times into a looping animation.
+pub fn timed(frames: Vec<Frame>, times_ms: &[f64], end_ms: f64) -> Result<Animation> {
+    let durations = frame_durations(times_ms, end_ms)?;
+    Animation::new(
+        frames
+            .into_iter()
+            .zip(durations)
+            .map(|(frame, duration_ms)| TimedFrame { frame, duration_ms })
+            .collect(),
+        true,
+    )
 }
 
 /// Pixel size for reading one frame: the source aspect at no more than two pixels per column.

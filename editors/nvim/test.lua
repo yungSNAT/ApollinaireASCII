@@ -424,11 +424,7 @@ function cases.preview_rerenders_after_a_normal_mode_change()
 end
 
 function cases.preview_bounds_the_renders_running_at_once()
-  local body = { "# Many" }
-  for n = 1, 12 do
-    body = concat(body, fenced("```mermaid", { "flowchart LR", "  Lumbridge --> Varrock" .. n }, "```"))
-  end
-  buffer(body)
+  buffer(many())
   vim.api.nvim_win_set_cursor(0, { 1, 0 })
   vim.cmd("ApollinairePreview")
   settle()

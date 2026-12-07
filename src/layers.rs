@@ -507,12 +507,8 @@ fn layer_json(layer: &Layer) -> Value {
     entry
 }
 
-/// An element's entry: `style` for a box or line, `arrow` for a line, `text` when it has
-/// some, and `under` unless it covered only spaces.
-fn element_json(element: &Element) -> Value {
-    let shape = element.shape();
-    let mut entry = json!({"id":element.name(),"frame":element.frame(),"kind":shape.kind.name(),
-        "x":element.x(),"y":element.y(),"width":shape.width,"height":shape.height});
+/// Optional element fields shared by project JSON and live-edit replies.
+pub(crate) fn insert_element_fields(entry: &mut Value, shape: &crate::elements::Shape) {
     if shape.kind != Kind::Text {
         entry["style"] = json!(shape.style.name());
     }
@@ -522,6 +518,15 @@ fn element_json(element: &Element) -> Value {
     if !shape.text.is_empty() {
         entry["text"] = json!(shape.text);
     }
+}
+
+/// An element's entry: `style` for a box or line, `arrow` for a line, `text` when it has
+/// some, and `under` unless it covered only spaces.
+fn element_json(element: &Element) -> Value {
+    let shape = element.shape();
+    let mut entry = json!({"id":element.name(),"frame":element.frame(),"kind":shape.kind.name(),
+        "x":element.x(),"y":element.y(),"width":shape.width,"height":shape.height});
+    insert_element_fields(&mut entry, shape);
     if element.under().cells().iter().any(|&cell| cell != b' ') {
         entry["under"] = json!(element.under().text());
     }

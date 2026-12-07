@@ -1,24 +1,13 @@
 // Copyright 2026 Ryan Duguid
 // SPDX-License-Identifier: MIT
 
+mod mermaid_support;
+
 use apollinaire_ascii::{
-    Frame, MAX_INPUT_BYTES, MAX_WIDTH,
+    MAX_INPUT_BYTES, MAX_WIDTH,
     diagram::{fenced_blocks, mermaid, mermaid_with_max_width, render_markdown},
 };
-
-fn assert_ascii(frame: &Frame) {
-    assert!(
-        frame.cells().iter().all(|b| (32..=126).contains(b)),
-        "non-ASCII cell in frame:\n{}",
-        frame.text()
-    );
-    assert!(
-        frame
-            .text()
-            .bytes()
-            .all(|b| b == b'\n' || (32..=126).contains(&b))
-    );
-}
+use mermaid_support::assert_ascii;
 
 #[test]
 fn max_width_fits_all_five_diagram_types_and_refuses_impossible_bounds() {

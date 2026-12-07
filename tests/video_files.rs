@@ -5,14 +5,9 @@
 //! PATH: CI installs it on Linux and fails without it; elsewhere they are skipped.
 
 #![cfg(feature = "cli")]
+mod cli_support;
+use cli_support::cli;
 use std::process::{Command, Output};
-
-fn cli(args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_apollinaire"))
-        .args(args)
-        .output()
-        .unwrap()
-}
 
 fn stderr(output: &Output) -> String {
     String::from_utf8_lossy(&output.stderr).into_owned()
@@ -56,16 +51,10 @@ fn video_options_need_a_video_and_video_needs_ffmpeg() {
 
 #[cfg(target_os = "linux")]
 mod with_ffmpeg {
+    use super::cli_support::scratch;
     use super::{Output, cli, stderr};
-    use std::path::{Path, PathBuf};
+    use std::path::Path;
     use std::process::Command;
-
-    fn scratch(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("apollinaire-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        dir
-    }
 
     /// Whether ffmpeg can run here; CI must have it.
     fn ffmpeg_present() -> bool {
