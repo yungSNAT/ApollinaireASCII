@@ -776,7 +776,15 @@ fn run(args: Args) -> Result<()> {
                     Some(url) => fetch::image(url)?,
                     None => read_bounded(input, MAX_MEDIA_BYTES)?,
                 };
-                apollinaire_ascii::decode_media_as(&bytes, &options, glyphs)
+                let animation = apollinaire_ascii::decode_media_as(&bytes, &options, glyphs)?;
+                if let Some(hint) = blank_on_transparent_hint(&bytes, &animation, &options, glyphs)
+                {
+                    eprintln!(
+                        "apollinaire: notice: {} rendered blank (dark artwork on a transparent background); try {hint}",
+                        input.display()
+                    );
+                }
+                Ok(animation)
             };
             if let Some(dir) = output_dir {
                 return batch(&inputs, &dir, &args.export, convert);
@@ -1274,6 +1282,38 @@ fn output_name(input: &Path) -> String {
 }
 /// Read a file, or stdin for `-`, refusing more than `limit` bytes. A file whose size is
 /// already over the limit is refused before any of it is read.
+fn blank_on_transparent_hint(
+    bytes: &[u8],
+    animation: &Animation,
+    options: &RenderOptions,
+    glyphs: Glyphs,
+) -> Option<&'static str> {
+    if options.background != 0
+        || options.invert
+        || !animation
+            .frames()
+            .iter()
+            .all(|tf| tf.frame.cells().iter().all(|&b| b == b' '))
+    {
+        return None;
+    }
+    let retry = RenderOptions {
+        background: 255,
+        invert: !options.edges,
+        ..options.clone()
+    };
+    let rendered = apollinaire_ascii::decode_media_as(bytes, &retry, glyphs).ok()?;
+    let reveals_artwork = rendered.frames().iter().any(|tf| {
+        let cells = tf.frame.cells();
+        cells.contains(&b' ') && cells.iter().any(|&b| b != b' ')
+    });
+    reveals_artwork.then_some(if options.edges {
+        "--background 255"
+    } else {
+        "--background 255 --invert"
+    })
+}
+
 fn read_bounded(path: &Path, limit: usize) -> Result<Vec<u8>> {
     let stdin = path == Path::new("-");
     let name = if stdin {
