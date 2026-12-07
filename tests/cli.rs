@@ -2,18 +2,14 @@
 // SPDX-License-Identifier: MIT
 
 #![cfg(feature = "cli")]
+mod cli_support;
 mod common;
 #[cfg(target_os = "linux")]
 #[path = "cli/terminal_edit.rs"]
 mod terminal_edit;
+use cli_support::{cli, cli_stdin, scratch};
 use std::io::Write;
 use std::process::Command;
-fn cli(args: &[&str]) -> std::process::Output {
-    Command::new(env!("CARGO_BIN_EXE_apollinaire"))
-        .args(args)
-        .output()
-        .unwrap()
-}
 #[test]
 fn native_commands_emit_real_text_and_validate_input() {
     let art = cli(&["art", "ghost"]);
@@ -88,12 +84,6 @@ fn stdin_ascii_can_start_with_an_opening_brace() {
     assert_eq!(output.stdout, b"{ a }\n");
 }
 
-fn scratch(name: &str) -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!("apollinaire-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
-}
 fn text(bytes: &[u8]) -> &str {
     std::str::from_utf8(bytes).unwrap()
 }
@@ -1060,17 +1050,6 @@ fn completions_parse_in_each_shell_and_the_manual_renders() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-fn cli_stdin(args: &[&str], input: &[u8]) -> std::process::Output {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_apollinaire"))
-        .args(args)
-        .stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped())
-        .spawn()
-        .unwrap();
-    child.stdin.take().unwrap().write_all(input).unwrap();
-    child.wait_with_output().unwrap()
-}
 /// The command fails, prints nothing on stdout and names `reason` on stderr.
 fn refused(output: &std::process::Output, reason: &str) {
     assert!(!output.status.success(), "{}", text(&output.stdout));

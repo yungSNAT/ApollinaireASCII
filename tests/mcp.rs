@@ -4,27 +4,18 @@
 //! `apollinaire mcp`, driven over stdio as an agent's client would.
 #![cfg(feature = "cli")]
 
+mod cli_support;
+
 use base64::Engine;
+use cli_support::cli_stdin as cli;
 use serde_json::{Value, json};
 use std::{
     io::Write,
-    process::{Command, Output, Stdio},
+    process::{Command, Stdio},
 };
 
 const BIN: &str = env!("CARGO_BIN_EXE_apollinaire");
 const MAX_MESSAGE_BYTES: usize = 32 * 1024 * 1024;
-
-fn cli(args: &[&str], stdin: &[u8]) -> Output {
-    let mut child = Command::new(BIN)
-        .args(args)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    child.stdin.take().unwrap().write_all(stdin).unwrap();
-    child.wait_with_output().unwrap()
-}
 
 /// What the command prints, which the matching tool must return.
 fn printed(args: &[&str], stdin: &[u8]) -> String {

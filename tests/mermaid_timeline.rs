@@ -1,57 +1,17 @@
 // Copyright 2026 Ryan Duguid
 // SPDX-License-Identifier: MIT
 
-use apollinaire_ascii::diagram::{mermaid, mermaid_with_max_width, timeline};
-use std::{fs, path::Path};
+mod mermaid_support;
 
-/// Each `tests/fixtures/timeline/*.mmd` drawn matches the `.txt` beside it. A
-/// `%% max-width: N` first line draws it within N columns. `BLESS=1` rewrites the expected files.
+use apollinaire_ascii::diagram::{mermaid, mermaid_with_max_width, timeline};
+
 #[test]
 fn timeline_fixtures_match_their_golden_drawings() {
-    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/timeline");
-    let mut checked = 0;
-    for entry in fs::read_dir(&folder).unwrap() {
-        let path = entry.unwrap().path();
-        if path.extension().is_none_or(|e| e != "mmd") {
-            continue;
-        }
-        let source = fs::read_to_string(&path).unwrap().replace("\r\n", "\n");
-        let width = source
-            .lines()
-            .next()
-            .and_then(|line| line.strip_prefix("%% max-width: "))
-            .map(|n| n.trim().parse::<usize>().unwrap());
-        let frame = match width {
-            Some(width) => mermaid_with_max_width(&source, width),
-            None => mermaid(&source),
-        }
-        .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
-        let drawn = frame.text() + "\n";
-        assert!(drawn.bytes().all(|b| b == b'\n' || (32..=126).contains(&b)));
-        assert!(
-            frame.width() <= width.unwrap_or(80),
-            "{}:\n{drawn}",
-            path.display()
-        );
-        let golden = path.with_extension("txt");
-        if std::env::var_os("BLESS").is_some() {
-            fs::write(&golden, &drawn).unwrap();
-        }
-        let expected = fs::read_to_string(&golden)
-            .unwrap_or_else(|error| panic!("{}: {error}", golden.display()))
-            .replace("\r\n", "\n");
-        assert_eq!(drawn, expected, "{}", path.display());
-        checked += 1;
-    }
-    assert_eq!(checked, 7);
+    mermaid_support::golden("timeline", 7, Some(80));
 }
 
-/// The drawing's rows without the right padding.
 fn rows(source: &str) -> Vec<String> {
-    let text = timeline(source).unwrap().text();
-    text.lines()
-        .map(|line| line.trim_end().to_owned())
-        .collect()
+    mermaid_support::rows(timeline(source).unwrap())
 }
 
 #[test]

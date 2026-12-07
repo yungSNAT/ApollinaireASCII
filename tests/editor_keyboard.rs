@@ -133,6 +133,33 @@ impl Browser {
         browser.session = format!("{}/session/{id}", browser.session);
         browser
     }
+
+    fn open(web: PathBuf) -> Self {
+        assert!(
+            web.join("pkg/apollinaire_ascii_bg.wasm").is_file(),
+            "build the editor into web/pkg first (README: Build the browser editor)"
+        );
+        let port = serve(web);
+        let browser = Self::start();
+        browser.post(
+            "/url",
+            &json!({"url": format!("http://127.0.0.1:{port}/index.html")}),
+        );
+        let started = Instant::now();
+        while browser
+            .script("return document.getElementById('art').textContent.length;")
+            .as_u64()
+            == Some(0)
+        {
+            assert!(
+                started.elapsed() < Duration::from_secs(30),
+                "the editor did not load: {}",
+                browser.status()
+            );
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        browser
+    }
     /// POST a WebDriver command relative to the session and return its `value`.
     fn post(&self, path: &str, body: &Value) -> Value {
         let mut response = self
@@ -248,30 +275,7 @@ impl Drop for Browser {
 #[test]
 #[ignore = "needs the built editor in web/pkg and CHROMEDRIVER; CI's browser job runs it"]
 fn layers_panel_works_from_the_keyboard_alone() {
-    let web = Path::new(env!("CARGO_MANIFEST_DIR")).join("web");
-    assert!(
-        web.join("pkg/apollinaire_ascii_bg.wasm").is_file(),
-        "build the editor into web/pkg first (README: Build the browser editor)"
-    );
-    let port = serve(web);
-    let browser = Browser::start();
-    browser.post(
-        "/url",
-        &json!({"url": format!("http://127.0.0.1:{port}/index.html")}),
-    );
-    let started = Instant::now();
-    while browser
-        .script("return document.getElementById('art').textContent.length;")
-        .as_u64()
-        == Some(0)
-    {
-        assert!(
-            started.elapsed() < Duration::from_secs(30),
-            "the editor did not load: {}",
-            browser.status()
-        );
-        std::thread::sleep(Duration::from_millis(100));
-    }
+    let browser = Browser::open(Path::new(env!("CARGO_MANIFEST_DIR")).join("web"));
 
     // Tab from the top of the page reaches the folded panel, and Enter opens it.
     let mut presses = 0;
@@ -453,11 +457,6 @@ fn tool(
 #[test]
 #[ignore = "needs the built editor in web/pkg and CHROMEDRIVER; CI's browser job runs it"]
 fn an_agent_reads_and_writes_the_editor_through_mcp_live() {
-    let web = Path::new(env!("CARGO_MANIFEST_DIR")).join("web");
-    assert!(
-        web.join("pkg/apollinaire_ascii_bg.wasm").is_file(),
-        "build the editor into web/pkg first (README: Build the browser editor)"
-    );
     let mut server = Command::new(env!("CARGO_BIN_EXE_apollinaire"))
         .args(["mcp", "--live"])
         .stdin(Stdio::piped())
@@ -475,24 +474,7 @@ fn an_agent_reads_and_writes_the_editor_through_mcp_live() {
     };
     let (bridge, token) = (word_after("port"), word_after("token"));
 
-    let port = serve(web);
-    let browser = Browser::start();
-    browser.post(
-        "/url",
-        &json!({"url": format!("http://127.0.0.1:{port}/index.html")}),
-    );
-    let started = Instant::now();
-    while browser
-        .script("return document.getElementById('art').textContent.length;")
-        .as_u64()
-        == Some(0)
-    {
-        assert!(
-            started.elapsed() < Duration::from_secs(30),
-            "the editor did not load"
-        );
-        std::thread::sleep(Duration::from_millis(100));
-    }
+    let browser = Browser::open(Path::new(env!("CARGO_MANIFEST_DIR")).join("web"));
     browser.post(
         "/execute/sync",
         &json!({"script": "document.getElementById('live-port').value = arguments[0];

@@ -74,6 +74,21 @@ pub(super) fn parse_direction(number: usize, word: &str) -> Result<Flow> {
     }
 }
 
+/// Parse a `direction <dir>` statement.
+pub(super) fn direction_statement(number: usize, stmt: &str) -> Result<Flow> {
+    let mut parts = stmt.split_whitespace();
+    let _ = parts.next();
+    let dir = parts
+        .next()
+        .ok_or_else(|| format!("Line {number}: direction needs one of TD, TB, BT, LR or RL"))?;
+    if parts.next().is_some() {
+        return Err(format!(
+            "Line {number}: unexpected text after direction {dir}"
+        ));
+    }
+    parse_direction(number, dir)
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum EndMark {
     Arrow,

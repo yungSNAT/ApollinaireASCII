@@ -5,7 +5,7 @@
 //! ascii-image-converter and chafa, and check each converter's output is plain ASCII text.
 //! ImageMagick 7 (`magick`) draws the 3 test pictures.
 //! Without a work folder it uses a temporary one and removes it afterwards.
-use crate::shared::{exec, first_line};
+use crate::shared::{TempDir, exec, first_line};
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -130,13 +130,8 @@ pub fn run(apo: &str, aic: &str, chafa: &str, work: Option<&Path>) -> Result<(),
     match work {
         Some(work) => run_in(work, &apo, &aic, &chafa),
         None => {
-            let work =
-                // nosemgrep: rust.lang.security.temp-dir.temp-dir -- create_dir fails on an existing path; the benchmark's scratch folder guards nothing
-                std::env::temp_dir().join(format!("conversion-speed-{}", std::process::id()));
-            fs::create_dir(&work).map_err(|error| format!("{}: {error}", work.display()))?;
-            let result = run_in(&work, &apo, &aic, &chafa);
-            let _ = fs::remove_dir_all(&work);
-            result
+            let work = TempDir::new("conversion-speed")?;
+            run_in(&work.0, &apo, &aic, &chafa)
         }
     }
 }

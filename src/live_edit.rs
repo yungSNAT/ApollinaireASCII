@@ -121,13 +121,14 @@ fn frame_revision(
         "{generation}:{layer}:{}:{layer_name}:{layers}:{frame}:{frames}:{width}x{height}:",
         layer_name.len()
     );
-    // 64-bit FNV-1a.
-    let hash = place
-        .bytes()
-        .chain(art.cells().iter().copied())
-        .fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
-            (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
-        });
+    fnv1a(place.bytes().chain(art.cells().iter().copied()))
+}
+
+/// 64-bit FNV-1a digest as 16 lowercase hexadecimal digits.
+fn fnv1a(bytes: impl Iterator<Item = u8>) -> String {
+    let hash = bytes.fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+    });
     format!("{hash:016x}")
 }
 
@@ -719,15 +720,7 @@ pub fn element_revision(layer: usize, layer_name: &str, element: &Element, art: 
         let at = (element.y() + row) * width + element.x();
         art.cells()[at..at + shape.width].iter().copied()
     });
-    // 64-bit FNV-1a, as frame revisions use.
-    let hash = place
-        .bytes()
-        .chain(shape.text.bytes())
-        .chain(cells)
-        .fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
-            (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
-        });
-    format!("{hash:016x}")
+    fnv1a(place.bytes().chain(shape.text.bytes()).chain(cells))
 }
 
 fn parse_opt_str<'a>(request: &'a Value, key: &str) -> Result<Option<&'a str>> {
@@ -751,15 +744,7 @@ fn element_json(layer: usize, element: &Element, art: &Frame, layer_name: &str) 
         "height": shape.height,
         "revision": element_revision(layer, layer_name, element, art),
     });
-    if shape.kind != Kind::Text {
-        entry["style"] = json!(shape.style.name());
-    }
-    if shape.kind == Kind::Line {
-        entry["arrow"] = json!(shape.arrow.name());
-    }
-    if !shape.text.is_empty() {
-        entry["text"] = json!(shape.text);
-    }
+    crate::layers::insert_element_fields(&mut entry, shape);
     entry
 }
 

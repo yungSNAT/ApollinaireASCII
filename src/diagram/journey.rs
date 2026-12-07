@@ -5,6 +5,7 @@
 //! [`journey`].
 
 use super::graph::wrap_lines;
+use super::timeline::accessibility;
 use super::{decode, entity_length, split_statements};
 use crate::{Frame, MAX_HEIGHT, MAX_INPUT_BYTES, MAX_WIDTH, Result};
 
@@ -193,21 +194,6 @@ impl Reader {
             actors: decode(number, &actors.join(", "))?,
         });
         Ok(())
-    }
-}
-
-/// Whether `text` starts an `accTitle:` or `accDescr:` directive (`Some(false)`) or an
-/// `accDescr {` block (`Some(true)`), read in any case as Mermaid's lexer does.
-fn accessibility(text: &str) -> Option<bool> {
-    let lower = text.to_ascii_lowercase();
-    let (rest, describes) = match lower.strip_prefix("acctitle") {
-        Some(rest) => (rest, false),
-        None => (lower.strip_prefix("accdescr")?, true),
-    };
-    match rest.trim_start().bytes().next() {
-        Some(b':') => Some(false),
-        Some(b'{') if describes => Some(true),
-        _ => None,
     }
 }
 

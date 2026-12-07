@@ -282,6 +282,14 @@ impl App {
         self.replace_layers(layers, active);
         self.lineage = self.lineage.wrapping_add(1);
     }
+    /// Open `layers` at frame 0 and sync the width and height inputs.
+    fn open_project(&mut self, layers: Layered) -> Result<()> {
+        self.open_layers(layers, 0);
+        self.seek(0);
+        input("width")?.set_value(&self.project().width().to_string());
+        input("height")?.set_value(&self.project().height().to_string());
+        Ok(())
+    }
     /// The open project rebuilt from `layers`, keeping the id its next element gets.
     fn rebuilt(&self, layers: Vec<Layer>) -> Result<Layered> {
         let mut project = Layered::new(layers)?;
@@ -498,7 +506,13 @@ pub fn start() -> std::result::Result<(), JsValue> {
     for id in ["mode", "border", "generator"] {
         listen(id, "change", move |_| report(fields()))?;
     }
-    for id in ["range-first", "range-last", "range-duration"] {
+    for id in [
+        "range-first",
+        "range-last",
+        "range-duration",
+        "editor",
+        "duration",
+    ] {
         listen(id, "focus", |_| {
             report(state(|app| {
                 app.pause();
@@ -529,12 +543,6 @@ pub fn start() -> std::result::Result<(), JsValue> {
         }))
     })?;
     for id in ["editor", "duration"] {
-        listen(id, "focus", move |_| {
-            report(state(|app| {
-                app.pause();
-                app.display(false)
-            }))
-        })?;
         listen(id, "input", move |_| {
             report(state(|app| {
                 app.pause();
@@ -1204,12 +1212,8 @@ fn begin_file(id: &'static str) {
         } else {
             None
         };
-        app.pause();
-        app.loading = true;
-        app.ticket = app.ticket.wrapping_add(1);
-        app.display(false)?;
-        status("Reading the file locally...", false);
-        Ok((file, app.ticket, options))
+        let ticket = media::begin(app, "Reading the file locally...")?;
+        Ok((file, ticket, options))
     });
     let (file, ticket, options) = match prepare {
         Ok(value) => value,
@@ -1268,7 +1272,7 @@ fn begin_file(id: &'static str) {
                         decode_media_as(&bytes, &options.render, options.glyphs)?
                     };
                     // Opening a file or picture replaces every layer.
-                    app.open_layers(Layered::single(art), 0);
+                    app.open_project(Layered::single(art))?;
                 } else {
                     let name = file.name();
                     let project = if checked("open-bin")? {
@@ -1290,11 +1294,8 @@ fn begin_file(id: &'static str) {
                             )?))
                         }
                     };
-                    app.open_layers(project, 0);
+                    app.open_project(project)?;
                 }
-                app.seek(0);
-                input("width")?.set_value(&app.project().width().to_string());
-                input("height")?.set_value(&app.project().height().to_string());
                 status(
                     "File opened as ASCII text. Save JSON to retain every frame.",
                     false,

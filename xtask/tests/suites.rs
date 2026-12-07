@@ -74,8 +74,12 @@ fn fake_root(name: &str) -> PathBuf {
     root
 }
 
-/// Run an xtask suite in a fake repository; return its exit code, stdout and trace.
-fn suite(name: &str, command: &str, gofmt_complains: bool) -> (Option<i32>, String, String) {
+/// Run an xtask suite in a fake repository; return its exit code, stdout, stderr and trace.
+fn suite(
+    name: &str,
+    command: &str,
+    extra: &[(&str, &str)],
+) -> (Option<i32>, String, String, String) {
     let root = fake_root(name);
     let trace = root.join("trace.txt");
     let path = format!(
@@ -83,6 +87,9 @@ fn suite(name: &str, command: &str, gofmt_complains: bool) -> (Option<i32>, Stri
         root.join("stubs").display(),
         std::env::var("PATH").unwrap()
     );
+    let gofmt_complains = extra
+        .iter()
+        .any(|&(k, v)| k == "STUB_GOFMT" && !v.is_empty());
     let out = Command::new(env!("CARGO_BIN_EXE_xtask"))
         .args([command, "bin/apollinaire"])
         .current_dir(&root)
@@ -90,7 +97,8 @@ fn suite(name: &str, command: &str, gofmt_complains: bool) -> (Option<i32>, Stri
         .env("ROOT", &root)
         .env("TMPDIR", root.join("tmp"))
         .env("TRACE", &trace)
-        .env("STUB_GOFMT", if gofmt_complains { "1" } else { "" })
+        .env("STUB_GOFMT", "")
+        .envs(extra.iter().copied())
         .env_remove("APOLLINAIRE")
         .env_remove("DOTNET_NOLOGO")
         .env_remove("DOTNET_CLI_TELEMETRY_OPTOUT")
@@ -105,6 +113,7 @@ fn suite(name: &str, command: &str, gofmt_complains: bool) -> (Option<i32>, Stri
     (
         out.status.code(),
         String::from_utf8(out.stdout).unwrap(),
+        String::from_utf8(out.stderr).unwrap(),
         traced,
     )
 }
@@ -120,7 +129,7 @@ fn golden(name: &str) -> String {
 
 #[test]
 fn editors_runs_what_the_shell_script_ran() {
-    let (code, stdout, trace) = suite("editors", "editors", false);
+    let (code, stdout, _, trace) = suite("editors", "editors", &[]);
     assert_eq!(code, Some(0));
     assert_eq!(
         stdout,
@@ -133,7 +142,7 @@ emacs 9.9
 
 #[test]
 fn code_exports_runs_what_the_shell_script_ran() {
-    let (code, stdout, trace) = suite("code-exports", "code-exports", false);
+    let (code, stdout, _, trace) = suite("code-exports", "code-exports", &[]);
     assert_eq!(code, Some(0));
     assert_eq!(stdout, "");
     assert_eq!(trace, golden("code-exports.trace"));
@@ -141,7 +150,7 @@ fn code_exports_runs_what_the_shell_script_ran() {
 
 #[test]
 fn code_exports_stops_at_an_unformatted_go_export() {
-    let (code, stdout, trace) = suite("gofmt", "code-exports", true);
+    let (code, stdout, _, trace) = suite("gofmt", "code-exports", &[("STUB_GOFMT", "1")]);
     assert_eq!(code, Some(1));
     assert_eq!(stdout, "");
     assert_eq!(trace, golden("code-exports-gofmt.trace"));
@@ -166,25 +175,8 @@ fn a_missing_binary_runs_nothing() {
 
 #[test]
 fn a_failing_tool_s_stderr_reaches_the_terminal() {
-    let root = fake_root("stderr");
-    let path = format!(
-        "{}:{}",
-        root.join("stubs").display(),
-        std::env::var("PATH").unwrap()
-    );
-    let out = Command::new(env!("CARGO_BIN_EXE_xtask"))
-        .args(["editors", "bin/apollinaire"])
-        .current_dir(&root)
-        .env("PATH", path)
-        .env("ROOT", &root)
-        .env("TMPDIR", root.join("tmp"))
-        .env("TRACE", root.join("trace.txt"))
-        .env("STUB_STDERR", "Lumbridge")
-        .output()
-        .unwrap();
-    fs::remove_dir_all(&root).unwrap();
-    assert_eq!(out.status.code(), Some(1));
-    let stderr = String::from_utf8(out.stderr).unwrap();
+    let (code, _, stderr, _) = suite("stderr", "editors", &[("STUB_STDERR", "Lumbridge")]);
+    assert_eq!(code, Some(1));
     assert!(stderr.contains("nvim says Lumbridge\n"), "{stderr}");
     let last = stderr.lines().last().unwrap_or_default();
     assert!(

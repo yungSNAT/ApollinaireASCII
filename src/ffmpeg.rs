@@ -14,8 +14,8 @@
 //! time instead, so a variable frame rate video can give a neighbouring frame at a few samples.
 
 use apollinaire_ascii::{
-    Animation, Glyphs, RenderOptions, Result, TimedFrame,
-    video::{check_capture, frame_durations, render_rgba_as, sample_size, sample_times},
+    Animation, Glyphs, RenderOptions, Result,
+    video::{check_capture, render_rgba_as, sample_size, sample_times, timed},
 };
 use rayon::prelude::*;
 use std::{
@@ -128,15 +128,8 @@ pub fn convert(
     let frames = with_hwaccel_fallback(sampling.hwaccel, |hwaccel| {
         decode_video_frames(&spec, hwaccel)
     })?;
-    let durations = frame_durations(&times[..frames.len()], end_ms)?;
-    Animation::new(
-        frames
-            .into_iter()
-            .zip(durations)
-            .map(|(frame, duration_ms)| TimedFrame { frame, duration_ms })
-            .collect(),
-        true,
-    )
+    let count = frames.len();
+    timed(frames, &times[..count], end_ms)
 }
 
 /// Run `decode` with `-hwaccel auto` when requested, falling back to software decode if it fails.

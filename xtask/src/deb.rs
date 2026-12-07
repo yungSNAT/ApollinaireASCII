@@ -88,7 +88,7 @@ pub(crate) mod unix {
         Ok(walk(path, &mut Vec::new())?.div_ceil(2))
     }
 
-    fn run(command: &mut Command) -> Result<(), String> {
+    pub(crate) fn run(command: &mut Command) -> Result<(), String> {
         let status = command
             .status()
             .map_err(|error| format!("Cannot run {:?}: {error}", command.get_program()))?;
