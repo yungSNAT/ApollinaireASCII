@@ -1955,6 +1955,15 @@ fn image_notices_dark_artwork_on_transparent_background() {
         text(&inverted.stderr)
     );
 
+    let default_edges = cli(&["image", path, "--width", "8", "--height", "4", "--edges"]);
+    assert!(default_edges.status.success());
+    let edge_notice = text(&default_edges.stderr);
+    assert!(
+        edge_notice.contains("try --background 255"),
+        "{edge_notice}"
+    );
+    assert!(!edge_notice.contains("--invert"), "{edge_notice}");
+
     let edged = cli(&[
         "image",
         path,
@@ -1970,23 +1979,118 @@ fn image_notices_dark_artwork_on_transparent_background() {
     let edged_out = text(&edged.stdout);
     assert!(edged_out.chars().any(|c| c != ' ' && c != '\n'));
     assert!(edged_out.starts_with(' '), "{edged_out:?}");
+    assert!(text(&edged.stderr).is_empty(), "{}", text(&edged.stderr));
 
-    let opaque = image::RgbaImage::from_pixel(8, 8, image::Rgba([0, 0, 0, 255]));
-    let opaque_path = dir.join("opaque.png");
-    opaque.save(&opaque_path).unwrap();
-    let opaque_run = cli(&[
+    // Partially transparent dark artwork still triggers the notice.
+    let mut semi = image::RgbaImage::from_pixel(16, 16, image::Rgba([0, 0, 0, 0]));
+    for i in 4..12 {
+        semi.put_pixel(8, i, image::Rgba([0, 0, 0, 128]));
+        semi.put_pixel(i, 8, image::Rgba([0, 0, 0, 128]));
+    }
+    let semi_path = dir.join("semi.png");
+    semi.save(&semi_path).unwrap();
+    let semi_run = cli(&[
         "image",
-        opaque_path.to_str().unwrap(),
+        semi_path.to_str().unwrap(),
+        "--width",
+        "8",
+        "--height",
+        "4",
+    ]);
+    assert!(semi_run.status.success());
+    assert!(
+        text(&semi_run.stderr).contains("--background 255 --invert"),
+        "{}",
+        text(&semi_run.stderr)
+    );
+
+    // Light artwork and faint light pixels on transparency do not trigger the notice.
+    let mut light = image::RgbaImage::from_pixel(16, 16, image::Rgba([0, 0, 0, 0]));
+    for i in 4..12 {
+        light.put_pixel(8, i, image::Rgba([255, 255, 255, 255]));
+    }
+    let light_path = dir.join("light.png");
+    light.save(&light_path).unwrap();
+    let light_run = cli(&[
+        "image",
+        light_path.to_str().unwrap(),
+        "--width",
+        "8",
+        "--height",
+        "4",
+    ]);
+    assert!(light_run.status.success());
+    assert!(
+        text(&light_run.stdout)
+            .chars()
+            .any(|c| c != ' ' && c != '\n')
+    );
+    assert!(
+        text(&light_run.stderr).is_empty(),
+        "{}",
+        text(&light_run.stderr)
+    );
+
+    let mut faint = image::RgbaImage::from_pixel(8, 8, image::Rgba([0, 0, 0, 0]));
+    faint.put_pixel(4, 4, image::Rgba([255, 255, 255, 10]));
+    let faint_path = dir.join("faint.png");
+    faint.save(&faint_path).unwrap();
+    let faint_run = cli(&[
+        "image",
+        faint_path.to_str().unwrap(),
         "--width",
         "4",
         "--height",
         "2",
     ]);
-    assert!(opaque_run.status.success());
+    assert!(faint_run.status.success());
     assert!(
-        text(&opaque_run.stderr).is_empty(),
+        text(&faint_run.stderr).is_empty(),
         "{}",
-        text(&opaque_run.stderr)
+        text(&faint_run.stderr)
+    );
+
+    // All-opaque black and all-transparent images do not trigger the notice.
+    for (name, px) in [
+        ("opaque.png", image::Rgba([0, 0, 0, 255])),
+        ("empty.png", image::Rgba([0, 0, 0, 0])),
+    ] {
+        let p = dir.join(name);
+        image::RgbaImage::from_pixel(8, 8, px).save(&p).unwrap();
+        let run = cli(&[
+            "image",
+            p.to_str().unwrap(),
+            "--width",
+            "4",
+            "--height",
+            "2",
+        ]);
+        assert!(run.status.success());
+        assert!(text(&run.stderr).is_empty(), "{}", text(&run.stderr));
+    }
+
+    // Two-frame GIF: opaque black frame 1, dark-on-transparent frame 2 triggers the notice.
+    let gif_bytes: &[u8] = &[
+        b'G', b'I', b'F', b'8', b'9', b'a', 2, 0, 1, 0, 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0x21, 0xF9,
+        0x04, 0x08, 10, 0, 0, 0, 0x2C, 0, 0, 0, 0, 2, 0, 1, 0, 0x00, 0x02, 0x02, 0x04, 0x0A, 0x00,
+        0x21, 0xF9, 0x04, 0x09, 10, 0, 1, 0, 0x2C, 0, 0, 0, 0, 2, 0, 1, 0, 0x00, 0x02, 0x02, 0x44,
+        0x0A, 0x00, 0x3B,
+    ];
+    let gif_path = dir.join("anim.gif");
+    std::fs::write(&gif_path, gif_bytes).unwrap();
+    let gif_run = cli(&[
+        "image",
+        gif_path.to_str().unwrap(),
+        "--width",
+        "2",
+        "--height",
+        "1",
+    ]);
+    assert!(gif_run.status.success(), "{}", text(&gif_run.stderr));
+    assert!(
+        text(&gif_run.stderr).contains("--background 255 --invert"),
+        "{}",
+        text(&gif_run.stderr)
     );
 
     std::fs::remove_dir_all(dir).unwrap();

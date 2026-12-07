@@ -777,16 +777,10 @@ fn run(args: Args) -> Result<()> {
                     None => read_bounded(input, MAX_MEDIA_BYTES)?,
                 };
                 let animation = apollinaire_ascii::decode_media_as(&bytes, &options, glyphs)?;
-                if options.background == 0
-                    && !options.invert
-                    && animation
-                        .frames()
-                        .iter()
-                        .all(|tf| tf.frame.cells().iter().all(|&b| b == b' '))
-                    && is_dark_on_transparent(&bytes)
+                if let Some(hint) = blank_on_transparent_hint(&bytes, &animation, &options, glyphs)
                 {
                     eprintln!(
-                        "apollinaire: notice: {} rendered blank (dark artwork on a transparent background); try --background 255 --invert",
+                        "apollinaire: notice: {} rendered blank (dark artwork on a transparent background); try {hint}",
                         input.display()
                     );
                 }
@@ -1288,18 +1282,35 @@ fn output_name(input: &Path) -> String {
 }
 /// Read a file, or stdin for `-`, refusing more than `limit` bytes. A file whose size is
 /// already over the limit is refused before any of it is read.
-fn is_dark_on_transparent(bytes: &[u8]) -> bool {
-    image::load_from_memory(bytes).ok().is_some_and(|img| {
-        let rgba = img.to_rgba8();
-        let (mut has_transparent, mut has_opaque) = (false, false);
-        for pixel in rgba.pixels() {
-            has_transparent |= pixel[3] < 255;
-            has_opaque |= pixel[3] > 0;
-            if has_transparent && has_opaque {
-                return true;
-            }
-        }
-        false
+fn blank_on_transparent_hint(
+    bytes: &[u8],
+    animation: &Animation,
+    options: &RenderOptions,
+    glyphs: Glyphs,
+) -> Option<&'static str> {
+    if options.background != 0
+        || options.invert
+        || !animation
+            .frames()
+            .iter()
+            .all(|tf| tf.frame.cells().iter().all(|&b| b == b' '))
+    {
+        return None;
+    }
+    let retry = RenderOptions {
+        background: 255,
+        invert: !options.edges,
+        ..options.clone()
+    };
+    let rendered = apollinaire_ascii::decode_media_as(bytes, &retry, glyphs).ok()?;
+    let reveals_artwork = rendered.frames().iter().any(|tf| {
+        let cells = tf.frame.cells();
+        cells.contains(&b' ') && cells.iter().any(|&b| b != b' ')
+    });
+    reveals_artwork.then_some(if options.edges {
+        "--background 255"
+    } else {
+        "--background 255 --invert"
     })
 }
 
