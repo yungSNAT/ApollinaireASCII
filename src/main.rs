@@ -776,7 +776,21 @@ fn run(args: Args) -> Result<()> {
                     Some(url) => fetch::image(url)?,
                     None => read_bounded(input, MAX_MEDIA_BYTES)?,
                 };
-                apollinaire_ascii::decode_media_as(&bytes, &options, glyphs)
+                let animation = apollinaire_ascii::decode_media_as(&bytes, &options, glyphs)?;
+                if options.background == 0
+                    && !options.invert
+                    && animation
+                        .frames()
+                        .iter()
+                        .all(|tf| tf.frame.cells().iter().all(|&b| b == b' '))
+                    && is_dark_on_transparent(&bytes)
+                {
+                    eprintln!(
+                        "apollinaire: notice: {} rendered blank (dark artwork on a transparent background); try --background 255 --invert",
+                        input.display()
+                    );
+                }
+                Ok(animation)
             };
             if let Some(dir) = output_dir {
                 return batch(&inputs, &dir, &args.export, convert);
@@ -1274,6 +1288,21 @@ fn output_name(input: &Path) -> String {
 }
 /// Read a file, or stdin for `-`, refusing more than `limit` bytes. A file whose size is
 /// already over the limit is refused before any of it is read.
+fn is_dark_on_transparent(bytes: &[u8]) -> bool {
+    image::load_from_memory(bytes).ok().is_some_and(|img| {
+        let rgba = img.to_rgba8();
+        let (mut has_transparent, mut has_opaque) = (false, false);
+        for pixel in rgba.pixels() {
+            has_transparent |= pixel[3] < 255;
+            has_opaque |= pixel[3] > 0;
+            if has_transparent && has_opaque {
+                return true;
+            }
+        }
+        false
+    })
+}
+
 fn read_bounded(path: &Path, limit: usize) -> Result<Vec<u8>> {
     let stdin = path == Path::new("-");
     let name = if stdin {

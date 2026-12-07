@@ -1907,6 +1907,92 @@ fn image_shapes_match_each_cell_and_refuse_ramp_options() {
 }
 
 #[test]
+fn image_notices_dark_artwork_on_transparent_background() {
+    let dir = scratch("blank-alpha");
+    let mut emblem = image::RgbaImage::from_pixel(16, 16, image::Rgba([0, 0, 0, 0]));
+    for i in 4..12 {
+        emblem.put_pixel(8, i, image::Rgba([0, 0, 0, 255]));
+        emblem.put_pixel(i, 8, image::Rgba([0, 0, 0, 255]));
+    }
+    let emblem_path = dir.join("emblem.png");
+    emblem.save(&emblem_path).unwrap();
+    let path = emblem_path.to_str().unwrap();
+
+    let default_run = cli(&["image", path, "--width", "8", "--height", "4"]);
+    assert!(default_run.status.success());
+    assert!(
+        text(&default_run.stdout)
+            .chars()
+            .all(|c| c == ' ' || c == '\n')
+    );
+    let notice = text(&default_run.stderr);
+    assert!(
+        notice.contains("dark artwork on a transparent background"),
+        "{notice}"
+    );
+    assert!(notice.contains("--background 255 --invert"), "{notice}");
+
+    let inverted = cli(&[
+        "image",
+        path,
+        "--width",
+        "8",
+        "--height",
+        "4",
+        "--background",
+        "255",
+        "--invert",
+    ]);
+    assert!(inverted.status.success());
+    assert!(
+        text(&inverted.stdout)
+            .chars()
+            .any(|c| c != ' ' && c != '\n')
+    );
+    assert!(
+        text(&inverted.stderr).is_empty(),
+        "{}",
+        text(&inverted.stderr)
+    );
+
+    let edged = cli(&[
+        "image",
+        path,
+        "--width",
+        "8",
+        "--height",
+        "4",
+        "--background",
+        "255",
+        "--edges",
+    ]);
+    assert!(edged.status.success());
+    let edged_out = text(&edged.stdout);
+    assert!(edged_out.chars().any(|c| c != ' ' && c != '\n'));
+    assert!(edged_out.starts_with(' '), "{edged_out:?}");
+
+    let opaque = image::RgbaImage::from_pixel(8, 8, image::Rgba([0, 0, 0, 255]));
+    let opaque_path = dir.join("opaque.png");
+    opaque.save(&opaque_path).unwrap();
+    let opaque_run = cli(&[
+        "image",
+        opaque_path.to_str().unwrap(),
+        "--width",
+        "4",
+        "--height",
+        "2",
+    ]);
+    assert!(opaque_run.status.success());
+    assert!(
+        text(&opaque_run.stderr).is_empty(),
+        "{}",
+        text(&opaque_run.stderr)
+    );
+
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn generate_builds_mazes_skies_and_patterns_from_the_library() {
     let maze = cli(&[
         "generate", "maze", "--width", "9", "--height", "5", "--seed", "7",
