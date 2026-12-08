@@ -20,17 +20,9 @@
 
 <sub>A preview of `apollinaire animate ghost`. The tools themselves output text, never images.</sub>
 
-Static art, block letters and animated scenes made of real, selectable ASCII characters. The `apollinaire-ascii` Rust library and CLI share their rendering and validation code with the browser editor.
+ApollinaireASCII creates static art, block letters and animated scenes made of real, selectable ASCII characters. The `apollinaire-ascii` Rust library and CLI share their rendering and validation code with the browser editor.
 
 [Open the browser editor](https://yungsnat.github.io/ApollinaireASCII/) · [Effect showroom](https://yungsnat.github.io/ApollinaireASCII/showroom/) · [CLI guide](docs/CLI.md) · [Library example](examples/library.rs) · [API docs](https://docs.rs/apollinaire-ascii) · [crates.io](https://crates.io/crates/apollinaire-ascii) · [Research and provenance](docs/RESEARCH.md)
-
-```text
-       .-.
-      (o o)
-      | O \
-       \   \
-        '~~~'
-```
 
 Every frame contains bytes 32 through 126. Line feeds separate rows when saved as text. The browser displays artwork in a `<pre>` using `textContent`. There are no image, SVG, canvas, Braille or Unicode block artwork outputs. Image and video files and the browser camera are accepted as conversion inputs.
 
