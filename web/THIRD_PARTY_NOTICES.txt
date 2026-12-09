@@ -1,5 +1,5 @@
 ApollinaireASCII dependency notices
-Locked dependencies checked 2 December 2026. Includes native and browser dependencies.
+Locked dependencies checked 9 December 2026. Includes native and browser dependencies.
 
 # MIT License
 
@@ -21158,7 +21158,7 @@ DEALINGS IN THE SOFTWARE.
 
 
 ============================================================
-serde 1.0.229
+serde 1.0.230
 Licence: MIT OR Apache-2.0
 
 --- LICENSE-APACHE ---
@@ -21366,7 +21366,7 @@ DEALINGS IN THE SOFTWARE.
 
 
 ============================================================
-serde_core 1.0.229
+serde_core 1.0.230
 Licence: MIT OR Apache-2.0
 
 --- LICENSE-APACHE ---
@@ -21574,7 +21574,7 @@ DEALINGS IN THE SOFTWARE.
 
 
 ============================================================
-serde_derive 1.0.229
+serde_derive 1.0.230
 Licence: MIT OR Apache-2.0
 
 --- LICENSE-APACHE ---
