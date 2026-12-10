@@ -52,13 +52,13 @@ Download the archive for your platform from [Releases](https://github.com/yungSN
 From v0.3.0, each archive has a signed build provenance attestation. To confirm an archive was built by this repository's release workflow from its release tag, run:
 
 ```sh
-gh attestation verify apollinaire-v0.5.0-x86_64-unknown-linux-musl.tar.gz \
+gh attestation verify apollinaire-v0.6.0-x86_64-unknown-linux-musl.tar.gz \
   --repo yungSNAT/ApollinaireASCII \
   --signer-workflow yungSNAT/ApollinaireASCII/.github/workflows/release.yml \
-  --source-ref refs/tags/v0.5.0
+  --source-ref refs/tags/v0.6.0
 ```
 
-From v0.4.2, each release also attaches the attestation itself as `apollinaire-<tag>.sigstore.json`. Add `--bundle apollinaire-v0.5.0.sigstore.json` to the command above to check an archive against that file instead of fetching the attestation from GitHub.
+From v0.4.2, each release also attaches the attestation itself as `apollinaire-<tag>.sigstore.json`. Add `--bundle apollinaire-v0.6.0.sigstore.json` to the command above to check an archive against that file instead of fetching the attestation from GitHub.
 
 v0.3.0 was built before the account was renamed, so its attestation names EquityBot, a name this repository no longer holds. The `--source-digest` line pins the commit the v0.3.0 tag points to, so only an archive built from that commit passes:
 
