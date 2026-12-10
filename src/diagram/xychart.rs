@@ -309,5 +309,7 @@ xychart-beta
         assert!(edge.text().contains("Revenue"));
         let flat = xy_chart("xychart-beta\n  bar [0]\n").unwrap();
         assert!(flat.text().contains("1 |"));
+        let quoted_only = xy_chart("xychart-beta\n  y-axis \"Rev\" trailing\n  bar [1]\n").unwrap();
+        assert!(quoted_only.text().contains("Rev"));
     }
 }
