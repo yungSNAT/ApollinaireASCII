@@ -151,7 +151,7 @@ pub fn mermaid_best_effort(source: &str, max_width: Option<usize>) -> Result<Bes
                     candidate.push_str(f);
                 }
                 work_bytes = work_bytes.saturating_add(candidate.len());
-                if work_bytes > MAX_WORK_BYTES && attempt > 0 {
+                if work_bytes > MAX_WORK_BYTES {
                     break;
                 }
                 if let Ok(frame) = mermaid_fitted(&candidate, max_width) {
@@ -1198,5 +1198,14 @@ mod streaming_and_chart_tests {
         assert_eq!(res.warnings[0].line, 3);
         assert!(res.frame.text().contains("Start"));
         assert!(res.frame.text().contains("Next"));
+
+        // A first trimmed candidate exceeding the 2 MiB cumulative byte budget is not reparsed.
+        let mut huge = String::from("graph LR\n  A --> B\n");
+        let pad = format!("  %% {}\n", "x".repeat(1000));
+        while huge.len() <= 2 * 1024 * 1024 + 4096 {
+            huge.push_str(&pad);
+        }
+        huge.push_str("  C --> D[unterminated");
+        assert!(mermaid_best_effort(&huge, None).is_err());
     }
 }
