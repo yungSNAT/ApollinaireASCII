@@ -3,7 +3,7 @@
 
 //! Mermaid XY charts (`xychart-beta` / `xychart`) rendered as ASCII bar/line plots.
 
-use super::decode;
+use super::{clean_quoted, decode};
 use crate::{Frame, MAX_INPUT_BYTES, MAX_WIDTH, Result};
 
 const BAR_WIDTH: usize = 30;
@@ -66,7 +66,7 @@ impl Reader {
             return Err(format!("Line {number}: expected xychart-beta"));
         }
         if let Some(rest) = line.strip_prefix("title ") {
-            self.title = Some(clean_text(number, rest)?);
+            self.title = Some(clean_quoted(number, rest)?);
             return Ok(());
         }
         if let Some(rest) = line.strip_prefix("x-axis ") {
@@ -76,7 +76,7 @@ impl Reader {
             {
                 let mut labels = Vec::new();
                 for part in rest[start + 1..end].split(',') {
-                    let s = clean_text(number, part)?;
+                    let s = clean_quoted(number, part)?;
                     if !s.is_empty() {
                         labels.push(s);
                     }
@@ -120,20 +120,6 @@ impl Reader {
     }
 }
 
-fn clean_text(number: usize, raw: &str) -> Result<String> {
-    let trimmed = raw.trim();
-    let unquoted = trimmed
-        .strip_prefix('"')
-        .and_then(|s| s.strip_suffix('"'))
-        .or_else(|| {
-            trimmed
-                .strip_prefix('\'')
-                .and_then(|s| s.strip_suffix('\''))
-        })
-        .unwrap_or(trimmed);
-    decode(number, unquoted)
-}
-
 fn parse_y_axis(
     number: usize,
     rest: &str,
@@ -167,7 +153,7 @@ fn parse_y_axis(
         *y_min = Some(a);
         *y_max = Some(b);
     } else if !range_part.is_empty() && label.is_none() {
-        *label = Some(clean_text(number, range_part)?);
+        *label = Some(clean_quoted(number, range_part)?);
     }
     Ok(())
 }

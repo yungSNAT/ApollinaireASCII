@@ -336,6 +336,21 @@ fn entity_length(text: &str) -> Option<usize> {
 /// last `;`) and a number that is no Unicode character (shown as U+FFFD) are refused,
 /// as are a code for a character outside printable ASCII and a name this does not know: the
 /// drawing is ASCII, one column a character.
+/// Strip optional surrounding single or double quotes, trim, and decode Mermaid entities.
+pub(super) fn clean_quoted(number: usize, raw: &str) -> Result<String> {
+    let trimmed = raw.trim();
+    let unquoted = trimmed
+        .strip_prefix('"')
+        .and_then(|s| s.strip_suffix('"'))
+        .or_else(|| {
+            trimmed
+                .strip_prefix('\'')
+                .and_then(|s| s.strip_suffix('\''))
+        })
+        .unwrap_or(trimmed);
+    decode(number, unquoted)
+}
+
 fn decode(number: usize, text: &str) -> Result<String> {
     let mut decoded = String::with_capacity(text.len());
     let mut rest = text;

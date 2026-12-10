@@ -3,7 +3,7 @@
 
 //! Mermaid quadrant charts (`quadrantChart`) rendered as a 2x2 ASCII plot with legend.
 
-use super::decode;
+use super::clean_quoted;
 use crate::{Frame, MAX_INPUT_BYTES, MAX_WIDTH, Result};
 
 const DEFAULT_PLOT_W: usize = 41;
@@ -58,7 +58,7 @@ impl Reader {
             return Err(format!("Line {number}: expected quadrantChart"));
         }
         if let Some(rest) = line.strip_prefix("title ") {
-            self.title = Some(clean_text(number, rest)?);
+            self.title = Some(clean_quoted(number, rest)?);
             return Ok(());
         }
         if let Some(rest) = line.strip_prefix("x-axis ") {
@@ -76,7 +76,7 @@ impl Reader {
         for q in 1..=4 {
             let prefix = format!("quadrant-{q} ");
             if let Some(rest) = line.strip_prefix(&prefix) {
-                self.quadrants[q - 1] = Some(clean_text(number, rest)?);
+                self.quadrants[q - 1] = Some(clean_quoted(number, rest)?);
                 return Ok(());
             }
         }
@@ -94,30 +94,16 @@ impl Reader {
     }
 }
 
-fn clean_text(number: usize, raw: &str) -> Result<String> {
-    let trimmed = raw.trim();
-    let unquoted = trimmed
-        .strip_prefix('"')
-        .and_then(|s| s.strip_suffix('"'))
-        .or_else(|| {
-            trimmed
-                .strip_prefix('\'')
-                .and_then(|s| s.strip_suffix('\''))
-        })
-        .unwrap_or(trimmed);
-    decode(number, unquoted)
-}
-
 fn split_axis(number: usize, rest: &str) -> Result<(String, Option<String>)> {
     if let Some((a, b)) = rest.split_once("-->") {
-        Ok((clean_text(number, a)?, Some(clean_text(number, b)?)))
+        Ok((clean_quoted(number, a)?, Some(clean_quoted(number, b)?)))
     } else {
-        Ok((clean_text(number, rest)?, None))
+        Ok((clean_quoted(number, rest)?, None))
     }
 }
 
 fn parse_point(number: usize, label: &str, coords: &str) -> Result<Point> {
-    let name = clean_text(number, label)?;
+    let name = clean_quoted(number, label)?;
     if name.is_empty() {
         return Err(format!("Line {number}: point label is empty"));
     }
