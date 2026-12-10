@@ -8,6 +8,7 @@ use crate::{Frame, MAX_INPUT_BYTES, MAX_WIDTH, Result};
 
 const DEFAULT_PLOT_W: usize = 41;
 const PLOT_H: usize = 13;
+const MAX_POINTS: usize = 26;
 
 /// Draw a Mermaid `quadrantChart` in printable ASCII.
 pub fn quadrant_chart(source: &str) -> Result<Frame> {
@@ -84,6 +85,11 @@ impl Reader {
             return Ok(());
         }
         if let Some((label, coords)) = line.split_once(':') {
+            if self.points.len() >= MAX_POINTS {
+                return Err(format!(
+                    "Line {number}: quadrantChart supports at most {MAX_POINTS} points"
+                ));
+            }
             let point = parse_point(number, label, coords)?;
             self.points.push(point);
             return Ok(());
@@ -189,13 +195,7 @@ fn draw(r: &Reader, max_width: Option<usize>) -> Result<Frame> {
     for entry in legend {
         lines.push(entry);
     }
-    if let Some(limit) = max_width {
-        for line in &mut lines {
-            if line.chars().count() > limit {
-                *line = line.chars().take(limit).collect();
-            }
-        }
-    }
+    super::clip_lines(&mut lines, max_width);
     Frame::from_text_padded(&lines.join("\n"))
 }
 
@@ -229,5 +229,22 @@ quadrantChart
     fn quadrant_chart_rejects_out_of_range_coords() {
         let err = quadrant_chart("quadrantChart\n  Bad: [1.5, 0.5]").unwrap_err();
         assert!(err.contains("0..=1"), "{err}");
+    }
+
+    #[test]
+    fn quadrant_chart_rejects_more_than_26_points_and_clips_title() {
+        let mut src = String::from("quadrantChart\n");
+        for i in 0..=MAX_POINTS {
+            src.push_str(&format!("  P{i}: [0.5, 0.5]\n"));
+        }
+        let err = quadrant_chart(&src).unwrap_err();
+        assert!(err.contains("at most 26 points"), "{err}");
+
+        let wide = format!(
+            "quadrantChart\n  title {}\n  A: [0.5, 0.5]\n",
+            "X".repeat(600)
+        );
+        let frame = quadrant_fitted(&wide, Some(40)).unwrap();
+        assert!(frame.width() <= 40, "width={}", frame.width());
     }
 }

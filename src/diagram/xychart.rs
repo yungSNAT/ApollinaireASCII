@@ -77,9 +77,10 @@ impl Reader {
                 let mut labels = Vec::new();
                 for part in rest[start + 1..end].split(',') {
                     let s = clean_quoted(number, part)?;
-                    if !s.is_empty() {
-                        labels.push(s);
+                    if s.is_empty() {
+                        return Err(format!("Line {number}: empty label in x-axis"));
                     }
+                    labels.push(s);
                 }
                 self.x_labels = labels;
             }
@@ -168,7 +169,7 @@ fn parse_num_list(number: usize, rest: &str) -> Result<Vec<f64>> {
     for item in body.split(',') {
         let s = item.trim();
         if s.is_empty() {
-            continue;
+            return Err(format!("Line {number}: empty entry in numeric series"));
         }
         let v: f64 = s
             .parse()
@@ -252,13 +253,9 @@ fn draw(r: &Reader, max_width: Option<usize>) -> Result<Frame> {
         row.push_str(&bar_str);
         row.push(' ');
         row.push_str(&vals.join("/"));
-        if let Some(limit) = max_width
-            && row.chars().count() > limit
-        {
-            row = row.chars().take(limit).collect();
-        }
         lines.push(row);
     }
+    super::clip_lines(&mut lines, max_width);
     Frame::from_text_padded(&lines.join("\n"))
 }
 
@@ -289,5 +286,16 @@ xychart-beta
     fn xychart_rejects_empty_series() {
         let err = xy_chart("xychart-beta\n  x-axis [Q1, Q2]").unwrap_err();
         assert!(err.contains("at least one"), "{err}");
+        let empty_val = xy_chart("xychart-beta\n  bar [10,,30]").unwrap_err();
+        assert!(empty_val.contains("empty entry"), "{empty_val}");
+        let empty_lbl = xy_chart("xychart-beta\n  x-axis [Q1,,Q3]\n  bar [1,2,3]").unwrap_err();
+        assert!(empty_lbl.contains("empty label"), "{empty_lbl}");
+        let wide = format!(
+            "xychart-beta\n  title \"{}\"\n  y-axis \"{}\" 0 --> 10\n  bar [5]\n",
+            "T".repeat(600),
+            "Y".repeat(600)
+        );
+        let frame = xychart_fitted(&wide, Some(36)).unwrap();
+        assert!(frame.width() <= 36, "width={}", frame.width());
     }
 }

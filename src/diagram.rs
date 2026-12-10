@@ -123,6 +123,8 @@ pub fn mermaid_best_effort(source: &str, max_width: Option<usize>) -> Result<Bes
             truncated_from_line: None,
         }),
         Err(original_err) => {
+            const MAX_ATTEMPTS: usize = 64;
+            const MAX_WORK_BYTES: usize = 2 * 1024 * 1024;
             let lines: Vec<&str> = source.lines().collect();
             let first_trim = lines.first().map(|l| l.trim()).unwrap_or("");
             let fence = if first_trim.starts_with("```") {
@@ -132,9 +134,12 @@ pub fn mermaid_best_effort(source: &str, max_width: Option<usize>) -> Result<Bes
             } else {
                 None
             };
-            let steps = lines.len().min(256);
-            for drop in 1..steps {
-                let keep = lines.len() - drop;
+            let start_keep = error_line_number(&original_err)
+                .map(|n| n.saturating_sub(1).min(lines.len().saturating_sub(1)))
+                .unwrap_or_else(|| lines.len().saturating_sub(1));
+            let mut work_bytes = 0usize;
+            for attempt in 0..MAX_ATTEMPTS {
+                let keep = start_keep.saturating_sub(attempt);
                 if keep == 0 {
                     break;
                 }
@@ -144,6 +149,10 @@ pub fn mermaid_best_effort(source: &str, max_width: Option<usize>) -> Result<Bes
                 {
                     candidate.push('\n');
                     candidate.push_str(f);
+                }
+                work_bytes = work_bytes.saturating_add(candidate.len());
+                if work_bytes > MAX_WORK_BYTES && attempt > 0 {
+                    break;
                 }
                 if let Ok(frame) = mermaid_fitted(&candidate, max_width) {
                     let cut_line = keep + 1;
@@ -158,6 +167,21 @@ pub fn mermaid_best_effort(source: &str, max_width: Option<usize>) -> Result<Bes
                 }
             }
             Err(original_err)
+        }
+    }
+}
+
+fn error_line_number(err: &str) -> Option<usize> {
+    let rest = err.strip_prefix("Line ")?;
+    let (digits, _) = rest.split_once(':')?;
+    digits.trim().parse().ok()
+}
+
+pub(super) fn clip_lines(lines: &mut [String], max_width: Option<usize>) {
+    let cap = max_width.unwrap_or(crate::MAX_WIDTH).min(crate::MAX_WIDTH);
+    for line in lines {
+        if line.chars().count() > cap {
+            *line = line.chars().take(cap).collect();
         }
     }
 }
