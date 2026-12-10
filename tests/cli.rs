@@ -1616,8 +1616,37 @@ fn diagram_lays_out_a_mermaid_flowchart_from_a_file_or_stdin() {
         text(&sequence.stderr)
     );
     refused(
-        &cli_stdin(&["diagram", "-"], b"quadrantChart\n"),
-        "Line 1: a Mermaid diagram starts with flowchart, graph, sequenceDiagram, stateDiagram-v2, classDiagram, erDiagram, gantt, pie, gitGraph, timeline, journey, mindmap, block or architecture-beta",
+        &cli_stdin(&["diagram", "-"], b"sankey-beta\n"),
+        "Line 1: a Mermaid diagram starts with flowchart, graph, sequenceDiagram, stateDiagram-v2, classDiagram, erDiagram, gantt, pie, gitGraph, timeline, journey, mindmap, block, architecture-beta, quadrantChart or xychart-beta",
+    );
+    let quadrant = cli_stdin(
+        &["diagram", "-"],
+        b"quadrantChart\n  title Matrix\n  A: [0.8, 0.9]\n",
+    );
+    assert!(
+        quadrant.status.success() && text(&quadrant.stdout).contains("Matrix"),
+        "{}",
+        text(&quadrant.stderr)
+    );
+    let xy = cli_stdin(
+        &["diagram", "-"],
+        b"xychart-beta\n  x-axis [Q1, Q2]\n  bar [10, 20]\n",
+    );
+    assert!(
+        xy.status.success() && text(&xy.stdout).contains("Q1"),
+        "{}",
+        text(&xy.stderr)
+    );
+    let best = cli_stdin(
+        &["diagram", "--best-effort", "-"],
+        b"flowchart LR\n  A --> B\n  C -->\n",
+    );
+    assert!(
+        best.status.success()
+            && text(&best.stdout).contains("A")
+            && text(&best.stderr).contains("warning:"),
+        "{}",
+        text(&best.stderr)
     );
     let state = cli_stdin(&["diagram", "-"], b"stateDiagram-v2\n  [*] --> Ready\n");
     assert!(

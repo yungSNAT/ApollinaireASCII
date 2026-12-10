@@ -1,0 +1,260 @@
+// Copyright 2026 Ryan Duguid
+// SPDX-License-Identifier: MIT
+
+//! Mermaid quadrant charts (`quadrantChart`) rendered as a 2x2 ASCII plot with legend.
+
+use super::clean_quoted;
+use crate::{Frame, MAX_INPUT_BYTES, MAX_WIDTH, Result};
+
+const DEFAULT_PLOT_W: usize = 41;
+const PLOT_H: usize = 13;
+const MAX_POINTS: usize = 26;
+
+/// Draw a Mermaid `quadrantChart` in printable ASCII.
+pub fn quadrant_chart(source: &str) -> Result<Frame> {
+    quadrant_fitted(source, None)
+}
+
+pub(super) fn quadrant_fitted(source: &str, max_width: Option<usize>) -> Result<Frame> {
+    if source.len() > MAX_INPUT_BYTES {
+        return Err("The quadrant chart exceeds the 16 MiB input limit".into());
+    }
+    let mut reader = Reader::default();
+    super::mermaid_lines(source, |number, line| reader.line(number, line))?;
+    if !reader.started {
+        return Err("A quadrant chart starts with quadrantChart".into());
+    }
+    draw(&reader, max_width)
+}
+
+struct Point {
+    label: String,
+    x: f64,
+    y: f64,
+}
+
+#[derive(Default)]
+struct Reader {
+    started: bool,
+    title: Option<String>,
+    x_low: Option<String>,
+    x_high: Option<String>,
+    y_low: Option<String>,
+    y_high: Option<String>,
+    quadrants: [Option<String>; 4],
+    points: Vec<Point>,
+}
+
+impl Reader {
+    fn line(&mut self, number: usize, raw: &str) -> Result<()> {
+        let line = raw.trim();
+        if line.is_empty() || line.starts_with("%%") {
+            return Ok(());
+        }
+        if !self.started {
+            if line == "quadrantChart" {
+                self.started = true;
+                return Ok(());
+            }
+            return Err(format!("Line {number}: expected quadrantChart"));
+        }
+        if let Some(rest) = line.strip_prefix("title ") {
+            self.title = Some(clean_quoted(number, rest)?);
+            return Ok(());
+        }
+        if let Some(rest) = line.strip_prefix("x-axis ") {
+            let (low, high) = split_axis(number, rest)?;
+            self.x_low = Some(low);
+            self.x_high = high;
+            return Ok(());
+        }
+        if let Some(rest) = line.strip_prefix("y-axis ") {
+            let (low, high) = split_axis(number, rest)?;
+            self.y_low = Some(low);
+            self.y_high = high;
+            return Ok(());
+        }
+        for q in 1..=4 {
+            let prefix = format!("quadrant-{q} ");
+            if let Some(rest) = line.strip_prefix(&prefix) {
+                self.quadrants[q - 1] = Some(clean_quoted(number, rest)?);
+                return Ok(());
+            }
+        }
+        if line.starts_with("accTitle") || line.starts_with("accDescr") {
+            return Ok(());
+        }
+        if let Some((label, coords)) = line.split_once(':') {
+            if self.points.len() >= MAX_POINTS {
+                return Err(format!(
+                    "Line {number}: quadrantChart supports at most {MAX_POINTS} points"
+                ));
+            }
+            let point = parse_point(number, label, coords)?;
+            self.points.push(point);
+            return Ok(());
+        }
+        Err(format!(
+            "Line {number}: unexpected quadrantChart statement `{line}`"
+        ))
+    }
+}
+
+fn split_axis(number: usize, rest: &str) -> Result<(String, Option<String>)> {
+    if let Some((a, b)) = rest.split_once("-->") {
+        Ok((clean_quoted(number, a)?, Some(clean_quoted(number, b)?)))
+    } else {
+        Ok((clean_quoted(number, rest)?, None))
+    }
+}
+
+fn parse_point(number: usize, label: &str, coords: &str) -> Result<Point> {
+    let name = clean_quoted(number, label)?;
+    if name.is_empty() {
+        return Err(format!("Line {number}: point label is empty"));
+    }
+    let body = coords
+        .trim()
+        .strip_prefix('[')
+        .and_then(|s| s.strip_suffix(']'))
+        .ok_or_else(|| format!("Line {number}: expected [x, y] coordinates"))?;
+    let (xs, ys) = body
+        .split_once(',')
+        .ok_or_else(|| format!("Line {number}: expected two coordinates in [x, y]"))?;
+    let x: f64 = xs
+        .trim()
+        .parse()
+        .map_err(|_| format!("Line {number}: invalid x coordinate"))?;
+    let y: f64 = ys
+        .trim()
+        .parse()
+        .map_err(|_| format!("Line {number}: invalid y coordinate"))?;
+    if !x.is_finite() || !y.is_finite() || !(0.0..=1.0).contains(&x) || !(0.0..=1.0).contains(&y) {
+        return Err(format!(
+            "Line {number}: quadrant coordinates must be in 0..=1"
+        ));
+    }
+    Ok(Point { label: name, x, y })
+}
+
+fn draw(r: &Reader, max_width: Option<usize>) -> Result<Frame> {
+    let cap = max_width.unwrap_or(MAX_WIDTH).min(MAX_WIDTH);
+    let plot_w = DEFAULT_PLOT_W.min(cap.saturating_sub(2)).max(5);
+    let inner_w = plot_w.saturating_sub(2).max(3);
+    let mid_x = inner_w / 2;
+    let mid_y = PLOT_H / 2;
+
+    let mut grid = vec![vec![' '; inner_w]; PLOT_H];
+    for row in &mut grid {
+        row[mid_x] = '|';
+    }
+    grid[mid_y].fill('-');
+    grid[mid_y][mid_x] = '+';
+
+    let mut legend = Vec::new();
+    for (idx, pt) in r.points.iter().enumerate() {
+        let marker = char::from(b'A' + (idx % 26) as u8);
+        let col = ((pt.x * (inner_w.saturating_sub(1)) as f64).round() as usize)
+            .min(inner_w.saturating_sub(1));
+        let row = (((1.0 - pt.y) * (PLOT_H.saturating_sub(1)) as f64).round() as usize)
+            .min(PLOT_H.saturating_sub(1));
+        grid[row][col] = marker;
+        legend.push(format!("{marker}: {} ({:.2}, {:.2})", pt.label, pt.x, pt.y));
+    }
+
+    let mut lines = Vec::new();
+    if let Some(title) = &r.title {
+        lines.push(title.clone());
+    }
+    if let Some(yh) = &r.y_high {
+        lines.push(format!("^ {yh}"));
+    }
+    let q2 = r.quadrants[1].as_deref().unwrap_or("Q2");
+    let q1 = r.quadrants[0].as_deref().unwrap_or("Q1");
+    lines.push(format!("  {q2} | {q1}"));
+    lines.push(format!("+{}+", "-".repeat(inner_w)));
+    for row in &grid {
+        let s: String = row.iter().collect();
+        lines.push(format!("|{s}|"));
+    }
+    lines.push(format!("+{}+", "-".repeat(inner_w)));
+    let q3 = r.quadrants[2].as_deref().unwrap_or("Q3");
+    let q4 = r.quadrants[3].as_deref().unwrap_or("Q4");
+    lines.push(format!("  {q3} | {q4}"));
+    if let Some(yl) = &r.y_low {
+        lines.push(format!("v {yl}"));
+    }
+    if let Some(xl) = &r.x_low {
+        let xh = r.x_high.as_deref().unwrap_or("");
+        if xh.is_empty() {
+            lines.push(format!("x: {xl}"));
+        } else {
+            lines.push(format!("{xl} ---> {xh}"));
+        }
+    }
+    for entry in legend {
+        lines.push(entry);
+    }
+    super::clip_lines(&mut lines, max_width);
+    Frame::from_text_padded(&lines.join("\n"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn quadrant_chart_renders_points_and_axes() {
+        let src = "\
+quadrantChart
+  title Reach vs Effort
+  x-axis Low Effort --> High Effort
+  y-axis Low Reach --> High Reach
+  quadrant-1 Quick Wins
+  quadrant-2 Major Projects
+  quadrant-3 Fill Ins
+  quadrant-4 Thankless
+  Campaign A: [0.3, 0.6]
+  Campaign B: [0.8, 0.9]
+";
+        let frame = quadrant_chart(src).unwrap();
+        let text = frame.text();
+        assert!(text.contains("Reach vs Effort"), "{text}");
+        assert!(text.contains("A: Campaign A (0.30, 0.60)"), "{text}");
+        assert!(text.contains("B: Campaign B (0.80, 0.90)"), "{text}");
+        assert!(text.contains("Low Effort ---> High Effort"), "{text}");
+    }
+
+    #[test]
+    fn quadrant_chart_rejects_out_of_range_coords() {
+        let err = quadrant_chart("quadrantChart\n  Bad: [1.5, 0.5]").unwrap_err();
+        assert!(err.contains("0..=1"), "{err}");
+    }
+
+    #[test]
+    fn quadrant_chart_rejects_more_than_26_points_and_clips_title() {
+        let mut src = String::from("quadrantChart\n");
+        for i in 0..=MAX_POINTS {
+            src.push_str(&format!("  P{i}: [0.5, 0.5]\n"));
+        }
+        let err = quadrant_chart(&src).unwrap_err();
+        assert!(err.contains("at most 26 points"), "{err}");
+
+        let wide = format!(
+            "quadrantChart\n  title {}\n  A: [0.5, 0.5]\n",
+            "X".repeat(600)
+        );
+        let frame = quadrant_fitted(&wide, Some(40)).unwrap();
+        assert!(frame.width() <= 40, "width={}", frame.width());
+
+        assert!(quadrant_chart(&"a".repeat(MAX_INPUT_BYTES + 1)).is_err());
+        assert!(quadrant_chart("").is_err());
+        assert!(quadrant_chart("notQuadrant\n").is_err());
+        assert!(quadrant_chart("quadrantChart\n  bogus").is_err());
+        assert!(quadrant_chart("quadrantChart\n  : [0.5, 0.5]").is_err());
+        let single_axis =
+            quadrant_chart("quadrantChart\n  accTitle: Demo\n  x-axis Effort\n  A: [0.2, 0.3]\n")
+                .unwrap();
+        assert!(single_axis.text().contains("x: Effort"));
+    }
+}
