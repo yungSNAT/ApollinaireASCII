@@ -1199,6 +1199,15 @@ mod streaming_and_chart_tests {
         assert!(res.frame.text().contains("Start"));
         assert!(res.frame.text().contains("Next"));
 
+        // Fenced streaming inputs (both backtick and tilde fences) auto-close when trimmed.
+        let fenced_bt = "```mermaid\ngraph LR\n  A --> B\n  C --> D[unterminated";
+        assert!(mermaid_best_effort(fenced_bt, None).is_ok());
+        let fenced_tilde = "~~~mermaid\ngraph LR\n  A --> B\n  C --> D[unterminated";
+        assert!(mermaid_best_effort(fenced_tilde, None).is_ok());
+        // Unrecoverable input hits keep == 0 and returns Err.
+        assert!(mermaid_best_effort("not-a-diagram\n", None).is_err());
+        assert!(mermaid_best_effort("graph LR\n  bad --> [\n  also --> [", None).is_err());
+
         // A first trimmed candidate exceeding the 2 MiB cumulative byte budget is not reparsed.
         let mut huge = String::from("graph LR\n  A --> B\n");
         let pad = format!("  %% {}\n", "x".repeat(1000));

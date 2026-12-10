@@ -179,9 +179,6 @@ fn parse_num_list(number: usize, rest: &str) -> Result<Vec<f64>> {
         }
         out.push(v);
     }
-    if out.is_empty() {
-        return Err(format!("Line {number}: series cannot be empty"));
-    }
     Ok(out)
 }
 
@@ -297,5 +294,20 @@ xychart-beta
         );
         let frame = xychart_fitted(&wide, Some(36)).unwrap();
         assert!(frame.width() <= 36, "width={}", frame.width());
+
+        assert!(xy_chart(&"a".repeat(MAX_INPUT_BYTES + 1)).is_err());
+        assert!(xy_chart("").is_err());
+        assert!(xy_chart("notXY\n").is_err());
+        assert!(xy_chart("xychart-beta\n  bogus").is_err());
+        assert!(xy_chart("xychart-beta\n  y-axis \"unclosed\n  bar [1]").is_err());
+        assert!(xy_chart("xychart-beta\n  y-axis 10 --> 5\n  bar [1]").is_err());
+        assert!(xy_chart("xychart-beta\n  bar [NaN]").is_err());
+        let edge = xy_chart(
+            "xychart\n  accTitle: Demo\n  x-axis plain\n  y-axis Revenue\n  bar [-5, 0]\n  line [-5]\n",
+        )
+        .unwrap();
+        assert!(edge.text().contains("Revenue"));
+        let flat = xy_chart("xychart-beta\n  bar [0]\n").unwrap();
+        assert!(flat.text().contains("1 |"));
     }
 }

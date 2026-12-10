@@ -246,5 +246,15 @@ quadrantChart
         );
         let frame = quadrant_fitted(&wide, Some(40)).unwrap();
         assert!(frame.width() <= 40, "width={}", frame.width());
+
+        assert!(quadrant_chart(&"a".repeat(MAX_INPUT_BYTES + 1)).is_err());
+        assert!(quadrant_chart("").is_err());
+        assert!(quadrant_chart("notQuadrant\n").is_err());
+        assert!(quadrant_chart("quadrantChart\n  bogus").is_err());
+        assert!(quadrant_chart("quadrantChart\n  : [0.5, 0.5]").is_err());
+        let single_axis =
+            quadrant_chart("quadrantChart\n  accTitle: Demo\n  x-axis Effort\n  A: [0.2, 0.3]\n")
+                .unwrap();
+        assert!(single_axis.text().contains("x: Effort"));
     }
 }
