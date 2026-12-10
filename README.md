@@ -112,7 +112,7 @@ The library has no browser or CLI dependency when default features are disabled:
 
 ```toml
 [dependencies]
-apollinaire-ascii = { version = "0.5", default-features = false }
+apollinaire-ascii = { version = "0.6", default-features = false }
 ```
 
 ```rust
