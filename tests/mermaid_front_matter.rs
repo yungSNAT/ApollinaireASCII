@@ -108,7 +108,7 @@ fn front_matter_is_refused_when_unclosed_titled_or_not_first() {
         ),
         (
             "---\n\n---\n",
-            "The text is empty: a Mermaid diagram starts with flowchart, graph, sequenceDiagram, stateDiagram-v2, classDiagram, erDiagram, gantt, pie, gitGraph, timeline, journey, mindmap, block or architecture-beta",
+            "The text is empty: a Mermaid diagram starts with flowchart, graph, sequenceDiagram, stateDiagram-v2, classDiagram, erDiagram, gantt, pie, gitGraph, timeline, journey, mindmap, block, architecture-beta, quadrantChart or xychart-beta",
         ),
     ] {
         assert_eq!(mermaid(source).unwrap_err(), error, "{source:?}");

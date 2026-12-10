@@ -159,11 +159,15 @@ const TOOLS: &[Tool] = &[
         name: "diagram",
         command: &["diagram"],
         description: None,
-        args: &[("max_width", Integer), ("markdown", Boolean)],
+        args: &[
+            ("max_width", Integer),
+            ("markdown", Boolean),
+            ("best_effort", Boolean),
+        ],
         require: &[],
         content: Some(Content {
             name: "text",
-            description: "A Mermaid flowchart, graph, sequence, state, class, ER, block or architecture diagram, Gantt or pie chart, Git graph, timeline, user journey or mindmap (optionally in one Markdown code block), or a Markdown document when markdown is true.",
+            description: "A Mermaid flowchart, graph, sequence, state, class, ER, block or architecture diagram, Gantt, pie, quadrant or XY chart, Git graph, timeline, user journey or mindmap (optionally in one Markdown code block), or a Markdown document when markdown is true.",
             base64: false,
             required: true,
             replaces: "input",

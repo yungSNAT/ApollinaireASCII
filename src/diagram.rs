@@ -35,9 +35,11 @@ mod journey;
 mod markdown;
 mod mindmap;
 mod pie;
+mod quadrant;
 mod sequence;
 mod state;
 mod timeline;
+mod xychart;
 pub use architecture::architecture;
 pub use block::block;
 pub use class::class_diagram;
@@ -51,9 +53,11 @@ pub use markdown::fenced_blocks;
 pub use markdown::render_markdown;
 pub use mindmap::mindmap;
 pub use pie::pie;
+pub use quadrant::quadrant_chart;
 pub use sequence::sequence;
 pub use state::state_diagram;
 pub use timeline::timeline;
+pub use xychart::xy_chart;
 
 /// Lay out Mermaid text as a [`flowchart`], [`sequence`], [`state_diagram`], [`class_diagram`],
 /// [`er_diagram`], [`gantt`] or [`pie`] chart, [`git_graph`], [`timeline`], user [`journey`],
@@ -88,8 +92,78 @@ pub fn mermaid_with_max_width(source: &str, max_width: usize) -> Result<crate::F
     mermaid_fitted(source, Some(max_width))
 }
 
+/// One structured parse warning produced by [`mermaid_best_effort`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ParseWarning {
+    /// 1-based line number where parsing failed or trailing input was trimmed.
+    pub line: usize,
+    /// Diagnostic message explaining why the full input could not be rendered.
+    pub message: String,
+}
+
+/// Result of opt-in streaming prefix rendering via [`mermaid_best_effort`].
+#[derive(Debug, Clone)]
+pub struct BestEffort {
+    /// Rendered ASCII frame for the full diagram or longest valid prefix.
+    pub frame: crate::Frame,
+    /// Structured warnings when trailing incomplete lines were trimmed.
+    pub warnings: Vec<ParseWarning>,
+    /// 1-based line number from which trailing input was dropped, if any.
+    pub truncated_from_line: Option<usize>,
+}
+
+/// Opt-in best-effort streaming prefix renderer: tries strict [`mermaid_fitted`] first,
+/// then trims trailing incomplete lines (up to 256 steps) until the longest valid prefix
+/// renders, returning structured [`ParseWarning`] diagnostics.
+pub fn mermaid_best_effort(source: &str, max_width: Option<usize>) -> Result<BestEffort> {
+    match mermaid_fitted(source, max_width) {
+        Ok(frame) => Ok(BestEffort {
+            frame,
+            warnings: Vec::new(),
+            truncated_from_line: None,
+        }),
+        Err(original_err) => {
+            let lines: Vec<&str> = source.lines().collect();
+            let first_trim = lines.first().map(|l| l.trim()).unwrap_or("");
+            let fence = if first_trim.starts_with("```") {
+                Some("```")
+            } else if first_trim.starts_with("~~~") {
+                Some("~~~")
+            } else {
+                None
+            };
+            let steps = lines.len().min(256);
+            for drop in 1..steps {
+                let keep = lines.len() - drop;
+                if keep == 0 {
+                    break;
+                }
+                let mut candidate = lines[..keep].join("\n");
+                if let Some(f) = fence
+                    && !lines[..keep].iter().skip(1).any(|l| l.trim() == f)
+                {
+                    candidate.push('\n');
+                    candidate.push_str(f);
+                }
+                if let Ok(frame) = mermaid_fitted(&candidate, max_width) {
+                    let cut_line = keep + 1;
+                    return Ok(BestEffort {
+                        frame,
+                        warnings: vec![ParseWarning {
+                            line: cut_line,
+                            message: original_err,
+                        }],
+                        truncated_from_line: Some(cut_line),
+                    });
+                }
+            }
+            Err(original_err)
+        }
+    }
+}
+
 pub(crate) fn mermaid_fitted(source: &str, max_width: Option<usize>) -> Result<crate::Frame> {
-    const KINDS: &str = "a Mermaid diagram starts with flowchart, graph, sequenceDiagram, stateDiagram-v2, classDiagram, erDiagram, gantt, pie, gitGraph, timeline, journey, mindmap, block or architecture-beta";
+    const KINDS: &str = "a Mermaid diagram starts with flowchart, graph, sequenceDiagram, stateDiagram-v2, classDiagram, erDiagram, gantt, pie, gitGraph, timeline, journey, mindmap, block, architecture-beta, quadrantChart or xychart-beta";
     if let Some(limit) = max_width {
         graph::check_max_width(limit)?;
     }
@@ -154,6 +228,8 @@ pub(crate) fn mermaid_fitted(source: &str, max_width: Option<usize>) -> Result<c
         Some("mindmap") => mindmap::mindmap_fitted(source, max_width),
         Some("block" | "block-beta") => block::block_fitted(source, max_width),
         Some("architecture-beta") => architecture::architecture_fitted(source, max_width),
+        Some("quadrantChart") => quadrant::quadrant_fitted(source, max_width),
+        Some("xychart-beta" | "xychart") => xychart::xychart_fitted(source, max_width),
         _ if timeline::header(line) => timeline::timeline_fitted(source, max_width),
         // Another diagram type is named as such; anything else gets the flowchart's own error.
         Some(word)
@@ -1052,4 +1128,36 @@ fn assert_grammar_fixture(fixture: &str, count: usize, structure: impl Fn(&str) 
         checked += 1;
     }
     assert_eq!(checked, count);
+}
+
+#[cfg(test)]
+mod streaming_and_chart_tests {
+    use super::*;
+
+    #[test]
+    fn mermaid_dispatches_quadrant_and_xychart() {
+        let q = mermaid("quadrantChart\n  title Demo\n  Item A: [0.2, 0.8]").unwrap();
+        assert!(q.text().contains("Demo"));
+        assert!(q.text().contains("Item A"));
+
+        let xy = mermaid("xychart-beta\n  x-axis [A, B]\n  bar [10, 20]").unwrap();
+        assert!(xy.text().contains("A |"));
+        assert!(xy.text().contains('#'));
+    }
+
+    #[test]
+    fn mermaid_best_effort_renders_streaming_prefix_with_structured_warning() {
+        let valid = mermaid_best_effort("graph LR\n  A --> B", None).unwrap();
+        assert!(valid.warnings.is_empty());
+        assert_eq!(valid.truncated_from_line, None);
+        assert!(valid.frame.text().contains("A"));
+
+        let partial = "graph LR\n  A[Start] --> B[Next]\n  B --> C[unterminated";
+        let res = mermaid_best_effort(partial, None).unwrap();
+        assert_eq!(res.truncated_from_line, Some(3));
+        assert_eq!(res.warnings.len(), 1);
+        assert_eq!(res.warnings[0].line, 3);
+        assert!(res.frame.text().contains("Start"));
+        assert!(res.frame.text().contains("Next"));
+    }
 }

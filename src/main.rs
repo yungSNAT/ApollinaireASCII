@@ -268,6 +268,9 @@ enum Command {
         /// Read Markdown and replace fenced `mermaid` code blocks in-place with ASCII code blocks.
         #[arg(long)]
         markdown: bool,
+        /// Render the longest valid prefix of a streaming or truncated Mermaid diagram and emit parse warnings to stderr.
+        #[arg(long)]
+        best_effort: bool,
     },
     /// Convert images, animated GIFs or video files to text, from files or https:// URLs.
     Image {
@@ -692,6 +695,7 @@ fn run(args: Args) -> Result<()> {
             input,
             max_width,
             markdown,
+            best_effort,
         } => {
             let source = read_text(&input)?;
             if markdown {
@@ -707,10 +711,18 @@ fn run(args: Args) -> Result<()> {
                     None => emit(content.as_bytes()),
                 };
             }
-            Animation::still(match max_width {
-                Some(width) => diagram::mermaid_with_max_width(&source, width)?,
-                None => diagram::mermaid(&source)?,
-            })
+            if best_effort {
+                let rendered = diagram::mermaid_best_effort(&source, max_width)?;
+                for warn in &rendered.warnings {
+                    eprintln!("warning: line {}: {}", warn.line, warn.message);
+                }
+                Animation::still(rendered.frame)
+            } else {
+                Animation::still(match max_width {
+                    Some(width) => diagram::mermaid_with_max_width(&source, width)?,
+                    None => diagram::mermaid(&source)?,
+                })
+            }
         }
         Command::Image {
             inputs,
