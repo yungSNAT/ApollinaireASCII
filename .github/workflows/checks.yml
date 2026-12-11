@@ -265,7 +265,7 @@ jobs:
           echo "$NVIM_SHA256  $RUNNER_TEMP/$NVIM_ASSET" | $sum -c -
           cd "$RUNNER_TEMP"
           case "$NVIM_ASSET" in
-            *.zip) unzip -q "$NVIM_ASSET" && echo "$RUNNER_TEMP/nvim-win64/bin" >> "$GITHUB_PATH" ;;
+            *.zip) (command -v unzip > /dev/null && unzip -q "$NVIM_ASSET" || tar -xf "$NVIM_ASSET") && echo "$RUNNER_TEMP/nvim-win64/bin" >> "$GITHUB_PATH" ;;
             *) tar -xzf "$NVIM_ASSET" && echo "$RUNNER_TEMP/${NVIM_ASSET%.tar.gz}/bin" >> "$GITHUB_PATH" ;;
           esac
       - name: Install Ubuntu's Emacs
