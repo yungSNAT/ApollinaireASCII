@@ -188,6 +188,10 @@ Under **Edit characters and frames**, enter the first and last frame numbers and
 
 Under **Local project recovery**, enable **Keep applied project edits in this browser** to save applied artwork and timings in IndexedDB after a short debounce. Recovery starts off on every page load; choose **Restore saved project** or **Discard saved recovery** when a saved project exists. Pausing retains the last saved project. Draft text, session stamps and undo history are excluded. Conflicting changes from another tab stop recovery and require an explicit choice. Discard removes the saved artwork and leaves only a revision marker to block stale writers. Conflicts, storage failures and a saved project found on load appear in the recovery panel and the main status line. A tab using recovery rechecks the saved record when you return to it. Browser clearing, eviction or a crash before a write completes can lose recovery data, so save JSON for a separate copy.
 
+## Benchmark
+
+On 12 December 2026, `apollinaire` v0.6.0 was benchmarked head to head on Linux x86-64 against `beautiful-mermaid` v1.1.2 across 25 synthetic Mermaid diagrams (5 flowcharts, 5 sequence, 5 state, 5 class and 5 ER): ApollinaireASCII was 1.6x smaller than the rival's `node_modules` alone (6,691,112 vs 10,525,519 bytes, excluding Node.js), 24.0x faster cold (18.378 vs 440.890 ms), 66.1x faster warm (2.546 vs 168.290 ms), 75.2x faster rendering all 25 diagrams in a single process (3.239 vs 243.534 ms) and used 15.8x to 16.3x less peak RSS (5,008 to 5,412 vs 81,084 to 85,276 KiB). See [docs/mermaid-ascii-benchmark.md](docs/mermaid-ascii-benchmark.md) for the method, checksums and caveats.
+
 ## When to choose something else
 
 ApollinaireASCII keeps every output to printable ASCII and shares one Rust core between the CLI, library and browser editor. Choose a comparable tool instead if you need:
