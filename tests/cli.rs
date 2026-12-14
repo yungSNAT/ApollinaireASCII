@@ -1617,7 +1617,7 @@ fn diagram_lays_out_a_mermaid_flowchart_from_a_file_or_stdin() {
     );
     refused(
         &cli_stdin(&["diagram", "-"], b"sankey-beta\n"),
-        "Line 1: a Mermaid diagram starts with flowchart, graph, sequenceDiagram, stateDiagram-v2, classDiagram, erDiagram, gantt, pie, gitGraph, timeline, journey, mindmap, block, architecture-beta, quadrantChart or xychart-beta",
+        "Line 1: a Mermaid diagram starts with flowchart, graph, sequenceDiagram, stateDiagram-v2, classDiagram, erDiagram, gantt, pie, gitGraph, timeline, journey, mindmap, block, architecture-beta, quadrantChart, xychart-beta, kanban, treemap-beta, packet-beta or treeView-beta",
     );
     let quadrant = cli_stdin(
         &["diagram", "-"],
