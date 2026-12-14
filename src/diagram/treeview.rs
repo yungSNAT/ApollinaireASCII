@@ -5,7 +5,7 @@
 //! see [`tree_view`].
 
 use super::decode;
-use crate::{Frame, MAX_INPUT_BYTES, Result};
+use crate::{Frame, Result};
 
 const MAX_NESTING: usize = 64;
 
@@ -26,82 +26,44 @@ pub fn tree_view(source: &str) -> Result<Frame> {
 }
 
 pub(super) fn tree_view_fitted(source: &str, max_width: Option<usize>) -> Result<Frame> {
-    if source.len() > MAX_INPUT_BYTES {
-        return Err("The treeView diagram exceeds the 16 MiB input limit".into());
-    }
-    let mut reader = Reader::default();
-    super::mermaid_lines(source, |number, line| reader.line(number, line))?;
-    if !reader.started {
-        return Err("A treeView diagram starts with treeView-beta or treeView".into());
-    }
-    if reader.in_block {
-        return Err(format!(
-            "The accDescr block opened on line {} is not closed",
-            reader.block_line
-        ));
-    }
-    reader.tree.finish_above(0, |p, c| p.children.push(c));
-    if reader.tree.roots.is_empty() {
+    let mut tree = super::IndentTree::<TreeNode>::default();
+    super::parse_kind_lines(
+        source,
+        "treeView diagram",
+        &["treeView-beta", "treeView"],
+        |number, raw, trimmed| {
+            let indent = super::leading_indent(raw);
+            let unquoted = trimmed
+                .strip_prefix('"')
+                .and_then(|s| s.strip_suffix('"'))
+                .unwrap_or(trimmed);
+            let label = decode(number, unquoted.trim())?;
+            if label.is_empty() {
+                return Err(format!("Line {number}: empty treeView label"));
+            }
+            tree.push(
+                indent,
+                TreeNode {
+                    label,
+                    children: Vec::new(),
+                },
+                number,
+                "treeView",
+                MAX_NESTING,
+                |p, c| p.children.push(c),
+            )
+        },
+    )?;
+    tree.finish_above(0, |p, c| p.children.push(c));
+    if tree.roots.is_empty() {
         return Err("A treeView diagram needs at least one item".into());
     }
-    draw(&reader.tree.roots, max_width)
+    draw(&tree.roots, max_width)
 }
 
 struct TreeNode {
     label: String,
     children: Vec<TreeNode>,
-}
-
-#[derive(Default)]
-struct Reader {
-    started: bool,
-    in_block: bool,
-    block_line: usize,
-    tree: super::IndentTree<TreeNode>,
-}
-
-impl Reader {
-    fn line(&mut self, number: usize, raw: &str) -> Result<()> {
-        let expanded = raw.replace('\t', "  ");
-        let trimmed = expanded.trim();
-        if super::handle_block_or_acc(
-            trimmed,
-            number,
-            self.started,
-            &mut self.in_block,
-            &mut self.block_line,
-        ) {
-            return Ok(());
-        }
-        if !self.started {
-            let head = trimmed.split("%%").next().unwrap_or("").trim();
-            if matches!(head, "treeView-beta" | "treeView") {
-                self.started = true;
-                return Ok(());
-            }
-            return Err(format!("Line {number}: expected treeView-beta or treeView"));
-        }
-        let indent = expanded.len() - expanded.trim_start().len();
-        let unquoted = trimmed
-            .strip_prefix('"')
-            .and_then(|s| s.strip_suffix('"'))
-            .unwrap_or(trimmed);
-        let label = decode(number, unquoted.trim())?;
-        if label.is_empty() {
-            return Err(format!("Line {number}: empty treeView label"));
-        }
-        self.tree.push(
-            indent,
-            TreeNode {
-                label,
-                children: Vec::new(),
-            },
-            number,
-            "treeView",
-            MAX_NESTING,
-            |p, c| p.children.push(c),
-        )
-    }
 }
 
 fn render_children(children: &[TreeNode], prefix: &str, out: &mut Vec<String>) {

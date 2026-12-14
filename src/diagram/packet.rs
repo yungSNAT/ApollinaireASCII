@@ -5,7 +5,7 @@
 //! [`packet`].
 
 use super::decode;
-use crate::{Frame, MAX_HEIGHT, MAX_INPUT_BYTES, Result};
+use crate::{Frame, MAX_HEIGHT, Result};
 
 const BITS_PER_ROW: usize = 32;
 const DEFAULT_WIDTH: usize = 80;
@@ -28,117 +28,79 @@ pub fn packet(source: &str) -> Result<Frame> {
 }
 
 pub(super) fn packet_fitted(source: &str, max_width: Option<usize>) -> Result<Frame> {
-    if source.len() > MAX_INPUT_BYTES {
-        return Err("The packet diagram exceeds the 16 MiB input limit".into());
-    }
-    let mut reader = Reader::default();
-    super::mermaid_lines(source, |number, line| reader.line(number, line))?;
-    if !reader.started {
-        return Err("A packet diagram starts with packet-beta or packet".into());
-    }
-    if reader.in_block {
-        return Err(format!(
-            "The accDescr block opened on line {} is not closed",
-            reader.block_line
-        ));
-    }
-    if reader.fields.is_empty() {
+    let mut title: Option<String> = None;
+    let mut next_bit: usize = 0;
+    let mut fields: Vec<Field> = Vec::new();
+    super::parse_kind_lines(
+        source,
+        "packet diagram",
+        &["packet-beta", "packet"],
+        |number, _raw, trimmed| {
+            if let Some(rest) = trimmed.strip_prefix("title ") {
+                let t = decode(number, rest.trim())?;
+                if !t.is_empty() {
+                    title = Some(t);
+                }
+                return Ok(());
+            }
+            let Some((spec, raw_label)) = trimmed.split_once(':') else {
+                return Err(format!("Line {number}: expected `<bits>: <label>`"));
+            };
+            let spec = spec.trim();
+            let (start, end) = if let Some(delta_str) = spec.strip_prefix('+') {
+                let width: usize = delta_str
+                    .trim()
+                    .parse()
+                    .map_err(|_| format!("Line {number}: invalid bit width `{spec}`"))?;
+                if width == 0 {
+                    return Err(format!("Line {number}: bit width must be positive"));
+                }
+                let end = next_bit
+                    .checked_add(width - 1)
+                    .ok_or_else(|| format!("Line {number}: bit range overflows"))?;
+                (next_bit, end)
+            } else if let Some((a, b)) = spec.split_once('-') {
+                let s: usize = a
+                    .trim()
+                    .parse()
+                    .map_err(|_| format!("Line {number}: invalid bit start `{a}`"))?;
+                let e: usize = b
+                    .trim()
+                    .parse()
+                    .map_err(|_| format!("Line {number}: invalid bit end `{b}`"))?;
+                if e < s {
+                    return Err(format!(
+                        "Line {number}: bit range `{spec}` ends before it starts"
+                    ));
+                }
+                (s, e)
+            } else {
+                let b: usize = spec
+                    .parse()
+                    .map_err(|_| format!("Line {number}: invalid bit index `{spec}`"))?;
+                (b, b)
+            };
+            let label = decode(number, raw_label.trim().trim_matches('"').trim())?;
+            if label.is_empty() {
+                return Err(format!("Line {number}: empty packet field label"));
+            }
+            next_bit = end
+                .checked_add(1)
+                .ok_or_else(|| format!("Line {number}: bit index overflows"))?;
+            fields.push(Field { start, end, label });
+            Ok(())
+        },
+    )?;
+    if fields.is_empty() {
         return Err("A packet diagram needs at least one bit field".into());
     }
-    draw(reader.title.as_deref(), &reader.fields, max_width)
+    draw(title.as_deref(), &fields, max_width)
 }
 
 struct Field {
     start: usize,
     end: usize,
     label: String,
-}
-
-#[derive(Default)]
-struct Reader {
-    started: bool,
-    in_block: bool,
-    block_line: usize,
-    title: Option<String>,
-    next_bit: usize,
-    fields: Vec<Field>,
-}
-
-impl Reader {
-    fn line(&mut self, number: usize, raw: &str) -> Result<()> {
-        let trimmed = raw.trim();
-        if super::handle_block_or_acc(
-            trimmed,
-            number,
-            self.started,
-            &mut self.in_block,
-            &mut self.block_line,
-        ) {
-            return Ok(());
-        }
-        if !self.started {
-            let head = trimmed.split("%%").next().unwrap_or("").trim();
-            if matches!(head, "packet-beta" | "packet") {
-                self.started = true;
-                return Ok(());
-            }
-            return Err(format!("Line {number}: expected packet-beta or packet"));
-        }
-        if let Some(rest) = trimmed.strip_prefix("title ") {
-            let t = decode(number, rest.trim())?;
-            if !t.is_empty() {
-                self.title = Some(t);
-            }
-            return Ok(());
-        }
-        let Some((spec, raw_label)) = trimmed.split_once(':') else {
-            return Err(format!("Line {number}: expected `<bits>: <label>`"));
-        };
-        let spec = spec.trim();
-        let (start, end) = if let Some(delta_str) = spec.strip_prefix('+') {
-            let width: usize = delta_str
-                .trim()
-                .parse()
-                .map_err(|_| format!("Line {number}: invalid bit width `{spec}`"))?;
-            if width == 0 {
-                return Err(format!("Line {number}: bit width must be positive"));
-            }
-            let end = self
-                .next_bit
-                .checked_add(width - 1)
-                .ok_or_else(|| format!("Line {number}: bit range overflows"))?;
-            (self.next_bit, end)
-        } else if let Some((a, b)) = spec.split_once('-') {
-            let s: usize = a
-                .trim()
-                .parse()
-                .map_err(|_| format!("Line {number}: invalid bit start `{a}`"))?;
-            let e: usize = b
-                .trim()
-                .parse()
-                .map_err(|_| format!("Line {number}: invalid bit end `{b}`"))?;
-            if e < s {
-                return Err(format!(
-                    "Line {number}: bit range `{spec}` ends before it starts"
-                ));
-            }
-            (s, e)
-        } else {
-            let b: usize = spec
-                .parse()
-                .map_err(|_| format!("Line {number}: invalid bit index `{spec}`"))?;
-            (b, b)
-        };
-        let label = decode(number, raw_label.trim().trim_matches('"').trim())?;
-        if label.is_empty() {
-            return Err(format!("Line {number}: empty packet field label"));
-        }
-        self.next_bit = end
-            .checked_add(1)
-            .ok_or_else(|| format!("Line {number}: bit index overflows"))?;
-        self.fields.push(Field { start, end, label });
-        Ok(())
-    }
 }
 
 fn draw(title: Option<&str>, fields: &[Field], max_width: Option<usize>) -> Result<Frame> {

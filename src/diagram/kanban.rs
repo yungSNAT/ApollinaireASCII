@@ -6,7 +6,7 @@
 
 use super::decode;
 use super::graph::wrap_lines;
-use crate::{Frame, MAX_INPUT_BYTES, Result};
+use crate::{Frame, Result};
 
 const DEFAULT_WIDTH: usize = 80;
 const MIN_COL_INNER: usize = 6;
@@ -30,89 +30,51 @@ pub fn kanban(source: &str) -> Result<Frame> {
 }
 
 pub(super) fn kanban_fitted(source: &str, max_width: Option<usize>) -> Result<Frame> {
-    if source.len() > MAX_INPUT_BYTES {
-        return Err("The kanban diagram exceeds the 16 MiB input limit".into());
-    }
-    let mut reader = Reader::default();
-    super::mermaid_lines(source, |number, line| reader.line(number, line))?;
-    if !reader.started {
-        return Err("A kanban diagram starts with kanban".into());
-    }
-    if reader.in_block {
-        return Err(format!(
-            "The accDescr block opened on line {} is not closed",
-            reader.block_line
-        ));
-    }
-    if reader.columns.is_empty() {
+    let mut col_indent: Option<usize> = None;
+    let mut columns: Vec<Column> = Vec::new();
+    super::parse_kind_lines(
+        source,
+        "kanban diagram",
+        &["kanban"],
+        |number, raw, trimmed| {
+            let indent = super::leading_indent(raw);
+            let label = parse_node_label(number, trimmed)?;
+            if label.is_empty() {
+                return Err(format!("Line {number}: empty kanban entry"));
+            }
+            match col_indent {
+                None => {
+                    col_indent = Some(indent);
+                    columns.push(Column {
+                        title: label,
+                        cards: Vec::new(),
+                    });
+                }
+                Some(base) if indent <= base => {
+                    col_indent = Some(indent);
+                    columns.push(Column {
+                        title: label,
+                        cards: Vec::new(),
+                    });
+                }
+                Some(_) => {
+                    if let Some(col) = columns.last_mut() {
+                        col.cards.push(label);
+                    }
+                }
+            }
+            Ok(())
+        },
+    )?;
+    if columns.is_empty() {
         return Err("A kanban diagram needs at least one column".into());
     }
-    draw(&reader.columns, max_width)
+    draw(&columns, max_width)
 }
 
 struct Column {
     title: String,
     cards: Vec<String>,
-}
-
-#[derive(Default)]
-struct Reader {
-    started: bool,
-    in_block: bool,
-    block_line: usize,
-    col_indent: Option<usize>,
-    columns: Vec<Column>,
-}
-
-impl Reader {
-    fn line(&mut self, number: usize, raw: &str) -> Result<()> {
-        let expanded = raw.replace('\t', "  ");
-        let trimmed = expanded.trim();
-        if super::handle_block_or_acc(
-            trimmed,
-            number,
-            self.started,
-            &mut self.in_block,
-            &mut self.block_line,
-        ) {
-            return Ok(());
-        }
-        if !self.started {
-            let head = trimmed.split("%%").next().unwrap_or("").trim();
-            if head == "kanban" {
-                self.started = true;
-                return Ok(());
-            }
-            return Err(format!("Line {number}: expected kanban"));
-        }
-        let indent = expanded.len() - expanded.trim_start().len();
-        let label = parse_node_label(number, trimmed)?;
-        if label.is_empty() {
-            return Err(format!("Line {number}: empty kanban entry"));
-        }
-        match self.col_indent {
-            None => {
-                self.col_indent = Some(indent);
-                self.columns.push(Column {
-                    title: label,
-                    cards: Vec::new(),
-                });
-            }
-            Some(base) if indent <= base => {
-                self.col_indent = Some(indent);
-                self.columns.push(Column {
-                    title: label,
-                    cards: Vec::new(),
-                });
-            }
-            Some(_) => {
-                if let Some(col) = self.columns.last_mut() {
-                    col.cards.push(label);
-                }
-            }
-        }
-        Ok(())
-    }
 }
 
 /// Parse `id[Label]@{ meta }` or bare `Label` into a clean display string.

@@ -5,7 +5,7 @@
 //! weights and proportional shares; see [`treemap`].
 
 use super::decode;
-use crate::{Frame, MAX_INPUT_BYTES, Result};
+use crate::{Frame, Result};
 
 const DEFAULT_WIDTH: usize = 80;
 const MAX_NESTING: usize = 64;
@@ -28,25 +28,37 @@ pub fn treemap(source: &str) -> Result<Frame> {
 }
 
 pub(super) fn treemap_fitted(source: &str, max_width: Option<usize>) -> Result<Frame> {
-    if source.len() > MAX_INPUT_BYTES {
-        return Err("The treemap exceeds the 16 MiB input limit".into());
-    }
-    let mut reader = Reader::default();
-    super::mermaid_lines(source, |number, line| reader.line(number, line))?;
-    if !reader.started {
-        return Err("A treemap starts with treemap-beta or treemap".into());
-    }
-    if reader.in_block {
-        return Err(format!(
-            "The accDescr block opened on line {} is not closed",
-            reader.block_line
-        ));
-    }
-    reader.tree.finish_above(0, |p, c| p.children.push(c));
-    if reader.tree.roots.is_empty() {
+    let mut tree = super::IndentTree::<Node>::default();
+    super::parse_kind_lines(
+        source,
+        "treemap",
+        &["treemap-beta", "treemap"],
+        |number, raw, trimmed| {
+            // Ignore Mermaid classDef / class styling lines.
+            if trimmed.starts_with("classDef ") || trimmed.starts_with("class ") {
+                return Ok(());
+            }
+            let indent = super::leading_indent(raw);
+            let (label, value) = parse_entry(number, trimmed)?;
+            tree.push(
+                indent,
+                Node {
+                    label,
+                    value,
+                    children: Vec::new(),
+                },
+                number,
+                "treemap",
+                MAX_NESTING,
+                |p, c| p.children.push(c),
+            )
+        },
+    )?;
+    tree.finish_above(0, |p, c| p.children.push(c));
+    if tree.roots.is_empty() {
         return Err("A treemap needs at least one section or leaf".into());
     }
-    draw(&reader.tree.roots, max_width)
+    draw(&tree.roots, max_width)
 }
 
 struct Node {
@@ -62,56 +74,6 @@ impl Node {
         } else {
             self.children.iter().map(Node::total).sum()
         }
-    }
-}
-
-#[derive(Default)]
-struct Reader {
-    started: bool,
-    in_block: bool,
-    block_line: usize,
-    tree: super::IndentTree<Node>,
-}
-
-impl Reader {
-    fn line(&mut self, number: usize, raw: &str) -> Result<()> {
-        let expanded = raw.replace('\t', "  ");
-        let trimmed = expanded.trim();
-        if super::handle_block_or_acc(
-            trimmed,
-            number,
-            self.started,
-            &mut self.in_block,
-            &mut self.block_line,
-        ) {
-            return Ok(());
-        }
-        if !self.started {
-            let head = trimmed.split("%%").next().unwrap_or("").trim();
-            if matches!(head, "treemap-beta" | "treemap") {
-                self.started = true;
-                return Ok(());
-            }
-            return Err(format!("Line {number}: expected treemap-beta or treemap"));
-        }
-        // Ignore Mermaid classDef / class styling lines.
-        if trimmed.starts_with("classDef ") || trimmed.starts_with("class ") {
-            return Ok(());
-        }
-        let indent = expanded.len() - expanded.trim_start().len();
-        let (label, value) = parse_entry(number, trimmed)?;
-        self.tree.push(
-            indent,
-            Node {
-                label,
-                value,
-                children: Vec::new(),
-            },
-            number,
-            "treemap",
-            MAX_NESTING,
-            |p, c| p.children.push(c),
-        )
     }
 }
 
