@@ -35,11 +35,14 @@ mod journey;
 mod kanban;
 mod markdown;
 mod mindmap;
+mod packet;
 mod pie;
 mod quadrant;
 mod sequence;
 mod state;
 mod timeline;
+mod treemap;
+mod treeview;
 mod xychart;
 pub use architecture::architecture;
 pub use block::block;
@@ -54,11 +57,14 @@ pub use kanban::kanban;
 pub use markdown::fenced_blocks;
 pub use markdown::render_markdown;
 pub use mindmap::mindmap;
+pub use packet::packet;
 pub use pie::pie;
 pub use quadrant::quadrant_chart;
 pub use sequence::sequence;
 pub use state::state_diagram;
 pub use timeline::timeline;
+pub use treemap::treemap;
+pub use treeview::tree_view;
 pub use xychart::xy_chart;
 
 /// Lay out Mermaid text as a [`flowchart`], [`sequence`], [`state_diagram`], [`class_diagram`],
@@ -189,7 +195,7 @@ pub(super) fn clip_lines(lines: &mut [String], max_width: Option<usize>) {
 }
 
 pub(crate) fn mermaid_fitted(source: &str, max_width: Option<usize>) -> Result<crate::Frame> {
-    const KINDS: &str = "a Mermaid diagram starts with flowchart, graph, sequenceDiagram, stateDiagram-v2, classDiagram, erDiagram, gantt, pie, gitGraph, timeline, journey, mindmap, block, architecture-beta, quadrantChart, xychart-beta or kanban";
+    const KINDS: &str = "a Mermaid diagram starts with flowchart, graph, sequenceDiagram, stateDiagram-v2, classDiagram, erDiagram, gantt, pie, gitGraph, timeline, journey, mindmap, block, architecture-beta, quadrantChart, xychart-beta, kanban, treemap-beta, packet-beta or treeView-beta";
     if let Some(limit) = max_width {
         graph::check_max_width(limit)?;
     }
@@ -257,6 +263,9 @@ pub(crate) fn mermaid_fitted(source: &str, max_width: Option<usize>) -> Result<c
         Some("quadrantChart") => quadrant::quadrant_fitted(source, max_width),
         Some("xychart-beta" | "xychart") => xychart::xychart_fitted(source, max_width),
         Some("kanban") => kanban::kanban_fitted(source, max_width),
+        Some("treemap-beta" | "treemap") => treemap::treemap_fitted(source, max_width),
+        Some("packet-beta" | "packet") => packet::packet_fitted(source, max_width),
+        Some("treeView-beta" | "treeView") => treeview::tree_view_fitted(source, max_width),
         _ if timeline::header(line) => timeline::timeline_fitted(source, max_width),
         // Another diagram type is named as such; anything else gets the flowchart's own error.
         Some(word)
