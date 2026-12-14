@@ -31,8 +31,8 @@ pub(super) fn tree_view_fitted(source: &str, max_width: Option<usize>) -> Result
         source,
         "treeView diagram",
         &["treeView-beta", "treeView"],
-        |number, raw, trimmed| {
-            let indent = super::leading_indent(raw);
+        true,
+        |number, indent, trimmed| {
             let unquoted = trimmed
                 .strip_prefix('"')
                 .and_then(|s| s.strip_suffix('"'))

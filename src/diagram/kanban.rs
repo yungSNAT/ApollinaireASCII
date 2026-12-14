@@ -36,8 +36,8 @@ pub(super) fn kanban_fitted(source: &str, max_width: Option<usize>) -> Result<Fr
         source,
         "kanban diagram",
         &["kanban"],
-        |number, raw, trimmed| {
-            let indent = super::leading_indent(raw);
+        true,
+        |number, indent, trimmed| {
             let label = parse_node_label(number, trimmed)?;
             if label.is_empty() {
                 return Err(format!("Line {number}: empty kanban entry"));

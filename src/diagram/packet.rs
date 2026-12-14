@@ -35,7 +35,8 @@ pub(super) fn packet_fitted(source: &str, max_width: Option<usize>) -> Result<Fr
         source,
         "packet diagram",
         &["packet-beta", "packet"],
-        |number, _raw, trimmed| {
+        false,
+        |number, _indent, trimmed| {
             if let Some(rest) = trimmed.strip_prefix("title ") {
                 let t = decode(number, rest.trim())?;
                 if !t.is_empty() {

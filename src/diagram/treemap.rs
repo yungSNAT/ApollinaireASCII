@@ -33,12 +33,12 @@ pub(super) fn treemap_fitted(source: &str, max_width: Option<usize>) -> Result<F
         source,
         "treemap",
         &["treemap-beta", "treemap"],
-        |number, raw, trimmed| {
+        true,
+        |number, indent, trimmed| {
             // Ignore Mermaid classDef / class styling lines.
             if trimmed.starts_with("classDef ") || trimmed.starts_with("class ") {
                 return Ok(());
             }
-            let indent = super::leading_indent(raw);
             let (label, value) = parse_entry(number, trimmed)?;
             tree.push(
                 indent,

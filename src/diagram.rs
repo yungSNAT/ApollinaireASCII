@@ -241,18 +241,12 @@ fn handle_block_or_acc(
     false
 }
 
-pub(super) fn leading_indent(raw: &str) -> usize {
-    raw.bytes()
-        .take_while(|&b| b == b' ' || b == b'\t')
-        .map(|b| if b == b'\t' { 2 } else { 1 })
-        .sum()
-}
-
 pub(super) fn parse_kind_lines(
     source: &str,
     kind: &str,
     headers: &[&str],
-    mut on_body: impl FnMut(usize, &str, &str) -> Result<()>,
+    expand_tabs: bool,
+    mut on_body: impl FnMut(usize, usize, &str) -> Result<()>,
 ) -> Result<()> {
     if source.len() > crate::MAX_INPUT_BYTES {
         return Err(format!("The {kind} exceeds the 16 MiB input limit"));
@@ -261,7 +255,14 @@ pub(super) fn parse_kind_lines(
     let mut in_block = false;
     let mut block_line = 0;
     mermaid_lines(source, |number, raw| {
-        let trimmed = raw.trim();
+        let owned;
+        let line = if expand_tabs {
+            owned = raw.replace('\t', "  ");
+            owned.as_str()
+        } else {
+            raw
+        };
+        let trimmed = line.trim();
         if handle_block_or_acc(trimmed, number, started, &mut in_block, &mut block_line) {
             return Ok(());
         }
@@ -273,7 +274,8 @@ pub(super) fn parse_kind_lines(
             }
             return Err(format!("Line {number}: expected {}", headers.join(" or ")));
         }
-        on_body(number, raw, trimmed)
+        let indent = line.len() - line.trim_start().len();
+        on_body(number, indent, trimmed)
     })?;
     if !started {
         return Err(format!("A {kind} starts with {}", headers.join(" or ")));
