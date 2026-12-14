@@ -194,6 +194,52 @@ pub(super) fn clip_lines(lines: &mut [String], max_width: Option<usize>) {
     }
 }
 
+pub(super) fn lines_to_frame(
+    mut lines: Vec<String>,
+    max_width: Option<usize>,
+    kind: &str,
+) -> Result<crate::Frame> {
+    clip_lines(&mut lines, max_width);
+    if lines.len() > crate::MAX_HEIGHT {
+        return Err(format!(
+            "The {kind} exceeds the {}-row limit",
+            crate::MAX_HEIGHT
+        ));
+    }
+    let width = lines.iter().map(|l| l.chars().count()).max().unwrap_or(0);
+    let mut canvas = Canvas::new(width, lines.len())?;
+    for (y, line) in lines.iter().enumerate() {
+        let row = i32::try_from(y).map_err(|_| format!("{kind} row index overflow"))?;
+        canvas.text(0, row, line)?;
+    }
+    Ok(canvas.finish())
+}
+
+pub(super) fn handle_block_or_acc(
+    trimmed: &str,
+    number: usize,
+    in_block: &mut bool,
+    block_line: &mut usize,
+) -> bool {
+    if *in_block {
+        if trimmed.contains('}') {
+            *in_block = false;
+        }
+        return true;
+    }
+    if trimmed.is_empty() || trimmed.starts_with("%%") {
+        return true;
+    }
+    if let Some(opens_block) = timeline::accessibility(trimmed) {
+        if opens_block && !trimmed.contains('}') {
+            *in_block = true;
+            *block_line = number;
+        }
+        return true;
+    }
+    false
+}
+
 pub(crate) fn mermaid_fitted(source: &str, max_width: Option<usize>) -> Result<crate::Frame> {
     const KINDS: &str = "a Mermaid diagram starts with flowchart, graph, sequenceDiagram, stateDiagram-v2, classDiagram, erDiagram, gantt, pie, gitGraph, timeline, journey, mindmap, block, architecture-beta, quadrantChart, xychart-beta, kanban, treemap-beta, packet-beta or treeView-beta";
     if let Some(limit) = max_width {

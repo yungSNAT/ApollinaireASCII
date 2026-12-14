@@ -5,8 +5,7 @@
 //! see [`tree_view`].
 
 use super::decode;
-use super::timeline::accessibility;
-use crate::{Canvas, Frame, MAX_HEIGHT, MAX_INPUT_BYTES, Result};
+use crate::{Frame, MAX_INPUT_BYTES, Result};
 
 const MAX_NESTING: usize = 64;
 
@@ -80,13 +79,7 @@ impl Reader {
     fn line(&mut self, number: usize, raw: &str) -> Result<()> {
         let expanded = raw.replace('\t', "  ");
         let trimmed = expanded.trim();
-        if self.in_block {
-            if trimmed.contains('}') {
-                self.in_block = false;
-            }
-            return Ok(());
-        }
-        if trimmed.is_empty() || trimmed.starts_with("%%") {
+        if super::handle_block_or_acc(trimmed, number, &mut self.in_block, &mut self.block_line) {
             return Ok(());
         }
         if !self.started {
@@ -96,13 +89,6 @@ impl Reader {
                 return Ok(());
             }
             return Err(format!("Line {number}: expected treeView-beta or treeView"));
-        }
-        if let Some(opens_block) = accessibility(trimmed) {
-            if opens_block && !trimmed.contains('}') {
-                self.in_block = true;
-                self.block_line = number;
-            }
-            return Ok(());
         }
         let indent = expanded.len() - expanded.trim_start().len();
         let unquoted = trimmed
@@ -147,19 +133,7 @@ fn draw(roots: &[TreeNode], max_width: Option<usize>) -> Result<Frame> {
         lines.push(root.label.clone());
         render_children(&root.children, "", &mut lines);
     }
-    super::clip_lines(&mut lines, max_width);
-    if lines.len() > MAX_HEIGHT {
-        return Err(format!(
-            "The treeView diagram exceeds the {MAX_HEIGHT}-row limit"
-        ));
-    }
-    let width = lines.iter().map(|l| l.chars().count()).max().unwrap_or(0);
-    let mut canvas = Canvas::new(width, lines.len())?;
-    for (y, line) in lines.iter().enumerate() {
-        let row = i32::try_from(y).map_err(|_| "treeView row index overflow")?;
-        canvas.text(0, row, line)?;
-    }
-    Ok(canvas.finish())
+    super::lines_to_frame(lines, max_width, "treeView diagram")
 }
 
 #[cfg(test)]

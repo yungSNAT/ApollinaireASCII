@@ -6,8 +6,7 @@
 
 use super::decode;
 use super::graph::wrap_lines;
-use super::timeline::accessibility;
-use crate::{Frame, MAX_HEIGHT, MAX_INPUT_BYTES, Result};
+use crate::{Frame, MAX_INPUT_BYTES, Result};
 
 const DEFAULT_WIDTH: usize = 80;
 const MIN_COL_INNER: usize = 6;
@@ -69,13 +68,7 @@ impl Reader {
     fn line(&mut self, number: usize, raw: &str) -> Result<()> {
         let expanded = raw.replace('\t', "  ");
         let trimmed = expanded.trim();
-        if self.in_block {
-            if trimmed.contains('}') {
-                self.in_block = false;
-            }
-            return Ok(());
-        }
-        if trimmed.is_empty() || trimmed.starts_with("%%") {
+        if super::handle_block_or_acc(trimmed, number, &mut self.in_block, &mut self.block_line) {
             return Ok(());
         }
         if !self.started {
@@ -85,13 +78,6 @@ impl Reader {
                 return Ok(());
             }
             return Err(format!("Line {number}: expected kanban"));
-        }
-        if let Some(opens_block) = accessibility(trimmed) {
-            if opens_block && !trimmed.contains('}') {
-                self.in_block = true;
-                self.block_line = number;
-            }
-            return Ok(());
         }
         let indent = expanded.len() - expanded.trim_start().len();
         let label = parse_node_label(number, trimmed)?;
@@ -258,19 +244,7 @@ fn draw(columns: &[Column], max_width: Option<usize>) -> Result<Frame> {
             lines.push(line);
         }
     }
-    super::clip_lines(&mut lines, max_width);
-    if lines.len() > MAX_HEIGHT {
-        return Err(format!(
-            "The kanban diagram exceeds the {MAX_HEIGHT}-row limit"
-        ));
-    }
-    let width = lines.iter().map(|l| l.chars().count()).max().unwrap_or(0);
-    let mut canvas = crate::Canvas::new(width, lines.len())?;
-    for (y, line) in lines.iter().enumerate() {
-        let row = i32::try_from(y).map_err(|_| "kanban row index overflow")?;
-        canvas.text(0, row, line)?;
-    }
-    Ok(canvas.finish())
+    super::lines_to_frame(lines, max_width, "kanban diagram")
 }
 
 #[cfg(test)]
