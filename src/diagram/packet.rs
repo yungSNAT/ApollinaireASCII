@@ -67,7 +67,13 @@ struct Reader {
 impl Reader {
     fn line(&mut self, number: usize, raw: &str) -> Result<()> {
         let trimmed = raw.trim();
-        if super::handle_block_or_acc(trimmed, number, &mut self.in_block, &mut self.block_line) {
+        if super::handle_block_or_acc(
+            trimmed,
+            number,
+            self.started,
+            &mut self.in_block,
+            &mut self.block_line,
+        ) {
             return Ok(());
         }
         if !self.started {

@@ -68,7 +68,13 @@ impl Reader {
     fn line(&mut self, number: usize, raw: &str) -> Result<()> {
         let expanded = raw.replace('\t', "  ");
         let trimmed = expanded.trim();
-        if super::handle_block_or_acc(trimmed, number, &mut self.in_block, &mut self.block_line) {
+        if super::handle_block_or_acc(
+            trimmed,
+            number,
+            self.started,
+            &mut self.in_block,
+            &mut self.block_line,
+        ) {
             return Ok(());
         }
         if !self.started {
@@ -289,6 +295,7 @@ kanban
     #[test]
     fn rejects_invalid_or_empty_kanban() {
         assert!(kanban("flowchart LR\n  A-->B").is_err());
+        assert!(kanban("accTitle: Early\nkanban\n  todo[Todo]").is_err());
         assert!(kanban("kanban\n").is_err());
         assert!(kanban("kanban\n  accDescr {\n  todo[Todo]").is_err());
         assert!(kanban("kanban\n  []").is_err());

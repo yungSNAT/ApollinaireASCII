@@ -42,11 +42,11 @@ pub(super) fn treemap_fitted(source: &str, max_width: Option<usize>) -> Result<F
             reader.block_line
         ));
     }
-    reader.finish_above(0);
-    if reader.roots.is_empty() {
+    reader.tree.finish_above(0, |p, c| p.children.push(c));
+    if reader.tree.roots.is_empty() {
         return Err("A treemap needs at least one section or leaf".into());
     }
-    draw(&reader.roots, max_width)
+    draw(&reader.tree.roots, max_width)
 }
 
 struct Node {
@@ -70,30 +70,20 @@ struct Reader {
     started: bool,
     in_block: bool,
     block_line: usize,
-    /// Stack of `(indent, node)` currently open.
-    stack: Vec<(usize, Node)>,
-    roots: Vec<Node>,
+    tree: super::IndentTree<Node>,
 }
 
 impl Reader {
-    fn finish_above(&mut self, indent: usize) {
-        while let Some(&(top_indent, _)) = self.stack.last() {
-            if top_indent < indent {
-                break;
-            }
-            let (_, node) = self.stack.pop().expect("checked non-empty");
-            if let Some((_, parent)) = self.stack.last_mut() {
-                parent.children.push(node);
-            } else {
-                self.roots.push(node);
-            }
-        }
-    }
-
     fn line(&mut self, number: usize, raw: &str) -> Result<()> {
         let expanded = raw.replace('\t', "  ");
         let trimmed = expanded.trim();
-        if super::handle_block_or_acc(trimmed, number, &mut self.in_block, &mut self.block_line) {
+        if super::handle_block_or_acc(
+            trimmed,
+            number,
+            self.started,
+            &mut self.in_block,
+            &mut self.block_line,
+        ) {
             return Ok(());
         }
         if !self.started {
@@ -110,21 +100,18 @@ impl Reader {
         }
         let indent = expanded.len() - expanded.trim_start().len();
         let (label, value) = parse_entry(number, trimmed)?;
-        self.finish_above(indent);
-        if self.stack.len() >= MAX_NESTING {
-            return Err(format!(
-                "Line {number}: treemap nesting exceeds {MAX_NESTING} levels"
-            ));
-        }
-        self.stack.push((
+        self.tree.push(
             indent,
             Node {
                 label,
                 value,
                 children: Vec::new(),
             },
-        ));
-        Ok(())
+            number,
+            "treemap",
+            MAX_NESTING,
+            |p, c| p.children.push(c),
+        )
     }
 }
 

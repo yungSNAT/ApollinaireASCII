@@ -218,6 +218,7 @@ pub(super) fn lines_to_frame(
 pub(super) fn handle_block_or_acc(
     trimmed: &str,
     number: usize,
+    started: bool,
     in_block: &mut bool,
     block_line: &mut usize,
 ) -> bool {
@@ -230,7 +231,7 @@ pub(super) fn handle_block_or_acc(
     if trimmed.is_empty() || trimmed.starts_with("%%") {
         return true;
     }
-    if let Some(opens_block) = timeline::accessibility(trimmed) {
+    if started && let Some(opens_block) = timeline::accessibility(trimmed) {
         if opens_block && !trimmed.contains('}') {
             *in_block = true;
             *block_line = number;
@@ -238,6 +239,55 @@ pub(super) fn handle_block_or_acc(
         return true;
     }
     false
+}
+
+pub(super) struct IndentTree<T> {
+    stack: Vec<(usize, T)>,
+    pub(super) roots: Vec<T>,
+}
+
+impl<T> Default for IndentTree<T> {
+    fn default() -> Self {
+        Self {
+            stack: Vec::new(),
+            roots: Vec::new(),
+        }
+    }
+}
+
+impl<T> IndentTree<T> {
+    pub(super) fn finish_above(&mut self, indent: usize, mut push_child: impl FnMut(&mut T, T)) {
+        while let Some(&(top_indent, _)) = self.stack.last() {
+            if top_indent < indent {
+                break;
+            }
+            let (_, node) = self.stack.pop().expect("checked non-empty");
+            if let Some((_, parent)) = self.stack.last_mut() {
+                push_child(parent, node);
+            } else {
+                self.roots.push(node);
+            }
+        }
+    }
+
+    pub(super) fn push(
+        &mut self,
+        indent: usize,
+        node: T,
+        number: usize,
+        kind: &str,
+        max_nesting: usize,
+        push_child: impl FnMut(&mut T, T),
+    ) -> Result<()> {
+        self.finish_above(indent, push_child);
+        if self.stack.len() >= max_nesting {
+            return Err(format!(
+                "Line {number}: {kind} nesting exceeds {max_nesting} levels"
+            ));
+        }
+        self.stack.push((indent, node));
+        Ok(())
+    }
 }
 
 pub(crate) fn mermaid_fitted(source: &str, max_width: Option<usize>) -> Result<crate::Frame> {

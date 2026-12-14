@@ -40,11 +40,11 @@ pub(super) fn tree_view_fitted(source: &str, max_width: Option<usize>) -> Result
             reader.block_line
         ));
     }
-    reader.finish_above(0);
-    if reader.roots.is_empty() {
+    reader.tree.finish_above(0, |p, c| p.children.push(c));
+    if reader.tree.roots.is_empty() {
         return Err("A treeView diagram needs at least one item".into());
     }
-    draw(&reader.roots, max_width)
+    draw(&reader.tree.roots, max_width)
 }
 
 struct TreeNode {
@@ -57,29 +57,20 @@ struct Reader {
     started: bool,
     in_block: bool,
     block_line: usize,
-    stack: Vec<(usize, TreeNode)>,
-    roots: Vec<TreeNode>,
+    tree: super::IndentTree<TreeNode>,
 }
 
 impl Reader {
-    fn finish_above(&mut self, indent: usize) {
-        while let Some(&(top_indent, _)) = self.stack.last() {
-            if top_indent < indent {
-                break;
-            }
-            let (_, node) = self.stack.pop().expect("checked non-empty");
-            if let Some((_, parent)) = self.stack.last_mut() {
-                parent.children.push(node);
-            } else {
-                self.roots.push(node);
-            }
-        }
-    }
-
     fn line(&mut self, number: usize, raw: &str) -> Result<()> {
         let expanded = raw.replace('\t', "  ");
         let trimmed = expanded.trim();
-        if super::handle_block_or_acc(trimmed, number, &mut self.in_block, &mut self.block_line) {
+        if super::handle_block_or_acc(
+            trimmed,
+            number,
+            self.started,
+            &mut self.in_block,
+            &mut self.block_line,
+        ) {
             return Ok(());
         }
         if !self.started {
@@ -99,20 +90,17 @@ impl Reader {
         if label.is_empty() {
             return Err(format!("Line {number}: empty treeView label"));
         }
-        self.finish_above(indent);
-        if self.stack.len() >= MAX_NESTING {
-            return Err(format!(
-                "Line {number}: treeView nesting exceeds {MAX_NESTING} levels"
-            ));
-        }
-        self.stack.push((
+        self.tree.push(
             indent,
             TreeNode {
                 label,
                 children: Vec::new(),
             },
-        ));
-        Ok(())
+            number,
+            "treeView",
+            MAX_NESTING,
+            |p, c| p.children.push(c),
+        )
     }
 }
 
