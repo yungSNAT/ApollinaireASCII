@@ -263,7 +263,6 @@ jobs:
           - { os: ubuntu-24.04, emacs: apt, nvim: nvim-linux-x86_64.tar.gz, sha256: 95aaa8e89473f5421114f2787c13ae0ec6e11ebbd1a13a1bd6fcf63420f8073f }
           - { os: ubuntu-24.04, emacs: "29.1", nvim: nvim-linux-x86_64.tar.gz, sha256: 95aaa8e89473f5421114f2787c13ae0ec6e11ebbd1a13a1bd6fcf63420f8073f }
           - { os: ubuntu-24.04, emacs: "29.2", nvim: nvim-linux-x86_64.tar.gz, sha256: 95aaa8e89473f5421114f2787c13ae0ec6e11ebbd1a13a1bd6fcf63420f8073f }
-          - { os: macos-latest, emacs: brew, nvim: nvim-macos-arm64.tar.gz, sha256: 3d7b07ec9b491d2a3d55167bc1db1cfa96773a1a37e74ea384cb15ab0189223b }
           - { os: windows-latest, emacs: choco, nvim: nvim-win64.zip, sha256: dceeb8301f64e244e3e2dffaedbb153bd01c0c6ecb5024a90e3172dc8e65555c }
     name: editors (${{ matrix.os }}, Emacs ${{ matrix.emacs }})
     runs-on: ${{ matrix.os }}
@@ -323,6 +322,38 @@ jobs:
           echo "C:/ProgramData/chocolatey/bin" >> "$GITHUB_PATH"
       - run: cargo build --locked --bin apollinaire
       - run: cargo run --locked --quiet --manifest-path xtask/Cargo.toml -- editors "target/debug/apollinaire${{ runner.os == 'Windows' && '.exe' || '' }}"
+
+  # macOS editor tests run on pushes to master and manual runs so routine PRs do not hold one
+  # of the account's 5 shared macOS runners (matching BigSister's pattern).
+  editors-macos:
+    name: editors (macos-latest, Emacs brew)
+    if: github.event_name != 'pull_request'
+    runs-on: macos-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/master' }}
+      - name: Install Neovim 0.10.4
+        env:
+          NVIM_ASSET: nvim-macos-arm64.tar.gz
+          NVIM_SHA256: 3d7b07ec9b491d2a3d55167bc1db1cfa96773a1a37e74ea384cb15ab0189223b
+        run: |
+          curl --proto '=https' --tlsv1.2 -fsSLo "$RUNNER_TEMP/$NVIM_ASSET" "https://github.com/neovim/neovim/releases/download/v0.10.4/$NVIM_ASSET"
+          echo "$NVIM_SHA256  $RUNNER_TEMP/$NVIM_ASSET" | shasum -a 256 -c -
+          cd "$RUNNER_TEMP"
+          tar -xzf "$NVIM_ASSET" && echo "$RUNNER_TEMP/${NVIM_ASSET%.tar.gz}/bin" >> "$GITHUB_PATH"
+      - name: Install Homebrew's Emacs
+        run: brew install emacs
+      - run: cargo build --locked --bin apollinaire
+      - run: cargo run --locked --quiet --manifest-path xtask/Cargo.toml -- editors "target/debug/apollinaire"
 
   # Formula/ makes this repository a Homebrew tap, as the README says: check it is the latest
   # release's formula, install the release it names and run the formula's test.
