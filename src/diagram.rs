@@ -32,6 +32,7 @@ mod git_graph;
 mod graph;
 mod grid;
 mod journey;
+mod kanban;
 mod markdown;
 mod mindmap;
 mod pie;
@@ -48,6 +49,7 @@ pub use flowchart::flowchart;
 pub use gantt::gantt;
 pub use git_graph::git_graph;
 pub use journey::journey;
+pub use kanban::kanban;
 #[doc(hidden)]
 pub use markdown::fenced_blocks;
 pub use markdown::render_markdown;
@@ -187,7 +189,7 @@ pub(super) fn clip_lines(lines: &mut [String], max_width: Option<usize>) {
 }
 
 pub(crate) fn mermaid_fitted(source: &str, max_width: Option<usize>) -> Result<crate::Frame> {
-    const KINDS: &str = "a Mermaid diagram starts with flowchart, graph, sequenceDiagram, stateDiagram-v2, classDiagram, erDiagram, gantt, pie, gitGraph, timeline, journey, mindmap, block, architecture-beta, quadrantChart or xychart-beta";
+    const KINDS: &str = "a Mermaid diagram starts with flowchart, graph, sequenceDiagram, stateDiagram-v2, classDiagram, erDiagram, gantt, pie, gitGraph, timeline, journey, mindmap, block, architecture-beta, quadrantChart, xychart-beta or kanban";
     if let Some(limit) = max_width {
         graph::check_max_width(limit)?;
     }
@@ -254,6 +256,7 @@ pub(crate) fn mermaid_fitted(source: &str, max_width: Option<usize>) -> Result<c
         Some("architecture-beta") => architecture::architecture_fitted(source, max_width),
         Some("quadrantChart") => quadrant::quadrant_fitted(source, max_width),
         Some("xychart-beta" | "xychart") => xychart::xychart_fitted(source, max_width),
+        Some("kanban") => kanban::kanban_fitted(source, max_width),
         _ if timeline::header(line) => timeline::timeline_fitted(source, max_width),
         // Another diagram type is named as such; anything else gets the flowchart's own error.
         Some(word)
