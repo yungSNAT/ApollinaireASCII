@@ -9,6 +9,7 @@ use super::timeline::accessibility;
 use crate::{Canvas, Frame, MAX_HEIGHT, MAX_INPUT_BYTES, Result};
 
 const DEFAULT_WIDTH: usize = 80;
+const MAX_NESTING: usize = 64;
 
 /// Draw a Mermaid treemap (`treemap-beta` or `treemap`) in printable ASCII.
 ///
@@ -124,6 +125,11 @@ impl Reader {
         let indent = expanded.len() - expanded.trim_start().len();
         let (label, value) = parse_entry(number, trimmed)?;
         self.finish_above(indent);
+        if self.stack.len() >= MAX_NESTING {
+            return Err(format!(
+                "Line {number}: treemap nesting exceeds {MAX_NESTING} levels"
+            ));
+        }
         self.stack.push((
             indent,
             Node {
@@ -217,12 +223,13 @@ fn render_node(node: &Node, grand_total: f64, width: usize, out: &mut Vec<String
 }
 
 fn draw(roots: &[Node], max_width: Option<usize>) -> Result<Frame> {
-    let mut reader_roots = roots;
-    let _ = &mut reader_roots;
     let width = max_width
         .unwrap_or(DEFAULT_WIDTH)
         .clamp(12, crate::MAX_WIDTH);
     let grand_total: f64 = roots.iter().map(Node::total).sum();
+    if !grand_total.is_finite() {
+        return Err("The treemap weights overflow finite precision".into());
+    }
     let mut lines = Vec::new();
     for (idx, root) in roots.iter().enumerate() {
         if idx > 0 {
@@ -289,5 +296,11 @@ classDef highlight fill:#f9f
         assert!(treemap("treemap-beta\n\"Bad\": -5").is_err());
         assert!(treemap("treemap-beta\n\"Bad\": nope").is_err());
         assert!(treemap("treemap-beta\naccDescr {\n\"A\": 1").is_err());
+        assert!(treemap("treemap-beta\n\"A\": 1e308\n\"B\": 1e308").is_err());
+        let mut deep = String::from("treemap-beta\n");
+        for i in 0..70 {
+            deep.push_str(&format!("{}\"L{i}\"\n", "  ".repeat(i)));
+        }
+        assert!(treemap(&deep).is_err());
     }
 }

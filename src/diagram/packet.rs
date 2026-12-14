@@ -111,7 +111,11 @@ impl Reader {
             if width == 0 {
                 return Err(format!("Line {number}: bit width must be positive"));
             }
-            (self.next_bit, self.next_bit + width - 1)
+            let end = self
+                .next_bit
+                .checked_add(width - 1)
+                .ok_or_else(|| format!("Line {number}: bit range overflows"))?;
+            (self.next_bit, end)
         } else if let Some((a, b)) = spec.split_once('-') {
             let s: usize = a
                 .trim()
@@ -137,29 +141,51 @@ impl Reader {
         if label.is_empty() {
             return Err(format!("Line {number}: empty packet field label"));
         }
-        self.next_bit = end + 1;
+        self.next_bit = end
+            .checked_add(1)
+            .ok_or_else(|| format!("Line {number}: bit index overflows"))?;
         self.fields.push(Field { start, end, label });
         Ok(())
     }
 }
 
 fn draw(title: Option<&str>, fields: &[Field], max_width: Option<usize>) -> Result<Frame> {
-    let limit = max_width
-        .unwrap_or(DEFAULT_WIDTH)
-        .clamp(16, crate::MAX_WIDTH);
-    // 2 columns per bit -> 65 chars for a 32-bit row; drop to 1 col/bit if limit < 65.
-    let cols_per_bit: usize = if BITS_PER_ROW * 2 < limit { 2 } else { 1 };
-    let row_w = BITS_PER_ROW * cols_per_bit + 1;
+    let limit = max_width.unwrap_or(DEFAULT_WIDTH).min(crate::MAX_WIDTH);
+    // Pick bits per row and column scale so the grid fits inside `limit` without losing structure.
+    let (bits_per_row, cols_per_bit): (usize, usize) = if BITS_PER_ROW * 2 < limit {
+        (BITS_PER_ROW, 2)
+    } else if BITS_PER_ROW < limit {
+        (BITS_PER_ROW, 1)
+    } else {
+        let bpr = limit.saturating_sub(1).clamp(4, BITS_PER_ROW);
+        (bpr, 1)
+    };
+    let row_w = bits_per_row * cols_per_bit + 1;
     let max_bit = fields.iter().map(|f| f.end).max().unwrap_or(0);
-    let total_rows = (max_bit / BITS_PER_ROW) + 1;
+    let total_rows = (max_bit / bits_per_row) + 1;
+    let header_rows = usize::from(title.is_some()) + 1;
+    let estimated_lines = total_rows.saturating_mul(2).saturating_add(header_rows + 1);
+    if estimated_lines > MAX_HEIGHT {
+        return Err(format!(
+            "The packet diagram exceeds the {MAX_HEIGHT}-row limit"
+        ));
+    }
 
-    let mut lines: Vec<String> = Vec::new();
+    let mut lines: Vec<String> = Vec::with_capacity(estimated_lines);
     if let Some(t) = title {
         lines.push(t.to_owned());
     }
-    // Bit ruler header (0, 8, 16, 24, 31).
     let mut ruler = vec![' '; row_w];
-    for mark in [0usize, 8, 16, 24, 31] {
+    let step = (bits_per_row / 4).max(1);
+    let mut marks = vec![0usize, bits_per_row - 1];
+    let mut m = step;
+    while m < bits_per_row - 1 {
+        marks.push(m);
+        m += step;
+    }
+    marks.sort_unstable();
+    marks.dedup();
+    for mark in marks {
         let s = mark.to_string();
         let pos = mark * cols_per_bit;
         for (i, ch) in s.chars().enumerate() {
@@ -172,8 +198,8 @@ fn draw(title: Option<&str>, fields: &[Field], max_width: Option<usize>) -> Resu
 
     let hrule = format!("+{}+", "-".repeat(row_w - 2));
     for r in 0..total_rows {
-        let row_start = r * BITS_PER_ROW;
-        let row_end = row_start + BITS_PER_ROW - 1;
+        let row_start = r * bits_per_row;
+        let row_end = row_start + bits_per_row - 1;
         lines.push(hrule.clone());
         let mut cells = vec![' '; row_w];
         cells[0] = '|';
@@ -252,6 +278,11 @@ packet-beta
         let frame = mermaid_with_max_width(src, 40).unwrap();
         assert!(frame.width() <= 40);
         assert!(frame.text().contains("Src"));
+
+        let narrow = mermaid_with_max_width(src, 17).unwrap();
+        assert!(narrow.width() <= 17);
+        assert!(narrow.text().contains("Src"));
+        assert!(narrow.text().contains("Dst"));
     }
 
     #[test]
@@ -263,5 +294,7 @@ packet-beta
         assert!(packet("packet-beta\n  10-5: \"Backwards\"").is_err());
         assert!(packet("packet-beta\n  0-7: \"\"").is_err());
         assert!(packet("packet-beta\n  accDescr {\n  0-7: \"A\"").is_err());
+        assert!(packet("packet-beta\n  18446744073709551615: \"Max\"").is_err());
+        assert!(packet("packet-beta\n  1000000000: \"Huge\"").is_err());
     }
 }

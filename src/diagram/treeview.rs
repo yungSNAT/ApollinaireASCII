@@ -8,6 +8,8 @@ use super::decode;
 use super::timeline::accessibility;
 use crate::{Canvas, Frame, MAX_HEIGHT, MAX_INPUT_BYTES, Result};
 
+const MAX_NESTING: usize = 64;
+
 /// Draw a Mermaid tree view (`treeView-beta` or `treeView`) in printable ASCII.
 ///
 /// Indented lines form a hierarchy rendered with `|-- `, `` `-- ``, and `|   ` connectors.
@@ -112,6 +114,11 @@ impl Reader {
             return Err(format!("Line {number}: empty treeView label"));
         }
         self.finish_above(indent);
+        if self.stack.len() >= MAX_NESTING {
+            return Err(format!(
+                "Line {number}: treeView nesting exceeds {MAX_NESTING} levels"
+            ));
+        }
         self.stack.push((
             indent,
             TreeNode {
@@ -194,10 +201,20 @@ treeView-beta
     }
 
     #[test]
-    fn rejects_invalid_tree_view_inputs() {
+    fn preserves_multi_root_order_and_rejects_deep_or_invalid_inputs() {
+        let multi = tree_view("treeView-beta\n  A\n  B\n  C").unwrap();
+        let text = multi.text();
+        assert!(text.find('A').unwrap() < text.find('B').unwrap());
+        assert!(text.find('B').unwrap() < text.find('C').unwrap());
+
         assert!(tree_view("flowchart LR\n  A-->B").is_err());
         assert!(tree_view("treeView-beta\n").is_err());
         assert!(tree_view("treeView-beta\n  \"\"").is_err());
         assert!(tree_view("treeView-beta\n  accDescr {\n  \"A\"").is_err());
+        let mut deep = String::from("treeView-beta\n");
+        for i in 0..70 {
+            deep.push_str(&format!("{}\"L{i}\"\n", "  ".repeat(i)));
+        }
+        assert!(tree_view(&deep).is_err());
     }
 }
