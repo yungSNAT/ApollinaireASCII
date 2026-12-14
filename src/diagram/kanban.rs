@@ -230,7 +230,7 @@ kanban
     multi line
   }
   todo[Todo]
-    t1[Write tests]@{ assigned: 'Alice', ticket: 'GH-12', priority: 'High', ignored: 'x' }
+    t1[Write tests]@{ bare, assigned: '', assigned: 'Alice', ticket: 'GH-12', priority: 'High', ignored: 'x' }
     t2[Ship PR]
   empty[Backlog]
 ";
@@ -261,5 +261,7 @@ kanban
         assert!(kanban("kanban\n").is_err());
         assert!(kanban("kanban\n  accDescr {\n  todo[Todo]").is_err());
         assert!(kanban("kanban\n  []").is_err());
+        assert!(kanban("").is_err());
+        assert!(kanban(&" ".repeat(crate::MAX_INPUT_BYTES + 1)).is_err());
     }
 }

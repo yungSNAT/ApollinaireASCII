@@ -219,6 +219,8 @@ classDef highlight fill:#f9f
         assert!(treemap("treemap-beta\n").is_err());
         assert!(treemap("treemap-beta\n\"Unclosed").is_err());
         assert!(treemap("treemap-beta\n\"Bad\": -5").is_err());
+        assert!(treemap("treemap-beta\n  : 10").is_err());
+        assert!(treemap("treemap-beta\n  \"Zero\": 0").is_ok());
         assert!(treemap("treemap-beta\n\"Bad\": nope").is_err());
         assert!(treemap("treemap-beta\naccDescr {\n\"A\": 1").is_err());
         assert!(treemap("treemap-beta\n\"A\": 1e308\n\"B\": 1e308").is_err());

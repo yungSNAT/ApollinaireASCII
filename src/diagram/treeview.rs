@@ -140,5 +140,10 @@ treeView-beta
             deep.push_str(&format!("{}\"L{i}\"\n", "  ".repeat(i)));
         }
         assert!(tree_view(&deep).is_err());
+        let mut tall = String::from("treeView-beta\n");
+        for i in 0..=crate::MAX_HEIGHT {
+            tall.push_str(&format!("  \"R{i}\"\n"));
+        }
+        assert!(tree_view(&tall).is_err());
     }
 }

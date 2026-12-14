@@ -226,6 +226,10 @@ packet-beta
         assert!(narrow.width() <= 17);
         assert!(narrow.text().contains("Src"));
         assert!(narrow.text().contains("Dst"));
+
+        let single_bit =
+            mermaid_with_max_width("packet\n  0: \"X\"\n  1-15: \"Rest\"", 17).unwrap();
+        assert!(single_bit.width() <= 17);
     }
 
     #[test]
