@@ -64,7 +64,9 @@ test_stream_unsafe_paths() {
   for p in "" "/llms.txt" "llms.txt/" "docs//a.md" "docs/../src/lib.rs" \
     "docs/./a.md" "docs/con.md" "docs/CON.md" ".github/assets/con.svg" \
     ".github/assets/aux/a.svg" "docs/prn.md" "docs/nul.md" \
+    "docs/conin\$.md" "docs/CONOUT\$.md" "docs/com0.md" "docs/lpt0.md" \
     "docs/com1.md" "docs/LPT9.md" "docs/con .md" \
+    $'docs/com\xc2\xb9.md' $'.github/assets/lpt\xc2\xb2.svg' $'docs/com\xc2\xb3.md' \
     "docs/dir./a.md" "docs/dir /a.md" "docs/a.md " \
     ".github/assets/a:b.svg" ".github/assets/a<b.svg" ".github/assets/a>b.svg" \
     '.github/assets/a"b.svg' '.github/assets/a\b.svg' ".github/assets/a|b.svg" \

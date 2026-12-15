@@ -50,11 +50,37 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
-          if [ "$EVENT_NAME" != "pull_request" ] || [ "$CHECKOUT_OUTCOME" != "success" ] || [ ! -f .github/scripts/classify-changes.sh ]; then
+          if [ "$EVENT_NAME" != "pull_request" ] || [ "$CHECKOUT_OUTCOME" != "success" ]; then
             echo "code=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          bash .github/scripts/classify-changes.sh
+          # Execute only the trusted base-branch classifier; if the base lacks it
+          # or this PR touches it, fail closed to full CI without running PR code.
+          script_path=".github/scripts/classify-changes.sh"
+          if git rev-parse --verify -q HEAD^2 >/dev/null 2>&1; then
+            base_ref="HEAD^1"
+            if ! git diff --quiet HEAD^1 HEAD -- "$script_path" 2>/dev/null ||
+               ! git diff --quiet HEAD^1...HEAD^2 -- "$script_path" 2>/dev/null; then
+              echo "code=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          elif [ -n "$BASE_SHA" ] && [ -n "$HEAD_SHA" ]; then
+            base_ref="$BASE_SHA"
+            if ! git diff --quiet "${BASE_SHA}...${HEAD_SHA}" -- "$script_path" 2>/dev/null; then
+              echo "code=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          else
+            echo "code=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          base_script="$(mktemp)"
+          trap 'rm -f "$base_script"' EXIT
+          if ! git show "${base_ref}:${script_path}" > "$base_script" 2>/dev/null || [ ! -s "$base_script" ]; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          bash "$base_script"
 
   actionlint:
     needs: [changes]

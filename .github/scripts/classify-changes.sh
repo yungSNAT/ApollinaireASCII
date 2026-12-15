@@ -11,17 +11,18 @@ is_windows_reserved_stem() {
     stem="${stem% }"
   done
   case "${stem^^}" in
-    CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9]) return 0 ;;
+    CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|COM[0-9]|LPT[0-9]) return 0 ;;
     *) return 1 ;;
   esac
 }
 
 is_safe_segment() {
   local seg="$1"
+  local LC_ALL=C
   if [[ -z "$seg" || "$seg" == "." || "$seg" == ".." ]]; then
     return 1
   fi
-  if [[ "$seg" == *' ' || "$seg" == *'.' ]]; then
+  if [[ ! "$seg" =~ ^[A-Za-z0-9._-]+$ || "$seg" == *'.' ]]; then
     return 1
   fi
   if is_windows_reserved_stem "${seg%%.*}"; then
