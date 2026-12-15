@@ -52,13 +52,13 @@ Download the archive for your platform from [Releases](https://github.com/yungSN
 From v0.3.0, each archive has a signed build provenance attestation. To confirm an archive was built by this repository's release workflow from its release tag, run:
 
 ```sh
-gh attestation verify apollinaire-v0.6.0-x86_64-unknown-linux-musl.tar.gz \
+gh attestation verify apollinaire-v0.7.0-x86_64-unknown-linux-musl.tar.gz \
   --repo yungSNAT/ApollinaireASCII \
   --signer-workflow yungSNAT/ApollinaireASCII/.github/workflows/release.yml \
-  --source-ref refs/tags/v0.6.0
+  --source-ref refs/tags/v0.7.0
 ```
 
-From v0.4.2, each release also attaches the attestation itself as `apollinaire-<tag>.sigstore.json`. Add `--bundle apollinaire-v0.6.0.sigstore.json` to the command above to check an archive against that file instead of fetching the attestation from GitHub.
+From v0.4.2, each release also attaches the attestation itself as `apollinaire-<tag>.sigstore.json`. Add `--bundle apollinaire-v0.7.0.sigstore.json` to the command above to check an archive against that file instead of fetching the attestation from GitHub.
 
 v0.3.0 was built before the account was renamed, so its attestation names EquityBot, a name this repository no longer holds. The `--source-digest` line pins the commit the v0.3.0 tag points to, so only an archive built from that commit passes:
 
@@ -119,7 +119,7 @@ Jan | ###############............... 10.0
 Feb | ############################## 20.0
 ```
 
-ApollinaireASCII v0.6.0 supports flowcharts, sequence, state, class and entity relationship diagrams, Gantt and pie charts, Git graphs, timelines, user journeys, mindmaps, block and architecture diagrams, quadrant charts (`quadrantChart`) and XY charts (`xychart-beta` or `xychart`).
+ApollinaireASCII v0.7.0 supports 19 Mermaid diagram kinds: flowcharts, sequence, state, class and entity relationship diagrams, Gantt and pie charts, Git graphs, timelines, user journeys, mindmaps, block and architecture diagrams, quadrant charts (`quadrantChart`), XY charts (`xychart-beta` or `xychart`), kanban boards (`kanban`), treemaps (`treemap-beta` or `treemap`), packet diagrams (`packet-beta` or `packet`) and tree views (`treeView-beta`).
 
 ## Use the library
 
@@ -127,7 +127,7 @@ The library has no browser or CLI dependency when default features are disabled:
 
 ```toml
 [dependencies]
-apollinaire-ascii = { version = "0.6", default-features = false }
+apollinaire-ascii = { version = "0.7", default-features = false }
 ```
 
 ```rust
