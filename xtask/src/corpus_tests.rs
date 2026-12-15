@@ -13,6 +13,12 @@ fn a_family_is_named_by_the_first_statement_after_front_matter_and_comments() {
     assert_eq!(family("---\ntitle: x\n---\npie title Pets"), Some("pie"));
     assert_eq!(family("stateDiagram-v2\n[*] --> A"), Some("state"));
     assert_eq!(family("timeline\n  title T"), Some("timeline"));
+    assert_eq!(family("kanban\n  todo[To do]"), Some("kanban"));
+    assert_eq!(family("treeView-beta"), Some("treeView"));
+    for name in ["treemap", "packet"] {
+        assert_eq!(family(name), Some(name));
+        assert_eq!(family(&format!("{name}-beta")), Some(name));
+    }
     assert_eq!(family("sankey-beta\na,b,1"), None);
     // Mermaid trims the text first, so front matter may follow blank lines.
     assert_eq!(
