@@ -1,0 +1,155 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+CLASSIFIER="$SCRIPT_DIR/classify-changes.sh"
+# shellcheck source=.github/scripts/classify-changes.sh
+source "$CLASSIFIER"
+
+TMP_ROOT="$(mktemp -d)"
+trap 'rm -rf "$TMP_ROOT"' EXIT
+
+assert_eq() {
+  local label="$1" got="$2" want="$3"
+  if [[ "$got" != "$want" ]]; then
+    echo "FAIL: $label (got=$got want=$want)" >&2
+    exit 1
+  fi
+}
+
+assert_paths() {
+  local label="$1" want="$2"
+  shift 2
+  local list_file="$TMP_ROOT/list"
+  : > "$list_file"
+  local p
+  for p in "$@"; do
+    printf '%s\0' "$p" >> "$list_file"
+  done
+  assert_eq "$label" "$(classify_stream "$list_file")" "$want"
+}
+
+git_clean() {
+  git -c commit.gpgsign=false -c core.hooksPath=/dev/null "$@"
+}
+
+run_classifier_in() {
+  local dir="$1" event="$2" checkout="$3" base="$4" head="$5"
+  local out_file="$TMP_ROOT/github_output"
+  : > "$out_file"
+  (
+    cd "$dir"
+    GITHUB_OUTPUT="$out_file" EVENT_NAME="$event" CHECKOUT_OUTCOME="$checkout" \
+      BASE_SHA="$base" HEAD_SHA="$head" bash "$CLASSIFIER"
+  )
+  cat "$out_file"
+}
+
+test_stream_allowlist() {
+  local empty_file="$TMP_ROOT/empty"
+  : > "$empty_file"
+  assert_eq "empty stream fails closed" "$(classify_stream "$empty_file")" "true"
+  assert_paths "allowed docs" "false" llms.txt SECURITY.md docs/CLI.md docs/VALIDATION.md \
+    .github/assets/banner.svg .github/assets/badges/slsa.svg
+  assert_paths "mixed docs and code" "true" llms.txt src/lib.rs
+  local p
+  for p in README.md web/THIRD_PARTY_NOTICES.txt Formula/apollinaire.rb Cargo.toml \
+    .github/workflows/checks.yml .github/scripts/classify-changes.sh; do
+    assert_paths "excluded $p" "true" "$p"
+  done
+}
+
+test_stream_unsafe_paths() {
+  local p
+  for p in "" "/llms.txt" "llms.txt/" "docs//a.md" "docs/../src/lib.rs" \
+    "docs/./a.md" "docs/con.md" "docs/CON.md" ".github/assets/con.svg" \
+    ".github/assets/aux/a.svg" "docs/prn.md" "docs/nul.md" \
+    "docs/com1.md" "docs/LPT9.md" "docs/con .md" \
+    "docs/dir./a.md" "docs/dir /a.md" "docs/a.md " \
+    ".github/assets/a:b.svg" ".github/assets/a<b.svg" ".github/assets/a>b.svg" \
+    '.github/assets/a"b.svg' '.github/assets/a\b.svg' ".github/assets/a|b.svg" \
+    ".github/assets/a?b.svg" ".github/assets/a*b.svg" \
+    $'docs/a\nb.md' $'docs/a\rb.md' $'docs/a\tb.md' \
+    $'docs/a\x01b.md' $'docs/a\x7fb.md'; do
+    assert_paths "unsafe path rejected" "true" "$p"
+  done
+}
+
+init_fixture_repo() {
+  local repo="$1"
+  mkdir -p "$repo/docs" "$repo/src" "$repo/Formula"
+  git_clean -C "$repo" init -q -b master
+  git_clean -C "$repo" config user.email test@example.com
+  git_clean -C "$repo" config user.name Test
+  echo "base" > "$repo/docs/CLI.md"
+  echo "base" > "$repo/README.md"
+  echo "base" > "$repo/Formula/apollinaire.rb"
+  echo "base" > "$repo/src/lib.rs"
+  git_clean -C "$repo" add .
+  git_clean -C "$repo" commit -q -m "base"
+  git_clean -C "$repo" rev-parse HEAD
+}
+
+test_git_error_paths() {
+  local repo="$1" base_sha="$2"
+  assert_eq "push event" "$(run_classifier_in "$repo" push skipped "" "")" "code=true"
+  assert_eq "workflow_dispatch" "$(run_classifier_in "$repo" workflow_dispatch skipped "" "")" "code=true"
+  assert_eq "checkout failure" "$(run_classifier_in "$repo" pull_request failure "" "")" "code=true"
+  assert_eq "non-git dir" "$(run_classifier_in "$TMP_ROOT" pull_request success "$base_sha" "$base_sha")" "code=true"
+  assert_eq "invalid sha" "$(run_classifier_in "$repo" pull_request success deadbeef cafebabe)" "code=true"
+
+  git_clean -C "$repo" checkout -q -b pr-empty "$base_sha"
+  git_clean -C "$repo" commit -q --allow-empty -m "empty"
+  local empty_sha
+  empty_sha="$(git_clean -C "$repo" rev-parse HEAD)"
+  assert_eq "empty commit" "$(run_classifier_in "$repo" pull_request success "$base_sha" "$empty_sha")" "code=true"
+}
+
+test_git_diff_paths() {
+  local repo="$1" base_sha="$2"
+  git_clean -C "$repo" checkout -q -b pr-cherry "$base_sha"
+  echo "same code" >> "$repo/src/lib.rs"
+  echo "doc edit" >> "$repo/docs/CLI.md"
+  git_clean -C "$repo" commit -q -am "code and doc"
+  local pr_cherry moved_base pr_doc pr_readme pr_formula
+  pr_cherry="$(git_clean -C "$repo" rev-parse HEAD)"
+
+  git_clean -C "$repo" checkout -q master
+  echo "same code" >> "$repo/src/lib.rs"
+  git_clean -C "$repo" commit -q -am "master got code"
+  moved_base="$(git_clean -C "$repo" rev-parse HEAD)"
+
+  git_clean -C "$repo" checkout -q -b merge-cherry "$moved_base"
+  git_clean -C "$repo" merge -q --no-ff pr-cherry -m "merge cherry"
+  assert_eq "cherry-pick merge catches code" "$(run_classifier_in "$repo" pull_request success "$moved_base" "$pr_cherry")" "code=true"
+
+  git_clean -C "$repo" checkout -q -b pr-doc "$base_sha"
+  echo "only doc" >> "$repo/docs/CLI.md"
+  git_clean -C "$repo" commit -q -am "only doc"
+  pr_doc="$(git_clean -C "$repo" rev-parse HEAD)"
+  assert_eq "fallback docs-only" "$(run_classifier_in "$repo" pull_request success "$base_sha" "$pr_doc")" "code=false"
+
+  git_clean -C "$repo" checkout -q -b merge-doc "$moved_base"
+  git_clean -C "$repo" merge -q --no-ff pr-doc -m "merge doc"
+  assert_eq "merge docs-only onto moved master" "$(run_classifier_in "$repo" pull_request success "$moved_base" "$pr_doc")" "code=false"
+
+  git_clean -C "$repo" checkout -q -b pr-readme "$base_sha"
+  echo "readme edit" >> "$repo/README.md"
+  git_clean -C "$repo" commit -q -am "readme edit"
+  pr_readme="$(git_clean -C "$repo" rev-parse HEAD)"
+  assert_eq "README.md runs full CI" "$(run_classifier_in "$repo" pull_request success "$base_sha" "$pr_readme")" "code=true"
+
+  git_clean -C "$repo" checkout -q -b pr-formula "$base_sha"
+  echo "# formula" >> "$repo/Formula/apollinaire.rb"
+  git_clean -C "$repo" commit -q -am "formula edit"
+  pr_formula="$(git_clean -C "$repo" rev-parse HEAD)"
+  assert_eq "Formula/ runs full CI" "$(run_classifier_in "$repo" pull_request success "$base_sha" "$pr_formula")" "code=true"
+}
+
+test_stream_allowlist
+test_stream_unsafe_paths
+FIXTURE_REPO="$TMP_ROOT/repo"
+BASE_COMMIT="$(init_fixture_repo "$FIXTURE_REPO")"
+test_git_error_paths "$FIXTURE_REPO" "$BASE_COMMIT"
+test_git_diff_paths "$FIXTURE_REPO" "$BASE_COMMIT"
+echo "classify-changes tests passed"

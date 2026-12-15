@@ -1,6 +1,6 @@
 # Validation and limits
 
-Hosted CI ([`checks.yml`](../.github/workflows/checks.yml)) runs formatting, Clippy with warnings denied and the tests on Linux and Windows on every push and pull request, holds line coverage at 100% and builds the WebAssembly editor and runs its tests in headless Chrome; its run logs are the record of those checks. This page keeps what CI does not repeat: one-off runs, reference comparisons, checks by hand and measured limits. Unless a check says otherwise, it used Rust 1.99.1.
+Hosted CI ([`checks.yml`](../.github/workflows/checks.yml)) runs formatting, Clippy with warnings denied and the tests on Linux and Windows on every push to `master` and on pull requests outside pure documentation changes, holds line coverage at 100% and builds the WebAssembly editor and runs its tests in headless Chrome; its run logs are the record of those checks. This page keeps what CI does not repeat: one-off runs, reference comparisons, checks by hand and measured limits. Unless a check says otherwise, it used Rust 1.99.1.
 
 ## Checks completed
 

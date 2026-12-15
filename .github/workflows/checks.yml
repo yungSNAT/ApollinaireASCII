@@ -50,50 +50,11 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
-          if [ "$EVENT_NAME" != "pull_request" ] || [ "$CHECKOUT_OUTCOME" != "success" ]; then
+          if [ "$EVENT_NAME" != "pull_request" ] || [ "$CHECKOUT_OUTCOME" != "success" ] || [ ! -f .github/scripts/classify-changes.sh ]; then
             echo "code=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          tmp="$(mktemp)"
-          trap 'rm -f "$tmp"' EXIT
-          diff_ok=0
-          if git rev-parse --verify -q HEAD^2 >/dev/null 2>&1; then
-            if git diff --no-renames --name-only -z HEAD^1 HEAD > "$tmp" 2>/dev/null &&
-               git diff --no-renames --name-only -z HEAD^1...HEAD^2 >> "$tmp" 2>/dev/null; then
-              diff_ok=1
-            fi
-          elif [ -n "$BASE_SHA" ] && [ -n "$HEAD_SHA" ]; then
-            if git diff --no-renames --name-only -z "${BASE_SHA}...${HEAD_SHA}" > "$tmp" 2>/dev/null; then
-              diff_ok=1
-            fi
-          fi
-          if [ "$diff_ok" -ne 1 ]; then
-            echo "code=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          code=false
-          files=0
-          # README.md is verified by tests/readme.rs, web/THIRD_PARTY_NOTICES.txt by
-          # tests/notices.rs and Formula/ by the homebrew job, so they stay out of this allowlist.
-          while IFS= read -r -d '' path; do
-            files=$((files + 1))
-            case "$path" in
-              ""|*'..'*|/*|*$'\n'*|*'<'*|*'>'*|*':'*|*'"'*|*"\\"*|*'|'*|*'?'*|*'*'*)
-                code=true
-                break
-                ;;
-              llms.txt|SECURITY.md|CONTRIBUTING.md|AGENTS.md|CITATION.cff|NOTICE|LICENSE.md|THIRD_PARTY_NOTICES.md|docs/*.md|.github/assets/*.svg)
-                ;;
-              *)
-                code=true
-                break
-                ;;
-            esac
-          done < "$tmp"
-          if [ "$files" -eq 0 ]; then
-            code=true
-          fi
-          echo "code=$code" >> "$GITHUB_OUTPUT"
+          bash .github/scripts/classify-changes.sh
 
   actionlint:
     needs: [changes]
@@ -157,6 +118,11 @@ jobs:
       - name: Install zsh, fish, man and ffmpeg
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends zsh fish man-db ffmpeg
+      - name: Lint and test the docs-only CI classifier
+        if: runner.os == 'Linux'
+        run: |
+          shellcheck .github/scripts/classify-changes.sh .github/scripts/test-classify-changes.sh
+          bash .github/scripts/test-classify-changes.sh
       - run: cargo fmt --all --check
       - run: cargo clippy --locked --all-targets -- -D warnings
       - if: runner.os != 'Linux'
@@ -308,6 +274,7 @@ jobs:
   # the versions pinned in tests/code_exports, and the Python, Ruby and C# programs under the
   # runner's Python 3 and Ruby and .NET 10. On Windows, x64 and Arm, it runs the Python, Ruby
   # and C# programs in a pseudo console, where Ctrl+C is a console event rather than a signal.
+  # Non-required matrix check (not in ruleset); skipping on docs-only PRs does not block merges.
   code-exports:
     needs: [changes]
     if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.code != 'false') }}
@@ -390,6 +357,7 @@ jobs:
   # Neovim 0.10.4, the oldest the plugin supports: on Linux with Ubuntu 24.04's Emacs 29.3 and
   # with Emacs 29.1 and 29.2, the oldest the package supports, and on macOS and Windows with
   # Homebrew's and Chocolatey's current Emacs.
+  # Non-required matrix check (not in ruleset); skipping on docs-only PRs does not block merges.
   editors:
     needs: [changes]
     if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.code != 'false') }}
