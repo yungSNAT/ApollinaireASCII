@@ -137,7 +137,7 @@ jobs:
         if: runner.os == 'Linux'
         uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
         with:
-          tool: cargo-llvm-cov@0.9.1
+          tool: cargo-llvm-cov@0.9.4
           fallback: none
       # The CLI tests parse the completions in each shell, render the manual page with man and
       # convert videos with ffmpeg.
