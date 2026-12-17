@@ -2,10 +2,10 @@
   "private": true,
   "type": "module",
   "devDependencies": {
-    "@opentui/core": "0.9.9",
+    "@opentui/core": "0.9.18",
     "ink": "8.0.0",
     "ink-testing-library": "4.0.0",
-    "jsdom": "31.0.1",
+    "jsdom": "31.3.0",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   }

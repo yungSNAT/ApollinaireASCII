@@ -35,6 +35,12 @@ const FAMILIES: &[(&str, &str)] = &[
     ("block-beta", "block"),
     ("block", "block"),
     ("architecture-beta", "architecture"),
+    ("kanban", "kanban"),
+    ("treemap-beta", "treemap"),
+    ("treemap", "treemap"),
+    ("packet-beta", "packet"),
+    ("packet", "packet"),
+    ("treeView-beta", "treeView"),
 ];
 
 /// How long one diagram may take before it counts as a hang.

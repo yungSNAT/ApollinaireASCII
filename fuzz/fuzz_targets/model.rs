@@ -12,7 +12,11 @@ fuzz_target!(|data: &[u8]| {
     let Some((&kind, bytes)) = data.split_first() else {
         return;
     };
-    let name = if kind % 2 == 0 { "fuzz.stl" } else { "fuzz.obj" };
+    let name = if kind % 2 == 0 {
+        "fuzz.stl"
+    } else {
+        "fuzz.obj"
+    };
     if let Ok(mesh) = read(name, bytes) {
         let options = ModelOptions {
             width: 24,
