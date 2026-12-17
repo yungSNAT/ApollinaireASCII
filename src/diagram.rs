@@ -574,6 +574,34 @@ fn decode(number: usize, text: &str) -> Result<String> {
     Ok(decoded)
 }
 
+/// Split Mermaid text at HTML line-break tags (`<\/?br\s*\/?>`, case-insensitive), matching
+/// Mermaid's `lineBreakRegex`, refusing more than [`crate::MAX_HEIGHT`] breaks.
+pub(super) fn split_breaks(number: usize, text: &str) -> Result<Vec<&str>> {
+    let lower = text.to_ascii_lowercase();
+    let mut lines = Vec::new();
+    let mut at = 0;
+    for (start, _) in lower.match_indices('<') {
+        let tail = &lower[start + 1..];
+        let Some(tail) = tail.strip_prefix('/').unwrap_or(tail).strip_prefix("br") else {
+            continue;
+        };
+        let tail = tail.trim_start_matches([' ', '\t']);
+        let tail = tail.strip_prefix('/').unwrap_or(tail);
+        if let Some(rest) = tail.strip_prefix('>') {
+            if lines.len() == crate::MAX_HEIGHT {
+                return Err(format!(
+                    "Line {number}: the node's text needs more than {} rows",
+                    crate::MAX_HEIGHT
+                ));
+            }
+            lines.push(&text[at..start]);
+            at = lower.len() - rest.len();
+        }
+    }
+    lines.push(&text[at..]);
+    Ok(lines)
+}
+
 /// Whether a trimmed line is a Markdown code fence that may hold Mermaid text: ```` ``` ```` or
 /// `~~~`, untagged or tagged `mermaid`.
 fn fence(line: &str) -> bool {

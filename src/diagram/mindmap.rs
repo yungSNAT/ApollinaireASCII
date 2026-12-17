@@ -165,30 +165,7 @@ fn label(number: usize, text: &str) -> Result<Vec<String>> {
     if !after.is_empty() {
         return Err(format!("Line {number}: '{after}' follows the node's shape"));
     }
-    // Mermaid breaks a line at `<\/?br\s*\/?>` in any case: an optional `/`, then spaces or
-    // tabs (the only whitespace a line can hold here) before an optional `/`. The text is
-    // ASCII, so lower-casing keeps every offset.
-    let lower = inner.to_ascii_lowercase();
-    let mut lines = Vec::new();
-    let mut at = 0;
-    for (start, _) in lower.match_indices('<') {
-        let tail = &lower[start + 1..];
-        let Some(tail) = tail.strip_prefix('/').unwrap_or(tail).strip_prefix("br") else {
-            continue;
-        };
-        let tail = tail.trim_start_matches([' ', '\t']);
-        let tail = tail.strip_prefix('/').unwrap_or(tail);
-        if let Some(rest) = tail.strip_prefix('>') {
-            if lines.len() == MAX_HEIGHT {
-                return Err(format!(
-                    "Line {number}: the node's text needs more than {MAX_HEIGHT} rows"
-                ));
-            }
-            lines.push(&inner[at..start]);
-            at = lower.len() - rest.len();
-        }
-    }
-    lines.push(&inner[at..]);
+    let lines = super::split_breaks(number, inner)?;
     if lines.iter().all(|line| line.trim().is_empty()) {
         return Err(format!("Line {number}: a node needs text"));
     }

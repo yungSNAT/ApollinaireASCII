@@ -340,7 +340,7 @@ impl Reader {
     }
 
     fn class_decl(&mut self, number: usize, rest: &str) -> Result<()> {
-        let (header, body) = match rest.split_once('{') {
+        let (header, body) = match split_outside_quotes(rest, b'{') {
             Some((head, tail)) => (head.trim(), Some(tail.trim())),
             None => (rest, None),
         };
@@ -365,7 +365,7 @@ impl Reader {
     }
 
     fn try_relation(&mut self, number: usize, stmt: &str) -> Result<bool> {
-        let (rel_part, label_part) = match stmt.split_once(':') {
+        let (rel_part, label_part) = match split_outside_quotes(stmt, b':') {
             Some((r, l)) => (r.trim(), Some(l.trim())),
             None => (stmt, None),
         };
@@ -434,6 +434,18 @@ impl Reader {
             links: self.links,
         })
     }
+}
+
+fn split_outside_quotes(text: &str, needle: u8) -> Option<(&str, &str)> {
+    let mut in_quotes = false;
+    for (i, &b) in text.as_bytes().iter().enumerate() {
+        if b == b'"' {
+            in_quotes = !in_quotes;
+        } else if !in_quotes && b == needle {
+            return Some((&text[..i], &text[i + 1..]));
+        }
+    }
+    None
 }
 
 fn parse_class_header(number: usize, header: &str) -> Result<(&str, Option<String>)> {

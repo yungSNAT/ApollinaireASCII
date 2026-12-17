@@ -360,3 +360,322 @@ fn a_font_saved_with_a_byte_order_mark_loads() {
         render("Hi", "big", Options::default())
     );
 }
+
+const ASCII_PUNCTUATION: &str = "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~";
+
+#[test]
+fn all_ascii_punctuation_glyphs_render_visibly_across_every_bundled_font() {
+    assert_eq!(ASCII_PUNCTUATION.len(), 32);
+    for &font in lettering::FONTS {
+        // Every individual punctuation character must render as a rectangular printable ASCII
+        // frame with at least one visible (non-space) cell, including `$` in `$`-hardblank fonts
+        // and `@` in `@`-endmark fonts.
+        for ch in ASCII_PUNCTUATION.chars() {
+            let text = ch.to_string();
+            let frame = lettering::render_with(&text, font, None, &Options::default()).unwrap();
+            let drawn = frame.text();
+            assert!(
+                drawn.bytes().all(|b| b == b'\n' || (32..=126).contains(&b)),
+                "{font} {ch:?} emitted non-ASCII"
+            );
+            assert!(
+                drawn.bytes().any(|b| b != b' ' && b != b'\n'),
+                "{font} {ch:?} rendered blank"
+            );
+            let rows: Vec<&str> = drawn.split('\n').collect();
+            assert!(
+                rows.iter().all(|row| row.len() == frame.width()),
+                "{font} {ch:?} ragged rows"
+            );
+            if matches!(font, "block" | "outline") {
+                assert!(
+                    drawn.bytes().all(|b| matches!(b, b' ' | b'#' | b'\n')),
+                    "{font} {ch:?} drew unexpected cell:\n{drawn}"
+                );
+            }
+        }
+        // Chunks of punctuation render cleanly under every horizontal layout mode, and smushed
+        // width never exceeds fitted width, which never exceeds full width.
+        for chunk in ["!\"#$%&'()", "*+,-./:;", "<=>?@[\\]", "^_`{|}~"] {
+            let full =
+                lettering::render_with(chunk, font, None, &layout(Layout::Full, Layout::Full))
+                    .unwrap();
+            let fitted =
+                lettering::render_with(chunk, font, None, &layout(Layout::Fitted, Layout::Full))
+                    .unwrap();
+            let smush =
+                lettering::render_with(chunk, font, None, &layout(Layout::Smush, Layout::Full))
+                    .unwrap();
+            let default = lettering::render_with(chunk, font, None, &Options::default()).unwrap();
+            assert!(
+                smush.width() <= fitted.width() && fitted.width() <= full.width(),
+                "{font} {chunk:?}: full={} fitted={} smush={}",
+                full.width(),
+                fitted.width(),
+                smush.width()
+            );
+            assert!(
+                default.width() <= full.width(),
+                "{font} {chunk:?}: default={} full={}",
+                default.width(),
+                full.width()
+            );
+        }
+    }
+
+    // `term` is an exact identity font for all 32 ASCII punctuation glyphs.
+    assert_eq!(
+        render(ASCII_PUNCTUATION, "term", Options::default()),
+        ASCII_PUNCTUATION
+    );
+
+    // `digital` uses SM_EQUAL (rule 1) so adjacent `|` walls merge into a single shared wall.
+    let digital_mid = render(ASCII_PUNCTUATION, "digital", Options::default())
+        .lines()
+        .nth(1)
+        .unwrap()
+        .to_owned();
+    let expected_digital: String = format!(
+        "|{}|",
+        ASCII_PUNCTUATION
+            .chars()
+            .map(|c| c.to_string())
+            .collect::<Vec<_>>()
+            .join("|")
+    );
+    assert_eq!(digital_mid, expected_digital);
+
+    // `bubble` keeps every punctuation glyph visible inside its bubble row in order.
+    let bubble_mid = render(ASCII_PUNCTUATION, "bubble", Options::default())
+        .lines()
+        .nth(2)
+        .unwrap()
+        .to_owned();
+    let mut cursor = 0usize;
+    for ch in ASCII_PUNCTUATION.chars() {
+        let needle = format!(" {ch} ");
+        let found = bubble_mid[cursor..]
+            .find(&needle)
+            .unwrap_or_else(|| panic!("bubble missing {ch:?} in {bubble_mid:?}"));
+        cursor += found + needle.len();
+    }
+
+    // `mnemonic` maps special punctuation to RFC 1345 mnemonics and leaves the rest literal.
+    for (ch, expected) in [
+        ("#", "&Nb"),
+        ("$", "&DO"),
+        ("@", "&At"),
+        ("[", "&<("),
+        ("\\", "&//"),
+        ("]", "&)>"),
+        ("^", "&'>"),
+        ("`", "&'!"),
+        ("{", "&(!"),
+        ("|", "&!!"),
+        ("}", "&!)"),
+        ("~", "&'?"),
+    ] {
+        assert_eq!(render(ch, "mnemonic", Options::default()), expected, "{ch}");
+    }
+
+    // `ivrit` renders right-to-left: "!?" reverses relative to `standard` under full width.
+    let ivrit_full = render("!?", "ivrit", layout(Layout::Full, Layout::Full));
+    let standard_rev = render("?!", "standard", layout(Layout::Full, Layout::Full));
+    assert_eq!(ivrit_full, standard_rev);
+}
+
+#[test]
+fn punctuation_smushing_rules_match_figfont_2_across_all_rules() {
+    // Rule 1 (SM_EQUAL = 1): equal visible punctuation merges; distinct chars and hardblanks do not.
+    let equal_font = rule_font(
+        "flf2a$ 1 1 4 -1 0 0 129",
+        &[
+            ('A', "a+"),
+            ('B', "+b"),
+            ('C', "c-"),
+            ('D', "-d"),
+            ('E', "e$"),
+            ('F', "$f"),
+        ],
+    );
+    for (text, expected) in [("AB", "a+b"), ("CD", "c-d"), ("AD", "a+-d"), ("EF", "e  f")] {
+        let frame =
+            lettering::render(text, "custom", Some(&equal_font), Alignment::Left, None).unwrap();
+        assert_eq!(frame.text(), expected, "SM_EQUAL {text}");
+    }
+
+    // Rule 2 (SM_LOWLINE = 2): `_` is replaced by any of the 11 border punctuation characters in
+    // either direction; non-border punctuation does not smush.
+    let borders = b"|/\\[]{}()<>";
+    for &border in borders {
+        let b = char::from(border);
+        let left_pair = format!("a{b}");
+        let right_pair = format!("{b}b");
+        let font = rule_font(
+            "flf2a$ 1 1 4 -1 0 0 130",
+            &[
+                ('L', "a_"),
+                ('R', &right_pair),
+                ('P', &left_pair),
+                ('Q', "_b"),
+                ('N', "!b"),
+            ],
+        );
+        assert_eq!(
+            lettering::render("LR", "custom", Some(&font), Alignment::Left, None)
+                .unwrap()
+                .text(),
+            format!("a{b}b"),
+            "SM_LOWLINE _{b}"
+        );
+        assert_eq!(
+            lettering::render("PQ", "custom", Some(&font), Alignment::Left, None)
+                .unwrap()
+                .text(),
+            format!("a{b}b"),
+            "SM_LOWLINE {b}_"
+        );
+        assert_eq!(
+            lettering::render("LN", "custom", Some(&font), Alignment::Left, None)
+                .unwrap()
+                .text(),
+            "a_!b",
+            "SM_LOWLINE non-border"
+        );
+    }
+
+    // Rule 3 (SM_HIERARCHY = 4): | < /\ < [] < {} < () < <> in both orders; same-class pairs
+    // do not smush under Rule 3 alone.
+    let hier_font = rule_font(
+        "flf2a$ 1 1 4 -1 0 0 132",
+        &[
+            ('1', "a|"),
+            ('2', "/b"),
+            ('3', "a/"),
+            ('4', "\\b"),
+            ('5', "[b"),
+            ('6', "a["),
+            ('7', "{b"),
+            ('8', "a{"),
+            ('9', "(b"),
+            ('a', "a("),
+            ('b', "<b"),
+            ('c', "a>"),
+            ('d', "|b"),
+        ],
+    );
+    for (text, expected) in [
+        ("12", "a/b"),
+        ("35", "a[b"),
+        ("67", "a{b"),
+        ("89", "a(b"),
+        ("ab", "a<b"),
+        ("cd", "a>b"),
+        ("34", "a/\\b"),
+    ] {
+        let frame =
+            lettering::render(text, "custom", Some(&hier_font), Alignment::Left, None).unwrap();
+        assert_eq!(frame.text(), expected, "SM_HIERARCHY {text}");
+    }
+
+    // Rule 4 (SM_PAIR = 8): all 6 opposing bracket/brace/paren pairs merge into `|`; other pairs
+    // do not.
+    let pair_font = rule_font(
+        "flf2a$ 1 1 4 -1 0 0 136",
+        &[
+            ('a', "x["),
+            ('b', "]y"),
+            ('c', "x]"),
+            ('d', "[y"),
+            ('e', "x{"),
+            ('f', "}y"),
+            ('g', "x}"),
+            ('h', "{y"),
+            ('i', "x("),
+            ('j', ")y"),
+            ('k', "x)"),
+            ('l', "(y"),
+            ('m', "x<"),
+            ('n', ">y"),
+        ],
+    );
+    for (text, expected) in [
+        ("ab", "x|y"),
+        ("cd", "x|y"),
+        ("ef", "x|y"),
+        ("gh", "x|y"),
+        ("ij", "x|y"),
+        ("kl", "x|y"),
+        ("mn", "x<>y"),
+        ("af", "x[}y"),
+    ] {
+        let frame =
+            lettering::render(text, "custom", Some(&pair_font), Alignment::Left, None).unwrap();
+        assert_eq!(frame.text(), expected, "SM_PAIR {text}");
+    }
+
+    // Rule 5 (SM_BIGX = 16): /\ -> |, \/ -> Y, >< -> X; <> does NOT smush.
+    let bigx_font = rule_font(
+        "flf2a$ 1 1 4 -1 0 0 144",
+        &[
+            ('a', "x/"),
+            ('b', "\\y"),
+            ('c', "x\\"),
+            ('d', "/y"),
+            ('e', "x>"),
+            ('f', "<y"),
+            ('g', "x<"),
+            ('h', ">y"),
+        ],
+    );
+    for (text, expected) in [("ab", "x|y"), ("cd", "xYy"), ("ef", "xXy"), ("gh", "x<>y")] {
+        let frame =
+            lettering::render(text, "custom", Some(&bigx_font), Alignment::Left, None).unwrap();
+        assert_eq!(frame.text(), expected, "SM_BIGX {text}");
+    }
+
+    // Single-column punctuation glyphs (width < 2) never smush even with SM_EQUAL enabled.
+    let narrow_font = rule_font("flf2a$ 1 1 2 -1 0 0 129", &[('!', "!"), ('?', "?")]);
+    assert_eq!(
+        lettering::render("!!", "custom", Some(&narrow_font), Alignment::Left, None)
+            .unwrap()
+            .text(),
+        "!!"
+    );
+
+    // Right-to-left universal smushing keeps the left glyph over the right glyph.
+    let rtl_font = rule_font("flf2a$ 1 1 4 -1 0 1 128", &[('!', "a!"), ('?', "?b")]);
+    assert_eq!(
+        lettering::render("!?", "custom", Some(&rtl_font), Alignment::Left, None)
+            .unwrap()
+            .text(),
+        "?b!"
+    );
+}
+
+#[test]
+fn punctuation_word_wrap_and_all_typed_unicode_punctuation_match_ascii() {
+    // Word wrap breaks cleanly between punctuation tokens without losing any glyph.
+    let wrapped = render(
+        "!@# $%^ &*()",
+        "small",
+        Options {
+            wrap: Some(25),
+            vertical: Layout::Full,
+            ..Options::default()
+        },
+    );
+    assert!(wrapped.lines().all(|line| line.len() <= 25), "{wrapped}");
+    assert!(wrapped.lines().count() > 5, "{wrapped}");
+
+    // Every typed Unicode punctuation character maps to its exact ASCII counterpart.
+    let typed = "\u{2018}\u{2019}\u{201c}\u{201d}\u{2010}\u{2011}\u{2012}\u{2013}\u{2014}\u{2015}\u{2212}\u{2026}\u{a0}!";
+    let ascii = "''\"\"-------... !";
+    for font in ["standard", "term", "digital", "mnemonic"] {
+        assert_eq!(
+            render(typed, font, Options::default()),
+            render(ascii, font, Options::default()),
+            "{font}"
+        );
+    }
+}

@@ -18,12 +18,13 @@ use std::collections::HashMap;
 ///
 /// - A node is a name of ASCII letters, digits and `_`, optionally with its text in a shape:
 ///   `[..]`, `(..)`, `{..}`, `((..))`, `(((..)))`, `([..])`, `[[..]]`, `[(..)]`, `{{..}}`,
-///   `>..]`, `[/../]` and the like. Text may be double-quoted. Every shape is drawn as the
-///   same box, a decision included; a node's text defaults to its name, and a later shape
-///   replaces it.
+///   `>..]`, `[/../]` and the like. Text may be double-quoted and breaks at `<br>`, `<br/>`,
+///   `<br />` or `</br>`. Every shape is drawn as the same box, a decision included; a node's
+///   text defaults to its name, and a later shape replaces it.
 /// - Links: `-->`, `---`, `<-->`, dotted `-.->` and `-.-`, thick `==>` and `===`, drawn alike;
 ///   each extra `-`, `.` or `=` asks for one more rank. Text on a link, written
-///   `-->|text|` or `-- text -->`, takes a rank of its own between its ends.
+///   `-->|text|` or `-- text -->` (optionally double-quoted, with `<br>` line breaks), takes a
+///   rank of its own between its ends.
 /// - Entity codes in text: `#59;` for `;`, `#quot;` for `"`, and any decimal code or HTML name
 ///   for a printable ASCII character. Text Mermaid 12.3.0 draws as something else is refused:
 ///   an icon such as `fa:fa-user`, maths between 2 `$$`, a hexadecimal code such as `#x3B;`
@@ -142,7 +143,7 @@ const SHAPES: &[(&str, &[&str])] = &[
 #[derive(Default)]
 struct Parser {
     ids: HashMap<String, usize>,
-    labels: Vec<String>,
+    labels: Vec<Vec<String>>,
     links: Vec<Edge>,
 }
 
@@ -193,7 +194,11 @@ impl Reader {
                 .parser
                 .labels
                 .into_iter()
-                .map(BoxNode::single)
+                .map(|lines| BoxNode {
+                    sections: vec![lines],
+                    self_loop: None,
+                    body: Vec::new(),
+                })
                 .collect(),
             links: self.parser.links,
         })
@@ -271,7 +276,7 @@ impl Parser {
                     self.links.push(Edge {
                         from,
                         to,
-                        text: text.iter().cloned().collect(),
+                        text: text.clone(),
                         head: head.then_some(EndMark::Arrow),
                         tail: tail.then_some(EndMark::Arrow),
                         dotted: false,
@@ -326,7 +331,7 @@ impl Parser {
             }
             None => {
                 self.ids.insert(name.clone(), self.labels.len());
-                self.labels.push(name);
+                self.labels.push(vec![name]);
                 self.labels.len() - 1
             }
         };
@@ -337,7 +342,7 @@ impl Parser {
         }
         if c.rest().starts_with("@{") {
             if let Some(label) = metadata(c)? {
-                self.labels[index] = label;
+                self.labels[index] = vec![label];
             }
         } else if c.eat(":::") {
             c.at += c
@@ -664,11 +669,11 @@ fn markup(text: &str) -> Option<&'static str> {
         )
 }
 
-/// Node or link text decoded, or refused where Mermaid 12.3.0 draws other than it: an icon or
-/// maths ([`markup`]), a hexadecimal code such as `#x3B;` (shown as `&x3B;`), a decimal code
-/// naming no character (shown as U+FFFD), and a `;` that the line's `style` or `classDef`
-/// rewrite drops. The text ran from `from` to the cursor.
-fn drawn(c: &Cursor, text: &str, from: usize) -> Result<String> {
+/// Node or link text split at `<br>` breaks and decoded, or refused where Mermaid 12.3.0
+/// draws other than it: an icon or maths ([`markup`]), a hexadecimal code such as `#x3B;`
+/// (shown as `&x3B;`), a decimal code naming no character (shown as U+FFFD), and a `;` that
+/// the line's `style` or `classDef` rewrite drops. The text ran from `from` to the cursor.
+fn drawn(c: &Cursor, text: &str, from: usize) -> Result<Vec<String>> {
     if let Some(why) = markup(text) {
         return Err(c.error(why));
     }
@@ -677,7 +682,10 @@ fn drawn(c: &Cursor, text: &str, from: usize) -> Result<String> {
             "Mermaid's style or classDef rewrite drops the ; in this text; end the line with ;",
         ));
     }
-    super::decode(c.number, text)
+    super::split_breaks(c.number, text)?
+        .into_iter()
+        .map(|line| super::decode(c.number, line.trim()))
+        .collect()
 }
 
 /// The entries of a flow mapping's text, split at each `,` outside quotes.
@@ -743,34 +751,55 @@ fn scalar(value: &str) -> std::result::Result<&str, String> {
     Ok(value)
 }
 
-/// Text up to the first of `closes`, which is consumed; quotes around it are dropped.
-fn text(c: &mut Cursor, closes: &[&str], column: usize) -> Result<String> {
-    let unclosed = |c: &Cursor| c.error(&format!("the shape at column {column} is not closed"));
-    let from = c.at;
-    let found = if c.eat("\"") {
-        let end = c.rest().find('"').ok_or_else(|| unclosed(c))?;
-        let quoted = c.rest()[..end].to_string();
-        c.at += end + 1;
-        c.skip_spaces();
-        let close = closes
-            .iter()
-            .find(|close| c.rest().starts_with(**close))
-            .ok_or_else(|| unclosed(c))?;
+/// Reads a double-quoted string at `c` (after optional spaces) followed by one of `closes`,
+/// consuming the closing mark when `consume` is true.
+fn read_quoted(
+    c: &mut Cursor,
+    closes: &[&str],
+    consume: bool,
+    unclosed: impl Fn(&Cursor) -> String,
+) -> Result<Option<String>> {
+    c.skip_spaces();
+    if !c.eat("\"") {
+        return Ok(None);
+    }
+    let end = c.rest().find('"').ok_or_else(|| unclosed(c))?;
+    let inner = c.rest()[..end].to_string();
+    c.at += end + 1;
+    c.skip_spaces();
+    let close = closes
+        .iter()
+        .find(|close| c.rest().starts_with(**close))
+        .ok_or_else(|| unclosed(c))?;
+    if consume {
         c.at += close.len();
-        quoted
-    } else {
-        let (end, close) = closes
-            .iter()
-            .filter_map(|close| c.rest().find(close).map(|end| (end, close)))
-            .min()
-            .ok_or_else(|| unclosed(c))?;
-        let plain = c.rest()[..end].trim().to_string();
-        c.at += end + close.len();
-        plain
-    };
-    if found.starts_with('`') {
+    }
+    if inner.starts_with('`') {
         return Err(c.error("Markdown strings are not supported"));
     }
+    Ok(Some(inner))
+}
+
+/// Text up to the first of `closes`, which is consumed; quotes around it are dropped.
+fn text(c: &mut Cursor, closes: &[&str], column: usize) -> Result<Vec<String>> {
+    let unclosed = |c: &Cursor| c.error(&format!("the shape at column {column} is not closed"));
+    let from = c.at;
+    let found = match read_quoted(c, closes, true, unclosed)? {
+        Some(quoted) => quoted,
+        None => {
+            let (end, close) = closes
+                .iter()
+                .filter_map(|close| c.rest().find(close).map(|end| (end, close)))
+                .min()
+                .ok_or_else(|| unclosed(c))?;
+            let plain = c.rest()[..end].trim().to_string();
+            c.at += end + close.len();
+            if plain.starts_with('`') {
+                return Err(c.error("Markdown strings are not supported"));
+            }
+            plain
+        }
+    };
     if found.contains('\t') {
         return Err(c.error("text holds a tab"));
     }
@@ -778,7 +807,7 @@ fn text(c: &mut Cursor, closes: &[&str], column: usize) -> Result<String> {
 }
 
 /// A link at the cursor: its text, arrowheads at its end and start, and length in ranks.
-fn link(c: &mut Cursor) -> Result<(Option<String>, bool, bool, usize)> {
+fn link(c: &mut Cursor) -> Result<(Vec<String>, bool, bool, usize)> {
     let column = c.at + 1;
     let not_a_link =
         |c: &Cursor| c.error(&format!("expected a link such as --> at column {column}"));
@@ -830,28 +859,36 @@ fn link(c: &mut Cursor) -> Result<(Option<String>, bool, bool, usize)> {
     let after = c.at;
     c.skip_spaces();
     if c.eat("|") {
-        let end = c
-            .rest()
-            .find('|')
-            .ok_or_else(|| c.error(&format!("the link text at column {} is not closed", c.at)))?;
+        let pipe = c.at;
+        let unclosed =
+            |c: &Cursor| c.error(&format!("the link text at column {pipe} is not closed"));
+        let found = match read_quoted(c, &["|"], true, unclosed)? {
+            Some(quoted) => quoted,
+            None => {
+                let end = c.rest().find('|').ok_or_else(|| unclosed(c))?;
+                let plain = c.rest()[..end].trim().to_string();
+                c.at += end + 1;
+                plain
+            }
+        };
         if text.is_some() {
             return Err(c.error("a link has text twice"));
         }
-        text = Some(c.rest()[..end].trim().to_string());
-        c.at += end + 1;
+        text = Some(found);
     } else {
         c.at = after;
-    }
-    if text
-        .as_deref()
-        .is_some_and(|t| t.is_empty() || t.contains('\t'))
-    {
-        return Err(c.error("link text must hold printable characters and no tab"));
     }
     if tail && !head {
         return Err(start_only(c));
     }
-    let text = text.map(|t| drawn(c, &t, column - 1)).transpose()?;
+    let text = match text {
+        Some(t) => (!t.contains('\t'))
+            .then(|| drawn(c, &t, column - 1))
+            .transpose()?
+            .filter(|lines| !lines.iter().all(String::is_empty))
+            .ok_or_else(|| c.error("link text must hold printable characters and no tab"))?,
+        None => Vec::new(),
+    };
     Ok((text, head, tail, length))
 }
 
@@ -866,9 +903,15 @@ fn text_link(c: &mut Cursor, kind: u8, column: usize) -> Result<(Option<String>,
         "--"
     };
     let unclosed = |c: &Cursor| c.error(&format!("the link text at column {column} is not closed"));
-    let end = c.rest().find(mark).ok_or_else(|| unclosed(c))?;
-    let text = c.rest()[..end].trim().to_string();
-    c.at += end;
+    let text = match read_quoted(c, &[mark], false, unclosed)? {
+        Some(quoted) => quoted,
+        None => {
+            let end = c.rest().find(mark).ok_or_else(|| unclosed(c))?;
+            let plain = c.rest()[..end].trim().to_string();
+            c.at += end;
+            plain
+        }
+    };
     let (head, length) = if kind == b'.' {
         let dots = c.run(b'.');
         c.at += 1;

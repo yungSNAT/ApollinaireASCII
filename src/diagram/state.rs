@@ -259,7 +259,7 @@ impl Reader {
             return Ok(());
         }
         if let Some((left, right)) = stmt.split_once("-->")
-            && !(first == "state" && left.contains('{'))
+            && !(first == "state" && left.contains(['{', '"']))
         {
             return self.transition(number, left, right);
         }
