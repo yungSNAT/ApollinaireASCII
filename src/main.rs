@@ -261,7 +261,8 @@ enum Command {
         /// `classDiagram`, `erDiagram`, `gantt`, `pie`, `gitGraph`, `timeline`, `journey`,
         /// `mindmap`, `block`, `block-beta` or `architecture-beta`), a Markdown document with
         /// `--markdown`, or `-` for stdin.
-        input: PathBuf,
+        #[arg(required_unless_present = "capabilities")]
+        input: Option<PathBuf>,
         /// Fit the diagram within this many columns (1 to 512) by reflowing or wrapping text.
         #[arg(long)]
         max_width: Option<usize>,
@@ -271,6 +272,10 @@ enum Command {
         /// Render the longest valid prefix of a streaming or truncated Mermaid diagram and emit parse warnings to stderr.
         #[arg(long)]
         best_effort: bool,
+        /// Print the diagram families this command reads, with the first-statement keywords that
+        /// select each, as JSON, and read no input.
+        #[arg(long, exclusive = true)]
+        capabilities: bool,
     },
     /// Convert images, animated GIFs or video files to text, from files or https:// URLs.
     Image {
@@ -692,12 +697,26 @@ fn run(args: Args) -> Result<()> {
         } => Animation::still(diagram::table(&read_text(&input)?, separator, rules)?),
         Command::Tree { input } => Animation::still(diagram::tree(&read_text(&input)?)?),
         Command::Diagram {
+            capabilities: true, ..
+        } => {
+            let families: Vec<_> = diagram::mermaid_families()
+                .map(|(name, keywords)| serde_json::json!({"name": name, "keywords": keywords}))
+                .collect();
+            let capabilities = serde_json::json!({
+                "version": env!("CARGO_PKG_VERSION"),
+                "families": families,
+            });
+            return emit(format!("{capabilities}\n").as_bytes());
+        }
+        Command::Diagram {
             input,
             max_width,
             markdown,
             best_effort,
+            capabilities: false,
         } => {
-            let source = read_text(&input)?;
+            let source =
+                read_text(&input.expect("clap requires the input without --capabilities"))?;
             if markdown {
                 if args.export.format.is_some() || args.export.frame.is_some() {
                     return Err(

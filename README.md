@@ -119,7 +119,7 @@ Jan | ###############............... 10.0
 Feb | ############################## 20.0
 ```
 
-ApollinaireASCII v0.7.0 supports 19 Mermaid diagram kinds: flowcharts, sequence, state, class and entity relationship diagrams, Gantt and pie charts, Git graphs, timelines, user journeys, mindmaps, block and architecture diagrams, quadrant charts (`quadrantChart`), XY charts (`xychart-beta` or `xychart`), kanban boards (`kanban`), treemaps (`treemap-beta` or `treemap`), packet diagrams (`packet-beta` or `packet`) and tree views (`treeView-beta`).
+ApollinaireASCII v0.7.0 supports 19 Mermaid diagram kinds: flowcharts, sequence, state, class and entity relationship diagrams, Gantt and pie charts, Git graphs, timelines, user journeys, mindmaps, block and architecture diagrams, quadrant charts (`quadrantChart`), XY charts (`xychart-beta` or `xychart`), kanban boards (`kanban`), treemaps (`treemap-beta` or `treemap`), packet diagrams (`packet-beta` or `packet`) and tree views (`treeView-beta`). Scripts and agents can run `apollinaire diagram --capabilities` to get the version and each family with the keywords that select it, as JSON, without sending any input.
 
 ## Use the library
 

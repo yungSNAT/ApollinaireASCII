@@ -841,8 +841,9 @@ mod tests {
         "claude-hook",
     ];
     /// Arguments no tool takes: files and directories, which the server never names, and
-    /// `font_index`, which picks a font in a font file.
+    /// `font_index`, which picks a font in a font file, and `capabilities`, which takes no input.
     const NOT_TAKEN: &[&str] = &[
+        "capabilities",
         "output",
         "output_dir",
         "font_file",

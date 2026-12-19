@@ -2317,3 +2317,55 @@ fn exit_codes_match_the_skill() {
     assert_eq!(drawn.status.code(), Some(0));
     assert!(!drawn.stdout.is_empty() && drawn.stderr.is_empty());
 }
+
+/// `diagram --capabilities` lists exactly the families the dispatcher reads, as JSON, and
+/// reads no input.
+#[test]
+fn diagram_capabilities_lists_the_dispatched_families_without_reading_input() {
+    use serde_json::Value;
+    let listed = Command::new(env!("CARGO_BIN_EXE_apollinaire"))
+        .args(["diagram", "--capabilities"])
+        .stdin(std::process::Stdio::null())
+        .output()
+        .unwrap();
+    assert!(listed.status.success(), "{}", text(&listed.stderr));
+    assert!(listed.stderr.is_empty());
+    let json: Value = serde_json::from_slice(&listed.stdout).unwrap();
+    let keys = |value: &Value| {
+        value
+            .as_object()
+            .unwrap()
+            .keys()
+            .cloned()
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(keys(&json), ["families", "version"]);
+    assert_eq!(json["version"], env!("CARGO_PKG_VERSION"));
+    let families = json["families"].as_array().unwrap();
+    let expected: Vec<_> = apollinaire_ascii::diagram::mermaid_families().collect();
+    assert_eq!(families.len(), expected.len());
+    for (family, (name, keywords)) in families.iter().zip(expected) {
+        assert_eq!(keys(family), ["keywords", "name"]);
+        assert_eq!(family["name"], name);
+        assert_eq!(family["keywords"], serde_json::json!(keywords));
+        for keyword in keywords {
+            if let Err(error) = apollinaire_ascii::diagram::mermaid(keyword) {
+                assert!(
+                    !error.contains("a Mermaid diagram starts with"),
+                    "{keyword}: {error}"
+                );
+            }
+        }
+    }
+    // It takes no input, file or other option.
+    for args in [
+        &["diagram", "--capabilities", "chart.mmd"][..],
+        &["diagram", "--capabilities", "--markdown"],
+        &["--format", "json", "diagram", "--capabilities"],
+    ] {
+        let refused = cli(args);
+        assert_eq!(refused.status.code(), Some(2), "{args:?}");
+        assert!(refused.stdout.is_empty(), "{args:?}");
+    }
+    assert_eq!(cli(&["diagram"]).status.code(), Some(2));
+}
