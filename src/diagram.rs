@@ -1391,10 +1391,9 @@ mod family_tests {
             .filter_map(|line| line.strip_prefix("mod ")?.strip_suffix(';'))
             .filter(|name| !HELPERS.contains(name))
             .collect();
-        let names: Vec<_> = mermaid_families().map(|(name, _)| name).collect();
-        let mut sorted = names.clone();
-        sorted.sort_unstable();
-        assert_eq!(modules, sorted);
+        let mut names: Vec<_> = mermaid_families().map(|(name, _)| name).collect();
+        names.sort_unstable();
+        assert_eq!(modules, names);
         let start = source.find("pub(crate) fn mermaid_fitted(").unwrap();
         let body = &source[start..start + source[start..].find("\n}\n").unwrap()];
         assert_eq!(body.matches("_fitted(source, max_width)").count(), 3);
@@ -1402,7 +1401,10 @@ mod family_tests {
             let row = format!("(\"{name}\", &[");
             let line = source.lines().find(|line| line.contains(&row)).unwrap();
             assert!(line.contains(&format!("], {name}::")), "{line}");
-            assert!(KINDS.contains(&format!(" {},", words[0])) || KINDS.ends_with(words[0]));
+            assert!(
+                KINDS.split([' ', ',']).any(|word| word == words[0]),
+                "{name}"
+            );
         }
     }
 }

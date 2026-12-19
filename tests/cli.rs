@@ -2332,12 +2332,9 @@ fn diagram_capabilities_lists_the_dispatched_families_without_reading_input() {
     assert!(listed.stderr.is_empty());
     let json: Value = serde_json::from_slice(&listed.stdout).unwrap();
     let keys = |value: &Value| {
-        value
-            .as_object()
-            .unwrap()
-            .keys()
-            .cloned()
-            .collect::<Vec<_>>()
+        let mut keys: Vec<_> = value.as_object().unwrap().keys().cloned().collect();
+        keys.sort_unstable();
+        keys
     };
     assert_eq!(keys(&json), ["families", "version"]);
     assert_eq!(json["version"], env!("CARGO_PKG_VERSION"));
@@ -2361,7 +2358,7 @@ fn diagram_capabilities_lists_the_dispatched_families_without_reading_input() {
     for args in [
         &["diagram", "--capabilities", "chart.mmd"][..],
         &["diagram", "--capabilities", "--markdown"],
-        &["--format", "json", "diagram", "--capabilities"],
+        &["diagram", "--capabilities", "--format", "json"],
     ] {
         let refused = cli(args);
         assert_eq!(refused.status.code(), Some(2), "{args:?}");
