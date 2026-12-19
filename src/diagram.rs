@@ -1380,8 +1380,8 @@ mod family_tests {
     use super::*;
 
     /// Every diagram module is a family in `FAMILIES`, apart from the shared helpers, and the
-    /// dispatcher calls no renderer outside it but the 2 timeline fallbacks and the flowchart one, so a
-    /// parser cannot be added without being listed.
+    /// dispatcher calls no renderer outside it but the 2 timeline fallbacks and the flowchart
+    /// one, so a parser cannot be added without being listed.
     #[test]
     fn every_parser_is_a_listed_family() {
         const HELPERS: &[&str] = &["graph", "grid", "markdown"];
