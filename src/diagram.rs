@@ -1380,7 +1380,7 @@ mod family_tests {
     use super::*;
 
     /// Every diagram module is a family in `FAMILIES`, apart from the shared helpers, and the
-    /// dispatcher calls no renderer outside it but the timeline and flowchart fallbacks, so a
+    /// dispatcher calls no renderer outside it but the 2 timeline fallbacks and the flowchart one, so a
     /// parser cannot be added without being listed.
     #[test]
     fn every_parser_is_a_listed_family() {
@@ -1397,7 +1397,7 @@ mod family_tests {
         assert_eq!(modules, sorted);
         let start = source.find("pub(crate) fn mermaid_fitted(").unwrap();
         let body = &source[start..start + source[start..].find("\n}\n").unwrap()];
-        assert_eq!(body.matches("_fitted(source, max_width)").count(), 2);
+        assert_eq!(body.matches("_fitted(source, max_width)").count(), 3);
         for (name, words) in mermaid_families() {
             let row = format!("(\"{name}\", &[");
             let line = source.lines().find(|line| line.contains(&row)).unwrap();
