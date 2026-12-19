@@ -253,13 +253,10 @@ enum Command {
         /// Text with one node per line, or `-` for stdin. Deeper indentation makes a child.
         input: PathBuf,
     },
-    /// Lay out a Mermaid flowchart, sequence, state, class, ER, block or architecture diagram,
-    /// Gantt or pie chart, Git graph, timeline, user journey or mindmap as ASCII: the subset
-    /// docs/CLI.md lists.
+    /// Lay out a Mermaid diagram as ASCII: the subset docs/CLI.md lists. `--capabilities` lists
+    /// the diagram families and the keywords that select them.
     Diagram {
-        /// A Mermaid diagram (`flowchart`, `graph`, `sequenceDiagram`, `stateDiagram-v2`,
-        /// `classDiagram`, `erDiagram`, `gantt`, `pie`, `gitGraph`, `timeline`, `journey`,
-        /// `mindmap`, `block`, `block-beta` or `architecture-beta`), a Markdown document with
+        /// A Mermaid diagram of a family `--capabilities` lists, a Markdown document with
         /// `--markdown`, or `-` for stdin.
         #[arg(required_unless_present = "capabilities")]
         input: Option<PathBuf>,
@@ -699,6 +696,12 @@ fn run(args: Args) -> Result<()> {
         Command::Diagram {
             capabilities: true, ..
         } => {
+            // A global option given before `diagram` escapes clap's `exclusive` check.
+            if let Err(error) = no_export(&args.export, "diagram --capabilities") {
+                Args::command()
+                    .error(clap::error::ErrorKind::ArgumentConflict, error)
+                    .exit();
+            }
             let families: Vec<_> = diagram::mermaid_families()
                 .map(|(name, keywords)| serde_json::json!({"name": name, "keywords": keywords}))
                 .collect();

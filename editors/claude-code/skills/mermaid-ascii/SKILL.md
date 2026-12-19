@@ -23,6 +23,8 @@ Use `apollinaire` to render Mermaid diagrams to pure printable ASCII (bytes 32 t
 - Block diagrams (`block` and `block-beta`), drawn as nested column grids and links
 - Architecture diagrams (`architecture-beta`), drawn as grouped services, junctions and directional links
 
+Run `apollinaire diagram --capabilities` to see every supported family and the keywords that select it, as JSON.
+
 ## Commands
 
 Render a single diagram from stdin within a column budget (1 to 512):

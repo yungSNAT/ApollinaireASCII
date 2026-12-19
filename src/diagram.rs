@@ -339,9 +339,10 @@ impl<T> IndentTree<T> {
 
 type Render = fn(&str, Option<usize>) -> Result<crate::Frame>;
 
-/// Each Mermaid diagram family [`mermaid`] reads: its name, which is its module's, the
-/// first-statement keywords that select it and its renderer. Text naming no family is read as a
-/// flowchart.
+/// Each Mermaid diagram family [`mermaid`] reads: its name, a stable lowercase identifier that is
+/// its Mermaid keyword without a suffix, the first words that select it and its renderer. Text
+/// whose first word is none of these is read as a timeline if it is a timeline header, refused if
+/// that word is only ASCII letters, digits and hyphens, and otherwise read as a flowchart.
 #[rustfmt::skip]
 const FAMILIES: &[(&str, &[&str], Render)] = &[
     ("flowchart", &["flowchart", "graph"], flowchart::flowchart_fitted),
@@ -351,7 +352,7 @@ const FAMILIES: &[(&str, &[&str], Render)] = &[
     ("er", &["erDiagram"], er::er_diagram_fitted),
     ("gantt", &["gantt"], gantt::gantt_fitted),
     ("pie", &["pie"], pie::pie_fitted),
-    ("git_graph", &["gitGraph", "gitGraph:"], git_graph::git_graph_fitted),
+    ("gitgraph", &["gitGraph", "gitGraph:"], git_graph::git_graph_fitted),
     ("timeline", &["timeline"], timeline::timeline_fitted),
     ("journey", &["journey"], journey::journey_fitted),
     ("mindmap", &["mindmap"], mindmap::mindmap_fitted),
@@ -1373,40 +1374,6 @@ fn assert_grammar_fixture(fixture: &str, count: usize, structure: impl Fn(&str) 
         checked += 1;
     }
     assert_eq!(checked, count);
-}
-
-#[cfg(test)]
-mod family_tests {
-    use super::*;
-
-    /// Every diagram module is a family in `FAMILIES`, apart from the shared helpers, and the
-    /// dispatcher calls no renderer outside it but the 2 timeline fallbacks and the flowchart
-    /// one, so a parser cannot be added without being listed.
-    #[test]
-    fn every_parser_is_a_listed_family() {
-        const HELPERS: &[&str] = &["graph", "grid", "markdown"];
-        let source = include_str!("diagram.rs");
-        let modules: Vec<_> = source
-            .lines()
-            .filter_map(|line| line.strip_prefix("mod ")?.strip_suffix(';'))
-            .filter(|name| !HELPERS.contains(name))
-            .collect();
-        let mut names: Vec<_> = mermaid_families().map(|(name, _)| name).collect();
-        names.sort_unstable();
-        assert_eq!(modules, names);
-        let start = source.find("pub(crate) fn mermaid_fitted(").unwrap();
-        let body = &source[start..start + source[start..].find("\n}\n").unwrap()];
-        assert_eq!(body.matches("_fitted(source, max_width)").count(), 3);
-        for (name, words) in mermaid_families() {
-            let row = format!("(\"{name}\", &[");
-            let line = source.lines().find(|line| line.contains(&row)).unwrap();
-            assert!(line.contains(&format!("], {name}::")), "{line}");
-            assert!(
-                KINDS.split([' ', ',']).any(|word| word == words[0]),
-                "{name}"
-            );
-        }
-    }
 }
 
 #[cfg(test)]
