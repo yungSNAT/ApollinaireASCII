@@ -158,6 +158,45 @@ jobs:
       - name: Run the tests with line coverage
         if: runner.os == 'Linux'
         run: cargo llvm-cov --locked --lcov --output-path coverage-rust.lcov
+      # The shared coverage reader imports one artifact, coverage-rust. Include
+      # the formula's Ruby line counts in it so formula-only changes are measured.
+      - name: Get the tap's formula coverage helpers
+        if: runner.os == 'Linux'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: yungSNAT/homebrew-tap
+          ref: d85ad96351166735104c5c61cf04643e18444f06
+          path: .tap-coverage
+          sparse-checkout: .github/coverage
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Measure the formula on all 4 targets and test the Linux install
+        if: runner.os == 'Linux'
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: 1
+          HOMEBREW_NO_ANALYTICS: 1
+        run: |
+          eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
+          helpers="$GITHUB_WORKSPACE/.tap-coverage/.github/coverage"
+          version=$(sed -nE 's/^  version "([0-9]+\.[0-9]+\.[0-9]+)"$/\1/p' Formula/apollinaire.rb)
+          test -n "$version"
+          curl --proto '=https' --tlsv1.2 -fsSL "https://github.com/$GITHUB_REPOSITORY/releases/download/v$version/apollinaire.rb" |
+            cmp - Formula/apollinaire.rb
+          brew tap-new --no-git yungsnat/tap
+          cp Formula/apollinaire.rb "$(brew --repository yungsnat/tap)/Formula/"
+          brew trust yungsnat/tap
+          cache=$(brew --cache)
+          mkdir -p "$cache"
+          mkdir "$cache/formula-coverage"
+          for os in macos linux; do
+            for arch in arm intel; do
+              brew ruby -- "$helpers/assets.rb" "$os" "$arch" apollinaire
+            done
+          done
+          brew ruby -- "$helpers/run.rb" install yungsnat/tap/apollinaire
+          brew ruby -- "$helpers/run.rb" test yungsnat/tap/apollinaire
+          brew ruby -- "$helpers/report.rb" "$RUNNER_TEMP/formula.lcov"
+          cat "$RUNNER_TEMP/formula.lcov" >> coverage-rust.lcov
       - name: Keep the coverage report for the Codecov upload
         if: runner.os == 'Linux'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
