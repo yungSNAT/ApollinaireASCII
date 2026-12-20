@@ -1,27 +1,27 @@
 class Apollinaire < Formula
   desc "Static art, block lettering and animation as real ASCII text"
   homepage "https://yungsnat.github.io/ApollinaireASCII/"
-  version "0.8.0"
+  version "0.9.0"
   license "MIT"
 
   on_macos do
     on_arm do
-      url "https://github.com/yungSNAT/ApollinaireASCII/releases/download/v0.8.0/apollinaire-v0.8.0-aarch64-apple-darwin.tar.gz"
-      sha256 "8da6880833448c50e47ddbf2ef099af62986ab54adc68fbc4fe4844f21f5fc3f"
+      url "https://github.com/yungSNAT/ApollinaireASCII/releases/download/v0.9.0/apollinaire-v0.9.0-aarch64-apple-darwin.tar.gz"
+      sha256 "0a881caae7f0e02238b9a5deb14b90b41903aee0ab150697ab63e8520f5d6146"
     end
     on_intel do
-      url "https://github.com/yungSNAT/ApollinaireASCII/releases/download/v0.8.0/apollinaire-v0.8.0-x86_64-apple-darwin.tar.gz"
-      sha256 "cfa8def64ab45cbdb69258687f8a96fe6e30199f8051b1bc48d1edad96358dd0"
+      url "https://github.com/yungSNAT/ApollinaireASCII/releases/download/v0.9.0/apollinaire-v0.9.0-x86_64-apple-darwin.tar.gz"
+      sha256 "ca66e81b1854ade6ba3a57d79cafece017a6b6b3038956c42758da7ee0d69aed"
     end
   end
   on_linux do
     on_arm do
-      url "https://github.com/yungSNAT/ApollinaireASCII/releases/download/v0.8.0/apollinaire-v0.8.0-aarch64-unknown-linux-musl.tar.gz"
-      sha256 "7a16bf8278c7afe0acf1c5590c761b3212cda6c19452f8c38f2fbe9530f28cf0"
+      url "https://github.com/yungSNAT/ApollinaireASCII/releases/download/v0.9.0/apollinaire-v0.9.0-aarch64-unknown-linux-musl.tar.gz"
+      sha256 "8c8176a47003e329adc3650185d37ffa7b179e743a72858f389c576d4edba227"
     end
     on_intel do
-      url "https://github.com/yungSNAT/ApollinaireASCII/releases/download/v0.8.0/apollinaire-v0.8.0-x86_64-unknown-linux-musl.tar.gz"
-      sha256 "66275aa3da28e98822fc923b72ba8d5590143ad6fe184a28b8e026ba8f82155b"
+      url "https://github.com/yungSNAT/ApollinaireASCII/releases/download/v0.9.0/apollinaire-v0.9.0-x86_64-unknown-linux-musl.tar.gz"
+      sha256 "936668ea1be2dd2c531e2259a35a99c93f70b113d7528f328ab000c4420eae34"
     end
   end
 
