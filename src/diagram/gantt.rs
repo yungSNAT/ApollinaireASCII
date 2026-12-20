@@ -31,7 +31,9 @@ const DEFAULT_WIDTH: usize = 100;
 /// - `title`, `section` and tasks written `Name : metadata`, where the metadata is optional
 ///   tags (`done`, `active`, `crit`, `milestone`), then an optional id, an optional start (a date
 ///   or `after id ...`) and an end (a date, a length such as `3d`, `20h`, `2w` or `1M`, or
-///   `until id ...`). A task without a start begins where the task before it ends.
+///   `until id ...`). A task without a start begins where the task before it ends. As in
+///   Mermaid, an end date is read only when a `dateFormat` line is written; without one the
+///   task ends at its start.
 /// - `dateFormat` reads dates written with `YYYY`, `MM`, `DD`, `HH`, `mm` and `ss` (default
 ///   `YYYY-MM-DD`); `axisFormat` labels the axis with `%Y`, `%y`, `%m`, `%d`, `%e`, `%H`, `%M`,
 ///   `%S`, `%b`, `%B`, `%a`, `%A` and `%%` (default `%Y-%m-%d`).
