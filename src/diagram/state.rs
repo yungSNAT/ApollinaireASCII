@@ -142,6 +142,10 @@ impl Reader {
             let side = if side.is_empty() { "start" } else { "end" };
             let owner = self.owner().unwrap_or_else(|| "root".into());
             self.pseudo.insert(format!("{owner}_{side}"));
+        } else if key == "root" {
+            return Err(format!(
+                "Line {number}: Mermaid keeps the id root for the diagram itself, so it draws no state named root and gives a [*] inside it the top level's id; name the state another way"
+            ));
         } else {
             let here = self.owner();
             let home = self.homes.entry(key.to_owned()).or_insert(here.clone());

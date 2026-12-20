@@ -293,6 +293,12 @@ fn front_matter_is_read_only_in_its_grammar() {
             "trunk",
         ),
         (format!("note:\n  a\n      \n  b\n{}", block("trunk")), "trunk"),
+        // cleanupText rewrites only `="text"` inside a tag, so a tag without one is text.
+        (format!("description: >-\n  see <br> and <b>bold</b>\n{}", block("trunk")), "trunk"),
+        (format!("note:\n  see <b>x</b>\n{}", block("trunk")), "trunk"),
+        (format!("note: >\n  <a b='c'> and x=\"y\"\n{}", block("trunk")), "trunk"),
+        (format!("note: >\n  <a b=\"c>d\"\n{}", block("trunk")), "trunk"),
+        ("# <a\nconfig:\n  gitGraph:\n    mainBranchName: \"x\" # >".into(), "x"),
     ];
     let refused: Vec<(String, usize, &str)> = vec![
         // Round 8 and round 9 inputs, verbatim (the reviewer's c01 to c19, c22, c24 and c30).
@@ -327,7 +333,9 @@ fn front_matter_is_read_only_in_its_grammar() {
         ("---\nconfig:\n  gitGraph:\n    mainBranchName: a#59;b\n---\ngitGraph\n  commit\n".into(), 4, PLAIN),
         ("---\nconfig:\n  gitGraph:\n    mainBranchName: trunk\u{a0}\n---\ngitGraph\n  commit\n".into(), 4, PLAIN),
         // The rewrite runs from a `<word` on one line to a `>` on a later one.
-        ("---\n# <a\nconfig:\n  gitGraph:\n    mainBranchName: \"x\" # >\n---\ngitGraph\n  commit\n".into(), 2, NOT_READ),
+        ("---\n# <a b=\"c\nconfig:\n  gitGraph:\n    mainBranchName: \"x\" # >\n---\ngitGraph\n  commit\n".into(), 5, NOT_READ),
+        // A `"` after the front matter could close a `="` in it.
+        ("---\nnote: >\n  <a b=\"c\n---\ngitGraph\n  commit tag: \"v1\"\n".into(), 3, NOT_READ),
     ];
     let wrapped: Vec<(String, usize, &str)> = vec![
         // Round 8's null, boolean and number values, and other values not read as text.
@@ -379,7 +387,7 @@ fn front_matter_is_read_only_in_its_grammar() {
         ("a: 1\t".into(), 2, NOT_READ),
         ("a: x\u{2028}y".into(), 2, NOT_READ),
         // Block scalars refused: a tab, a header outside `|` or `>` with at most one chomping
-        // indicator and one indentation indicator of 1 to 9 and a comment, a `<word` inside, a
+        // indicator and one indentation indicator of 1 to 9 and a comment, a quoted tag attribute inside, a
         // blank line deeper than the text after it, a line between the key's indent and the
         // text's, a block mainBranchName or title.
         (format!("note: |\n  a\tb\n{}", block("trunk")), 3, NOT_READ),
@@ -405,14 +413,17 @@ fn front_matter_is_read_only_in_its_grammar() {
         ),
         ("config:\n  note: >\n      a\n    b: 1".into(), 5, NOT_READ),
         (
-            format!("description: >\n  see <b>bold</b>\n{}", block("trunk")),
+            format!(
+                "description: >\n  see <b class=\"k\">bold</b>\n{}",
+                block("trunk")
+            ),
             3,
             NOT_READ,
         ),
         ("note: >\nnext: 1\n  x: 2".into(), 4, NOT_READ),
         // Plain scalars over several lines refused: a line after a mapping's first key, a line
         // holding `: ` or ` #` or ending in `:`, or starting as a plain scalar may not, a tab or
-        // a `<word`, and mainBranchName or a top-level title written so.
+        // a quoted tag attribute, and mainBranchName or a top-level title written so.
         (
             format!("note:\n  a: b\n  plain\n{}", block("trunk")),
             4,
@@ -451,7 +462,7 @@ fn front_matter_is_read_only_in_its_grammar() {
         (format!("note:\n  a b:\n{}", block("trunk")), 3, NOT_READ),
         (format!("note:\n  a\tb\n{}", block("trunk")), 3, NOT_READ),
         (
-            format!("note:\n  see <b>x</b>\n{}", block("trunk")),
+            format!("note:\n  see <b id=\"x\">x</b>\n{}", block("trunk")),
             3,
             NOT_READ,
         ),

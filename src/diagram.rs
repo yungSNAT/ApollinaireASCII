@@ -838,8 +838,9 @@ fn front_matter_indent(line: &str) -> Option<&str> {
 /// `JSON_SCHEMA`. This reader accepts only the grammar below, which js-yaml reads the same way,
 /// and refuses the front matter at the first line outside it, naming the line:
 /// - Every line holds only printable characters: no tab or other control character, and none of
-///   U+0085, U+2028, U+2029, U+FEFF, U+FFFE and U+FFFF; and no `<` before a letter, digit or
-///   `_`, since Mermaid's `cleanupText` rewrites the quotes in such a tag first.
+///   U+0085, U+2028, U+2029, U+FEFF, U+FFFE and U+FFFF; and no `="` and `"` after a `<` before
+///   a letter, digit or `_` and before the next `>`, over lines, since Mermaid's `cleanupText`
+///   rewrites the quotes in such a tag first.
 /// - A line is blank, a comment (`#` after any spaces), `---` unindented as the body's first
 ///   line (a document start), or `key:` or `key: value` after spaces, each with at most a comment
 ///   (` #` onwards) after it.
@@ -909,6 +910,8 @@ fn front_matter<'a, I: Iterator<Item = (usize, &'a str)> + Clone>(
     let mut block: Option<(usize, Option<usize>, usize)> = None;
     // The indent of the key of an open plain scalar over several lines.
     let mut plain = None;
+    // Inside a tag `cleanupText` may rewrite: the line of a `="` waiting for its `"`, if any.
+    let mut tag = None;
     // The body runs to the first closing line past its first line, which `last` guarantees.
     let mut first = true;
     let body = lines.take_while(|&(_, text)| std::mem::take(&mut first) || !closes(text));
@@ -919,7 +922,7 @@ fn front_matter<'a, I: Iterator<Item = (usize, &'a str)> + Clone>(
         let line = text.strip_prefix(indent).unwrap_or(text);
         // Mermaid's cleanupText rewrites `="..."` after a `<word` (to a `>`, across lines)
         // before the YAML is read, so no such text is read.
-        if !line.chars().all(yaml_printable) || html_tag(line) {
+        if !line.chars().all(yaml_printable) || rewritten(number, line, &mut tag) {
             return Err(not_read());
         }
         let content = line.trim_start_matches(' ');
@@ -1043,13 +1046,36 @@ fn front_matter<'a, I: Iterator<Item = (usize, &'a str)> + Clone>(
             }
         }
     }
-    Ok(())
+    // A `"` after the front matter would close the `="`.
+    match tag {
+        Some(Some(number)) => Err(format!(
+            "Line {number}: front matter is read only as block key: value lines"
+        )),
+        _ => Ok(()),
+    }
 }
 
-/// Whether a line holds `<` and a word character, which Mermaid's cleanupText reads as a tag.
-fn html_tag(line: &str) -> bool {
-    line.match_indices('<')
-        .any(|(at, _)| line[at + 1..].starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_'))
+/// Whether Mermaid's cleanupText, which turns each `="text"` between a `<word` and the next
+/// `>` into `='text'`, may change line `number`, whether or not a `>` comes. `tag` carries over
+/// lines: `Some` inside a tag, holding the line of a `="` whose `"` has not come.
+fn rewritten(number: usize, line: &str, tag: &mut Option<Option<usize>>) -> bool {
+    let bytes = line.as_bytes();
+    let mut at = 0;
+    while let Some(&byte) = bytes.get(at) {
+        let next = bytes.get(at + 1).copied().unwrap_or_default();
+        match (*tag, byte) {
+            (None, b'<') if next.is_ascii_alphanumeric() || next == b'_' => *tag = Some(None),
+            (Some(_), b'>') => *tag = None,
+            (Some(None), b'=') if next == b'"' => {
+                *tag = Some(Some(number));
+                at += 1;
+            }
+            (Some(Some(_)), b'"') => return true,
+            _ => {}
+        }
+        at += 1;
+    }
+    false
 }
 
 /// Whether js-yaml reads a character in front matter as printable text.
