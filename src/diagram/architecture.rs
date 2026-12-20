@@ -36,6 +36,8 @@ pub(super) fn architecture_fitted(source: &str, max_width: Option<usize>) -> Res
     if source.len() > MAX_INPUT_BYTES {
         return Err("The architecture diagram exceeds the 16 MiB input limit".into());
     }
+    // The parse copies and sorts every line before it reads any, so the lines are counted first.
+    super::Budget::DEFAULT.check(source)?;
     let doc = parse::parse(source)?;
     layout::render_fitted(&doc, max_width)
 }

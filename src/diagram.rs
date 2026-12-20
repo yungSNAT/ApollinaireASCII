@@ -179,6 +179,67 @@ pub fn mermaid_best_effort(source: &str, max_width: Option<usize>) -> Result<Bes
     }
 }
 
+/// Limits on Mermaid text, which [`Budget::check`] applies before any parser reads it, so text
+/// too large to lay out is refused without being copied or parsed.
+#[derive(Debug, Clone, Copy)]
+pub struct Budget {
+    /// The most bytes of text.
+    pub max_bytes: usize,
+    /// The most statements: lines with text that are not `%%` comments.
+    pub max_statements: usize,
+}
+
+impl Budget {
+    /// The 16 MiB every renderer already takes, and 65,536 statements.
+    pub const DEFAULT: Self = Self {
+        max_bytes: crate::MAX_INPUT_BYTES,
+        max_statements: 65_536,
+    };
+
+    /// For untrusted or streamed text: 64 KiB and 1,024 statements, the most blocks a block
+    /// diagram or groups and services an architecture diagram draws.
+    pub const STRICT: Self = Self {
+        max_bytes: 64 * 1024,
+        max_statements: 1024,
+    };
+
+    /// Refuse `source` if it is over this budget: its size first, before any line is read, then
+    /// its statements, counting no further than the first one over.
+    ///
+    /// ```
+    /// use apollinaire_ascii::diagram::Budget;
+    /// assert!(Budget::STRICT.check("graph LR\n  A --> B").is_ok());
+    /// assert_eq!(
+    ///     Budget::STRICT.check(&"%%\n".repeat(30_000)).unwrap_err(),
+    ///     "The diagram is 90000 bytes, over the budget of 65536 bytes"
+    /// );
+    /// ```
+    pub fn check(&self, source: &str) -> Result<()> {
+        if source.len() > self.max_bytes {
+            return Err(format!(
+                "The diagram is {} bytes, over the budget of {} bytes",
+                source.len(),
+                self.max_bytes
+            ));
+        }
+        let mut statements = 0;
+        for (number, line) in numbered_lines(source) {
+            let line = line.trim();
+            if line.is_empty() || line.starts_with("%%") {
+                continue;
+            }
+            statements += 1;
+            if statements > self.max_statements {
+                return Err(format!(
+                    "Line {number}: statement {statements} is over the budget of {} statements",
+                    self.max_statements
+                ));
+            }
+        }
+        Ok(())
+    }
+}
+
 fn error_line_number(err: &str) -> Option<usize> {
     let rest = err.strip_prefix("Line ")?;
     let (digits, _) = rest.split_once(':')?;
@@ -669,13 +730,7 @@ fn mermaid_lines_with<'a>(
     mut setting: impl FnMut(usize, &[&'a str], &'a str) -> Result<()>,
     mut statement: impl FnMut(usize, &'a str) -> Result<()>,
 ) -> Result<()> {
-    // Lines end in `\n`, `\r\n` or a lone `\r`, as Mermaid's `cleanupText` makes each `\n`.
-    let mut raw = source
-        .split('\n')
-        .flat_map(|line| line.strip_suffix('\r').unwrap_or(line).split('\r'))
-        .enumerate()
-        .map(|(index, line)| (index + 1, line))
-        .peekable();
+    let mut raw = numbered_lines(source).peekable();
     // The first line with text may open one outer Markdown code fence, and the first line with
     // text after it (or the first line with text when there is none) may open front matter.
     skip_blank(&mut raw)?;
@@ -724,6 +779,16 @@ fn mermaid_lines_with<'a>(
     Err(format!(
         "The code block opened on line {opened} is not closed"
     ))
+}
+
+/// Each line with its number. Lines end in `\n`, `\r\n` or a lone `\r`, as Mermaid's
+/// `cleanupText` makes each `\n`.
+fn numbered_lines(source: &str) -> impl Iterator<Item = (usize, &str)> + Clone {
+    source
+        .split('\n')
+        .flat_map(|line| line.strip_suffix('\r').unwrap_or(line).split('\r'))
+        .enumerate()
+        .map(|(index, line)| (index + 1, line))
 }
 
 /// A line, refused with its line and column when it holds a byte outside printable ASCII other

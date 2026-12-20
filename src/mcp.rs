@@ -163,6 +163,7 @@ const TOOLS: &[Tool] = &[
             ("max_width", Integer),
             ("markdown", Boolean),
             ("best_effort", Boolean),
+            ("budget", Text),
         ],
         require: &[],
         content: Some(Content {

@@ -96,6 +96,26 @@ fn timeline_comment_tokens_render_through_the_cli_and_the_mcp_tool() {
     assert_eq!(returned(&replies[0]), (drawing, false));
 }
 
+#[test]
+fn the_diagram_tool_applies_the_cli_budget() {
+    let source = "graph LR\n  A --> B\n".to_owned() + &"  A\n".repeat(1023);
+    let message = "Line 1025: statement 1025 is over the budget of 1024 statements";
+    let output = cli(&["diagram", "--budget", "strict", "-"], source.as_bytes());
+    assert_eq!(
+        String::from_utf8(output.stderr).unwrap(),
+        format!("apollinaire: {message}\n")
+    );
+    let replies = serve(&[
+        call(1, "diagram", json!({"text": source, "budget": "strict"})),
+        call(2, "diagram", json!({"text": source})),
+    ]);
+    assert_eq!(returned(&replies[0]), (message.to_owned(), true));
+    assert_eq!(
+        returned(&replies[1]),
+        (printed(&["diagram", "-"], source.as_bytes()), false)
+    );
+}
+
 fn error(reply: &Value) -> (i64, &str) {
     (
         reply["error"]["code"].as_i64().unwrap(),
