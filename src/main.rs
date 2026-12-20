@@ -84,6 +84,13 @@ enum Layout {
     Fitted,
     Smush,
 }
+#[derive(Clone, Copy, ValueEnum)]
+enum BudgetName {
+    /// 16 MiB and 65,536 statements.
+    Default,
+    /// 64 KiB and 1,024 statements, for untrusted or streamed text.
+    Strict,
+}
 /// `tab` or one printable ASCII character.
 fn separator(value: &str) -> Result<u8> {
     match value.as_bytes() {
@@ -269,6 +276,10 @@ enum Command {
         /// Render the longest valid prefix of a streaming or truncated Mermaid diagram and emit parse warnings to stderr.
         #[arg(long)]
         best_effort: bool,
+        /// Refuse text over this budget before laying it out, even with --best-effort. A
+        /// statement is a line with text that is not a `%%` comment.
+        #[arg(long, value_enum, default_value = "default")]
+        budget: BudgetName,
         /// Print the diagram families this command reads, with the first-statement keywords that
         /// select each, as JSON, and read no input.
         #[arg(long, exclusive = true)]
@@ -716,10 +727,16 @@ fn run(args: Args) -> Result<()> {
             max_width,
             markdown,
             best_effort,
+            budget,
             capabilities: false,
         } => {
             let source =
                 read_text(&input.expect("clap requires the input without --capabilities"))?;
+            match budget {
+                BudgetName::Default => diagram::Budget::DEFAULT,
+                BudgetName::Strict => diagram::Budget::STRICT,
+            }
+            .check(&source)?;
             if markdown {
                 if args.export.format.is_some() || args.export.frame.is_some() {
                     return Err(
@@ -1612,6 +1629,7 @@ fn choices_keep_their_values_help_and_defaults() {
             "apollinaire text vertical [default] default | full | fitted | smush",
             &format!("apollinaire say style [plain] {border}"),
             "apollinaire table rules [header] header | every | none",
+            "apollinaire diagram budget [default] default=16 MiB and 65,536 statements | strict=64 KiB and 1,024 statements, for untrusted or streamed text",
             "apollinaire image hwaccel [] none=Decode frames in software | auto=Ask ffmpeg to pick an available hardware decoder, falling back to software if it fails",
             "apollinaire model spin [y] y=Upright, like a turntable | x=Head over heels | xy=Both at once",
             "apollinaire model light [top-left] top-left | top | front | left | right",
