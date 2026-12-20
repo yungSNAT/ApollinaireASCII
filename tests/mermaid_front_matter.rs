@@ -298,6 +298,9 @@ fn front_matter_is_read_only_in_its_grammar() {
         (format!("note:\n  see <b>x</b>\n{}", block("trunk")), "trunk"),
         (format!("note: >\n  <a b='c'> and x=\"y\"\n{}", block("trunk")), "trunk"),
         (format!("note: >\n  <a b=\"c>d\"\n{}", block("trunk")), "trunk"),
+        // A `<` before no word character opens no tag, and `=` without `"` starts no value.
+        (format!("note: >\n  1 < 2 x=\"y\" > z\n{}", block("trunk")), "trunk"),
+        (format!("note: >\n  <a b=c d\"e\"> f\n{}", block("trunk")), "trunk"),
         ("# <a\nconfig:\n  gitGraph:\n    mainBranchName: \"x\" # >".into(), "x"),
     ];
     let refused: Vec<(String, usize, &str)> = vec![
@@ -334,6 +337,7 @@ fn front_matter_is_read_only_in_its_grammar() {
         ("---\nconfig:\n  gitGraph:\n    mainBranchName: trunk\u{a0}\n---\ngitGraph\n  commit\n".into(), 4, PLAIN),
         // The rewrite runs from a `<word` on one line to a `>` on a later one.
         ("---\n# <a b=\"c\nconfig:\n  gitGraph:\n    mainBranchName: \"x\" # >\n---\ngitGraph\n  commit\n".into(), 5, NOT_READ),
+        ("---\nnote: >\n  <_a b=\"c\">\n---\ngitGraph\n  commit\n".into(), 3, NOT_READ),
         // A `"` after the front matter could close a `="` in it.
         ("---\nnote: >\n  <a b=\"c\n---\ngitGraph\n  commit tag: \"v1\"\n".into(), 3, NOT_READ),
     ];
