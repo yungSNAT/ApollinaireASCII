@@ -31,7 +31,9 @@ const DEFAULT_WIDTH: usize = 100;
 /// - `title`, `section` and tasks written `Name : metadata`, where the metadata is optional
 ///   tags (`done`, `active`, `crit`, `milestone`), then an optional id, an optional start (a date
 ///   or `after id ...`) and an end (a date, a length such as `3d`, `20h`, `2w` or `1M`, or
-///   `until id ...`). A task without a start begins where the task before it ends.
+///   `until id ...`). A task without a start begins where the task before it ends. As in
+///   Mermaid, an end date is read only when a `dateFormat` line is written; without one the
+///   task ends at its start.
 /// - `dateFormat` reads dates written with `YYYY`, `MM`, `DD`, `HH`, `mm` and `ss` (default
 ///   `YYYY-MM-DD`); `axisFormat` labels the axis with `%Y`, `%y`, `%m`, `%d`, `%e`, `%H`, `%M`,
 ///   `%S`, `%b`, `%B`, `%a`, `%A` and `%%` (default `%Y-%m-%d`).
@@ -69,7 +71,7 @@ pub(super) fn gantt_fitted(source: &str, max_width: Option<usize>) -> Result<Fra
     };
     super::mermaid_lines(source, |number, line| reader.line(number, line))?;
     if let Some(held) = &reader.held {
-        return Err(format!("Line {}: {}", held.line, held.hold.reason()));
+        return Err(format!("Line {}: {UNCLOSED}", held.line));
     }
     if !reader.started {
         return Err("A Gantt chart starts with gantt".into());
@@ -136,16 +138,6 @@ enum Hold {
     Word,
     /// Arguments in braces: only a line with a `}%%` can close the directive.
     Unclosed,
-}
-
-impl Hold {
-    /// The refusal when the text ends first.
-    fn reason(self) -> &'static str {
-        match self {
-            Self::Word => WORD_DIRECTIVE,
-            Self::Pending | Self::Unclosed => UNCLOSED,
-        }
-    }
 }
 
 /// Keywords, in lower case, whose values Mermaid's lexer ends at a `;`.
@@ -672,6 +664,11 @@ fn resolve(reader: &Reader) -> Result<Vec<(i64, i64, i64)>> {
             (Some(end), _) => end,
             (None, Some(Length::Fixed(length))) => start + length,
             (None, Some(Length::Months(months))) => add_months(start, months),
+            // With no dateFormat line Mermaid reads no end date, so the task ends at its start.
+            (None, None) if reader.date_format.0 == 0 => {
+                date(task, &task.end)?;
+                return Ok((start, start));
+            }
             (None, None) if written_iso(&task.end) => {
                 let end = date(task, &task.end)? + if reader.inclusive_end { DAY } else { 0 };
                 return Ok((end, end));

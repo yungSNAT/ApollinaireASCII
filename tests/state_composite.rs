@@ -129,6 +129,36 @@ fn a_state_named_as_the_id_of_a_star_state_in_the_diagram_is_refused() {
 }
 
 #[test]
+fn a_state_or_composite_named_root_is_refused() {
+    // Mermaid draws no node with the id `root`, and names a `[*]` inside a composite `root`
+    // `root_start`, the id of the top level's `[*]`.
+    let reason = "Mermaid keeps the id root for the diagram itself, so it draws no state named root and gives a [*] inside it the top level's id; name the state another way";
+    for (source, line) in [
+        ("stateDiagram-v2\nroot --> A", 2),
+        ("stateDiagram-v2\nA --> root", 2),
+        ("stateDiagram-v2\nroot", 2),
+        ("stateDiagram-v2\nroot : waiting", 2),
+        ("stateDiagram-v2\nstate \"Root\" as root", 2),
+        ("stateDiagram-v2\n[*] --> A\nstate root {\n[*] --> B\n}", 3),
+        ("stateDiagram-v2\nstate C {\nroot --> B\n}", 3),
+    ] {
+        assert_eq!(
+            state_diagram(source).unwrap_err(),
+            format!("Line {line}: {reason}"),
+            "{source}"
+        );
+    }
+    // Only the exact, lower-case id is Mermaid's.
+    for source in [
+        "stateDiagram-v2\nRoot --> A",
+        "stateDiagram-v2\nroots --> A",
+        "stateDiagram-v2\nstate rooted {\n[*] --> B\n}",
+    ] {
+        assert!(state_diagram(source).is_ok(), "{source}");
+    }
+}
+
+#[test]
 fn a_state_named_as_a_star_id_the_diagram_does_not_hold_is_a_state() {
     // With no such `[*]`, Mermaid draws a box, as for any other name.
     for (source, names) in [

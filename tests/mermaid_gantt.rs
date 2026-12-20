@@ -40,6 +40,39 @@ fn gantt_places_bars_by_date_and_dependency() {
 }
 
 #[test]
+fn gantt_reads_an_end_date_only_once_a_date_format_is_written() {
+    // Mermaid's dateFormat starts empty, so with no dateFormat line an end date is neither a
+    // date nor a length, and the task ends at its start.
+    let chart = |settings: &str, end: &str| {
+        rows(&format!("gantt\n{settings}  A :2026-01-01, {end}\n  B :1d"))
+    };
+    let format = "  dateFormat YYYY-MM-DD\n";
+    assert_eq!(chart("", "2026-01-05"), chart("", "0d"));
+    assert_eq!(
+        chart("  inclusiveEndDates\n", "2026-01-05"),
+        chart("", "0d")
+    );
+    assert_eq!(
+        chart("  excludes 2026-01-02\n", "2026-01-05"),
+        chart("  excludes 2026-01-02\n", "0d")
+    );
+    assert_eq!(chart(format, "2026-01-05"), chart(format, "4d"));
+    assert_ne!(chart(format, "2026-01-05"), chart(format, "0d"));
+    // Mermaid sets the format before it reads any task's dates, wherever the line is.
+    assert_eq!(
+        rows("gantt\n  A :2026-01-01, 2026-01-05\n  B :1d\n  dateFormat YYYY-MM-DD"),
+        chart(format, "4d")
+    );
+    // A length and a start date are read either way.
+    assert_eq!(chart("", "4d"), chart(format, "4d"));
+    // An end that is no date is still refused.
+    assert_eq!(
+        gantt("gantt\n  A :2026-01-01, soon").unwrap_err(),
+        "Line 2: 'soon' is neither a date in the dateFormat YYYY-MM-DD nor a length in ms, s, m, h, d, w, M or y"
+    );
+}
+
+#[test]
 fn gantt_pushes_a_length_past_excluded_days() {
     // 2026-01-02 is a Friday: 2 working days run Friday and Monday, so the bar ends on Monday.
     let weekends = rows(
@@ -69,6 +102,7 @@ fn gantt_pushes_a_length_past_excluded_days() {
     // An end given as a date is kept, excluded days or not; inclusiveEndDates adds its day.
     let dated = rows(
         "gantt
+  dateFormat YYYY-MM-DD
   excludes weekends
   A :2026-01-02, 2026-01-05
   B :1d",
@@ -76,6 +110,7 @@ fn gantt_pushes_a_length_past_excluded_days() {
     assert_eq!(dated[..2], ["A ===", "B    ="]);
     let inclusive = rows(
         "gantt
+  dateFormat YYYY-MM-DD
   inclusiveEndDates
   A :2026-01-02, 2026-01-03
   B :1d",
@@ -163,8 +198,8 @@ fn gantt_refuses_invalid_charts() {
             "Line 2: the task's start or end refers to tasks in a loop",
         ),
         (
-            "gantt\n  A :2026-01-02, 2026-01-01",
-            "Line 2: the task ends before it starts",
+            "gantt\n  dateFormat YYYY-MM-DD\n  A :2026-01-02, 2026-01-01",
+            "Line 3: the task ends before it starts",
         ),
         (
             "gantt\n  A :2026-01-01, 36526d",
@@ -279,14 +314,16 @@ fn gantt_reads_times_and_writes_every_axis_field() {
 fn gantt_walks_exclusions_from_the_day_after_the_start() {
     // B starts on Saturday 3 January: only Sunday pushes its end, to Monday; its bar stops at
     // Sunday, before the day that pushed it.
-    let saturday = rows("gantt\n  excludes weekends\n  A :2026-01-02, 2026-01-03\n  B :1d");
+    let saturday = rows(
+        "gantt\n  dateFormat YYYY-MM-DD\n  excludes weekends\n  A :2026-01-02, 2026-01-03\n  B :1d",
+    );
     assert_eq!(saturday[..2], ["A =", "B  ="]);
     // An excluded start date does not push the end.
     let excluded = rows("gantt\n  excludes 2026-01-05\n  A :2026-01-05, 2d");
     assert_eq!(excluded[0], "A ==");
     // A 0d milestone on an excluded Saturday stays on Saturday.
     let milestone = rows(
-        "gantt\n  excludes weekends\n  A :2026-01-01, 2026-01-05\n  M :milestone, 2026-01-03, 0d",
+        "gantt\n  dateFormat YYYY-MM-DD\n  excludes weekends\n  A :2026-01-01, 2026-01-05\n  M :milestone, 2026-01-03, 0d",
     );
     assert_eq!(milestone[..2], ["A ====", "M   *"]);
 }
@@ -346,6 +383,7 @@ fn gantt_places_tasks_as_mermaid_draws_them() {
     // Each case was drawn by Mermaid 12.3.0 (mermaid-cli); the comments give its task times.
     let iso = rows(
         "gantt
+  dateFormat YYYY-MM-DD
   excludes weekends
   A :a, 2026-01-05, 5d
   B :b, after a, 1d
@@ -411,8 +449,8 @@ fn gantt_reads_keywords_in_any_case_and_semicolons_as_mermaid_does() {
             "section S\n  dateFormat DD-MM-YYYY\n  axisFormat %d\n  T :01-02-2026, 3d",
         ),
         (
-            "Excludes weekends\n  Includes 2026-01-03\n  InclusiveEndDates\n  T :2026-01-01, 2026-01-05",
-            "excludes weekends\n  includes 2026-01-03\n  inclusiveEndDates\n  T :2026-01-01, 2026-01-05",
+            "Excludes weekends\n  Includes 2026-01-03\n  InclusiveEndDates\n  dateFormat YYYY-MM-DD\n  T :2026-01-01, 2026-01-05",
+            "excludes weekends\n  includes 2026-01-03\n  inclusiveEndDates\n  dateFormat YYYY-MM-DD\n  T :2026-01-01, 2026-01-05",
         ),
         (
             "Weekend FRIDAY\n  excludes weekends\n  T :2026-01-01, 3d",
@@ -471,8 +509,8 @@ fn gantt_reads_keywords_in_any_case_and_semicolons_as_mermaid_does() {
             "T :t, 2026-01-01, 1d\n  U :2026-01-02, 1d",
         ),
         (
-            "inclusiveEndDates %%{init: {\n  }}%%\n  weekday monday %%{init: foo\n}%% %% note\n  T :2026-01-01, 2026-01-05",
-            "inclusiveEndDates\n  weekday monday\n  T :2026-01-01, 2026-01-05",
+            "inclusiveEndDates %%{init: {\n  }}%%\n  weekday monday %%{init: foo\n}%% %% note\n  dateFormat YYYY-MM-DD\n  T :2026-01-01, 2026-01-05",
+            "inclusiveEndDates\n  weekday monday\n  dateFormat YYYY-MM-DD\n  T :2026-01-01, 2026-01-05",
         ),
         // gantt.jison's `"topAxis"` and `"inclusiveEndDates"` end at a word boundary.
         (
@@ -481,16 +519,16 @@ fn gantt_reads_keywords_in_any_case_and_semicolons_as_mermaid_does() {
         ),
         // After a setting or a day name the lexer skips a `%` comment as it does after a click.
         (
-            "inclusiveEndDates %% note\n  T :2026-01-01, 2026-01-05",
-            "inclusiveEndDates\n  T :2026-01-01, 2026-01-05",
+            "inclusiveEndDates %% note\n  dateFormat YYYY-MM-DD\n  T :2026-01-01, 2026-01-05",
+            "inclusiveEndDates\n  dateFormat YYYY-MM-DD\n  T :2026-01-01, 2026-01-05",
         ),
         (
-            "inclusiveEndDates%% note\n  topAxis % note\n  T :2026-01-01, 2026-01-05",
-            "inclusiveEndDates\n  topAxis\n  T :2026-01-01, 2026-01-05",
+            "inclusiveEndDates%% note\n  topAxis % note\n  dateFormat YYYY-MM-DD\n  T :2026-01-01, 2026-01-05",
+            "inclusiveEndDates\n  topAxis\n  dateFormat YYYY-MM-DD\n  T :2026-01-01, 2026-01-05",
         ),
         (
-            "inclusiveEndDates%%{init: {}}%% %% a;b\n  T :2026-01-01, 2026-01-05",
-            "inclusiveEndDates\n  T :2026-01-01, 2026-01-05",
+            "inclusiveEndDates%%{init: {}}%% %% a;b\n  dateFormat YYYY-MM-DD\n  T :2026-01-01, 2026-01-05",
+            "inclusiveEndDates\n  dateFormat YYYY-MM-DD\n  T :2026-01-01, 2026-01-05",
         ),
         (
             "weekday monday %% note\n  weekend friday %% a;b\n  excludes weekends\n  T :2026-01-01, 3d",
@@ -682,7 +720,12 @@ fn gantt_reads_keywords_in_any_case_and_semicolons_as_mermaid_does() {
         ),
         (
             "gantt\n  T :t, 2026-01-01, 1d\n  click t call f() %%{init: foo",
-            format!("Line 3: {word_directive}"),
+            format!("Line 3: {unclosed_directive}"),
+        ),
+        // Nothing is left in the line when the text ends after the word.
+        (
+            "gantt\n  T :t, 2026-01-01, 1d\n  click t call f() %%{init:\n  foo",
+            format!("Line 3: {unclosed_directive}"),
         ),
         // A name that ends the line takes the next line's word as its arguments, and a word
         // ends the directive without a `}%%`.

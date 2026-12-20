@@ -15,6 +15,21 @@ fn rows(source: &str) -> Vec<String> {
 }
 
 #[test]
+fn front_matter_with_a_folded_tag_and_nested_config_is_read_past() {
+    // From Mermaid 12.4.0's own timeline tests: cleanupText leaves `<br>` as it is, and the
+    // description and config are not drawn.
+    let body = "timeline\n  title England's History Timeline\n  section Stone Age\n  7600 BC : Britain's oldest known house<br> was built in Orkney";
+    let front = "---\ndescription: >-\n  Tests a timeline with long, multi-line event text (including `<br>` line\n  breaks).\nconfig:\n  theme: dark\n  look: neo\n  timeline:\n    disableMulticolor: true\n---\n";
+    assert_eq!(rows(&format!("{front}{body}")), rows(body));
+    // A quoted attribute in a tag is rewritten first, so it is refused.
+    assert_eq!(
+        timeline("---\ndescription: >-\n  see <b class=\"k\">x</b>\n---\ntimeline\n  2002 : A")
+            .unwrap_err(),
+        "Line 3: front matter is read only as block key: value lines"
+    );
+}
+
+#[test]
 fn input_headers_comments_and_literal_break_prefixes() {
     assert_eq!(
         timeline(&"x".repeat((16 << 20) + 1)).unwrap_err(),
