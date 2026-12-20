@@ -120,7 +120,7 @@ Jan | ###############............... 10.0
 Feb | ############################## 20.0
 ```
 
-ApollinaireASCII v0.10.0 supports 19 Mermaid diagram kinds: flowcharts, sequence, state, class and entity relationship diagrams, Gantt and pie charts, Git graphs, timelines, user journeys, mindmaps, block and architecture diagrams, quadrant charts (`quadrantChart`), XY charts (`xychart-beta` or `xychart`), kanban boards (`kanban`), treemaps (`treemap-beta` or `treemap`), packet diagrams (`packet-beta` or `packet`) and tree views (`treeView-beta`). Scripts and agents can run `apollinaire diagram --capabilities` to get the version and each family with the keywords that select it, as JSON, without sending any input. For untrusted or streamed text, `--budget strict` refuses diagrams over 64 KiB or 1,024 statements before laying them out; [the CLI guide](docs/CLI.md) lists the budgets.
+ApollinaireASCII v0.10.0 supports 19 Mermaid diagram kinds: flowcharts, sequence, state, class and entity relationship diagrams, Gantt and pie charts, Git graphs, timelines, user journeys, mindmaps, block and architecture diagrams, quadrant charts (`quadrantChart`), XY charts (`xychart-beta` or `xychart`), kanban boards (`kanban`), treemaps (`treemap-beta` or `treemap`), packet diagrams (`packet-beta` or `packet`) and tree views (`treeView-beta` or `treeView`). Scripts and agents can run `apollinaire diagram --capabilities` to get the version and each family with the keywords that select it, as JSON, without sending any input. For untrusted or streamed text, `--budget strict` refuses diagrams over 64 KiB or 1,024 statements before laying them out; [the CLI guide](docs/CLI.md) lists the budgets.
 
 ## Use the library
 
