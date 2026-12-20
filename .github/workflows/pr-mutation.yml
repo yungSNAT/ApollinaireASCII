@@ -45,7 +45,9 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       # From the merge base with the base branch tip, so commits that landed on
-      # the base, or that the branch merged in from it, are not counted.
+      # the base, or that the branch merged in from it, are not counted. The
+      # browser editor (src/web) builds only for wasm, and cargo-mutants ignores
+      # cfg, so its mutants would all be missed here: it is left out.
       - name: Collect the Rust diff
         id: diff
         env:
@@ -54,12 +56,13 @@ jobs:
         run: |
           set -euo pipefail
           base=$(git merge-base "$BASE_REF" "$HEAD_SHA")
-          git diff "$base" "$HEAD_SHA" -- 'src/*.rs' > "$RUNNER_TEMP/pr.diff"
+          git diff "$base" "$HEAD_SHA" -- 'src/*.rs' ':(exclude)src/web.rs' ':(exclude)src/web/*' \
+            > "$RUNNER_TEMP/pr.diff"
           if [ -s "$RUNNER_TEMP/pr.diff" ]; then
             echo "run=true" >> "$GITHUB_OUTPUT"
           else
             echo "run=false" >> "$GITHUB_OUTPUT"
-            echo "No Rust change under src/ since ${base:0:12}, so there is nothing to mutate." >> "$GITHUB_STEP_SUMMARY"
+            echo "No Rust change under src/ outside src/web since ${base:0:12}, so there is nothing to mutate." >> "$GITHUB_STEP_SUMMARY"
           fi
       - name: Install the Rust toolchain
         if: steps.diff.outputs.run == 'true'
