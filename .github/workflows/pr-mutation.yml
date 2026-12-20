@@ -86,9 +86,17 @@ jobs:
         run: |
           set -euo pipefail
           [[ $(cargo mutants --version) == "cargo-mutants 27.1.0" ]] || exit 1
+          # Code inside #[cfg(windows)] items never compiles on Linux, so its
+          # mutants would all be reported as missed. Only exclude whole modules
+          # or unambiguous names. Line numbers move when a pull request edits
+          # the file.
+          skip=(
+            --exclude src/claude_hook/safe_io_win.rs
+            -E '^src/claude_hook/safe_io\.rs:.*(replace | in )strip_prefix_win_ci( |$)'
+          )
           code=0
           timeout -k 30s 38m cargo mutants --no-config --no-shuffle --in-place \
-            --in-diff "$RUNNER_TEMP/pr.diff" --cargo-arg=--locked --timeout 90 || code=$?
+            --in-diff "$RUNNER_TEMP/pr.diff" --cargo-arg=--locked --timeout 90 "${skip[@]}" || code=$?
           {
             echo "## Mutation testing of changed lines"
             echo
