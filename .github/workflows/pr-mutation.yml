@@ -29,14 +29,15 @@ jobs:
     defaults:
       run:
         shell: bash
-    # The toolchain and test settings of mutation-score.yml. No rust-cache: the
+    # The toolchain and test profile of mutation-score.yml. Tests run on every
+    # thread, as in CI: on one, as its one-file score runs them, the full suite
+    # takes about 90 seconds, the per-test timeout. No rust-cache: the
     # test profile here drops debug info, so master's caches hold no matching
     # build, and saving one per pull request would evict them.
     env:
       RUSTUP_TOOLCHAIN: '1.99.1'
       CARGO_PROFILE_TEST_DEBUG: '0'
       CARGO_TERM_COLOR: never
-      RUST_TEST_THREADS: '1'
     steps:
       # The head commit, so the tree matches the new side of the diff.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
