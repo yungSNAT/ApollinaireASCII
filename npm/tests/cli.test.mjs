@@ -70,6 +70,7 @@ test('parseDiagramArgs validates flags, values and errors', () => {
   assert.equal(parseDiagramArgs(['--budget', 'default', '-']).input, '-');
   assert.throws(() => parseDiagramArgs(['--max-width']), /requires a value/);
   assert.throws(() => parseDiagramArgs(['--max-width', 'abc']), /Invalid --max-width/);
+  assert.throws(() => parseDiagramArgs(['--max-width', '4294967297']), /Invalid --max-width/);
   assert.throws(() => parseDiagramArgs(['--max-width', '999999999999999999999']), /Invalid --max-width/);
   assert.throws(() => parseDiagramArgs(['--budget', 'loose']), /Invalid --budget/);
   assert.throws(() => parseDiagramArgs(['--nope']), /Unknown option/);
@@ -111,16 +112,26 @@ test('readBoundedText enforces size limits, read errors and UTF-8 validation', a
     const pending = readBoundedText('-', broken, 1024);
     broken.emit('error', new Error('boom'));
     await assert.rejects(() => pending, /Read failed: boom/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
 
-    // Growing-file guard: stat size fits but read exceeds limit when mocked via readFileBounded path.
+test('readBoundedText preserves UTF-8 BOM and enforces growing-file cap', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'apollinaire-read-edge-'));
+  try {
+    const bom = path.join(dir, 'bom.mmd');
+    fs.writeFileSync(bom, Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from('graph LR\n  A --> B\n')]));
+    assert.equal((await readBoundedText(bom, Readable.from([]), 1024)).charCodeAt(0), 0xfeff);
+
     const exact = path.join(dir, 'exact.mmd');
     fs.writeFileSync(exact, '123456', 'utf8');
-    const origStat = fs.statSync;
-    fs.statSync = () => ({ size: 1 });
+    const origFstat = fs.fstatSync;
+    fs.fstatSync = () => ({ size: 1 });
     try {
       await assert.rejects(() => readBoundedText(exact, Readable.from([]), 4), /exceeds the/);
     } finally {
-      fs.statSync = origStat;
+      fs.fstatSync = origFstat;
     }
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
@@ -207,50 +218,46 @@ test('runCli renders diagrams, writes create-new outputs and reports warnings/er
 });
 
 test('bin/apollinaire.mjs matches native apollinaire diagram output and errors byte-for-byte', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'apollinaire-parity-'));
-  try {
-    const cases = [
-      { name: 'capabilities', args: ['diagram', '--capabilities'], input: null },
-      { name: 'flowchart', args: ['diagram', '-'], input: 'graph LR\n  A[Start] --> B[End]\n' },
-      { name: 'sequence', args: ['diagram', '-'], input: 'sequenceDiagram\n  Alice->>Bob: Hello\n' },
-      { name: 'state', args: ['diagram', '-'], input: 'stateDiagram-v2\n  [*] --> Ready\n  Ready --> [*]\n' },
-      { name: 'max-width', args: ['diagram', '-', '--max-width', '20'], input: 'graph LR\n  A[Alpha] --> B[Beta] --> C[Gamma]\n' },
-      { name: 'markdown', args: ['diagram', '-', '--markdown'], input: '# Doc\n\n```mermaid\ngraph LR\n  A --> B\n```\n' },
-      { name: 'best-effort', args: ['diagram', '-', '--best-effort'], input: 'graph LR\n  A[Start] --> B[Next]\n  B --> C[unterminated\n' },
-      { name: 'strict-budget', args: ['diagram', '-', '--budget', 'strict'], input: 'graph LR\n  A --> B\n' },
-      { name: 'unknown-kind-error', args: ['diagram', '-'], input: 'notADiagram\n  A --> B\n' },
-      { name: 'bad-max-width-error', args: ['diagram', '-', '--max-width', '0'], input: 'graph LR\n  A --> B\n' },
-      { name: 'invalid-utf8-error', args: ['diagram', '-'], input: Buffer.from([0xff, 0xfe]) },
-    ];
+  const cases = [
+    { name: 'capabilities', args: ['diagram', '--capabilities'], input: null },
+    { name: 'flowchart', args: ['diagram', '-'], input: 'graph LR\n  A[Start] --> B[End]\n' },
+    { name: 'sequence', args: ['diagram', '-'], input: 'sequenceDiagram\n  Alice->>Bob: Hello\n' },
+    { name: 'state', args: ['diagram', '-'], input: 'stateDiagram-v2\n  [*] --> Ready\n  Ready --> [*]\n' },
+    { name: 'max-width', args: ['diagram', '-', '--max-width', '20'], input: 'graph LR\n  A[Alpha] --> B[Beta] --> C[Gamma]\n' },
+    { name: 'markdown', args: ['diagram', '-', '--markdown'], input: '# Doc\n\n```mermaid\ngraph LR\n  A --> B\n```\n' },
+    { name: 'best-effort', args: ['diagram', '-', '--best-effort'], input: 'graph LR\n  A[Start] --> B[Next]\n  B --> C[unterminated\n' },
+    { name: 'strict-budget', args: ['diagram', '-', '--budget', 'strict'], input: 'graph LR\n  A --> B\n' },
+    { name: 'unknown-kind-error', args: ['diagram', '-'], input: 'notADiagram\n  A --> B\n' },
+    { name: 'bad-max-width-error', args: ['diagram', '-', '--max-width', '0'], input: 'graph LR\n  A --> B\n' },
+    { name: 'bom-error', args: ['diagram', '-'], input: Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from('graph LR\n  A --> B\n')]) },
+    { name: 'invalid-utf8-error', args: ['diagram', '-'], input: Buffer.from([0xff, 0xfe]) },
+  ];
 
-    for (const tc of cases) {
-      const wasmRun = spawnSync(process.execPath, [BIN_SCRIPT, ...tc.args], {
+  for (const tc of cases) {
+    const wasmRun = spawnSync(process.execPath, [BIN_SCRIPT, ...tc.args], {
+      input: tc.input ?? undefined,
+      shell: false,
+    });
+    if (NATIVE_BIN) {
+      const nativeRun = spawnSync(NATIVE_BIN, tc.args, {
         input: tc.input ?? undefined,
         shell: false,
       });
-      if (NATIVE_BIN) {
-        const nativeRun = spawnSync(NATIVE_BIN, tc.args, {
-          input: tc.input ?? undefined,
-          shell: false,
-        });
-        assert.equal(wasmRun.status, nativeRun.status, `${tc.name}: exit status`);
-        assert.equal(
-          wasmRun.stdout.toString('utf8'),
-          nativeRun.stdout.toString('utf8'),
-          `${tc.name}: stdout parity`,
-        );
-        assert.equal(
-          wasmRun.stderr.toString('utf8'),
-          nativeRun.stderr.toString('utf8'),
-          `${tc.name}: stderr parity`,
-        );
-      } else if (tc.name.endsWith('-error')) {
-        assert.equal(wasmRun.status, 1, `${tc.name}: exit 1`);
-      } else {
-        assert.equal(wasmRun.status, 0, `${tc.name}: exit 0`);
-      }
+      assert.equal(wasmRun.status, nativeRun.status, `${tc.name}: exit status`);
+      assert.equal(
+        wasmRun.stdout.toString('utf8'),
+        nativeRun.stdout.toString('utf8'),
+        `${tc.name}: stdout parity`,
+      );
+      assert.equal(
+        wasmRun.stderr.toString('utf8'),
+        nativeRun.stderr.toString('utf8'),
+        `${tc.name}: stderr parity`,
+      );
+    } else if (tc.name.endsWith('-error')) {
+      assert.equal(wasmRun.status, 1, `${tc.name}: exit 1`);
+    } else {
+      assert.equal(wasmRun.status, 0, `${tc.name}: exit 0`);
     }
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
   }
 });

@@ -6,6 +6,8 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 export const MAX_INPUT_BYTES = 16 * 1024 * 1024;
+const MAX_WASM_USIZE = 0xffffffff;
+const READ_CHUNK_BYTES = 64 * 1024;
 const MODULE_DIR = path.dirname(fileURLToPath(import.meta.url));
 const PKG_DIR = path.resolve(MODULE_DIR, '..', 'pkg');
 
@@ -58,17 +60,11 @@ function parseMaxWidth(raw) {
     throw new Error(`Invalid --max-width value: ${raw}`);
   }
   const parsed = Number.parseInt(raw, 10);
-  if (!Number.isSafeInteger(parsed)) {
+  if (!Number.isSafeInteger(parsed) || parsed > MAX_WASM_USIZE) {
     throw new Error(`Invalid --max-width value: ${raw}`);
   }
   return parsed;
 }
-
-const BOOL_FLAGS = {
-  '--markdown': 'markdown',
-  '--best-effort': 'bestEffort',
-  '--capabilities': 'capabilities',
-};
 
 function parseBudget(raw) {
   if (raw !== 'default' && raw !== 'strict') {
@@ -77,10 +73,25 @@ function parseBudget(raw) {
   return raw === 'strict';
 }
 
+function applyBoolFlag(opts, arg) {
+  if (arg === '--markdown') {
+    opts.markdown = true;
+    return true;
+  }
+  if (arg === '--best-effort') {
+    opts.bestEffort = true;
+    return true;
+  }
+  if (arg === '--capabilities') {
+    opts.capabilities = true;
+    return true;
+  }
+  return false;
+}
+
 function applyDiagramOption(opts, argv, index) {
   const arg = argv[index];
-  if (Object.hasOwn(BOOL_FLAGS, arg)) {
-    opts[BOOL_FLAGS[arg]] = true;
+  if (applyBoolFlag(opts, arg)) {
     return 0;
   }
   if (arg === '--max-width') {
@@ -145,34 +156,39 @@ function readStreamBounded(stream, limit, label) {
   });
 }
 
+function readFdBounded(fd, filePath, limit, mib) {
+  const chunks = [];
+  let total = 0;
+  const scratch = Buffer.allocUnsafe(Math.min(READ_CHUNK_BYTES, limit + 1));
+  while (total <= limit) {
+    const bytesRead = fs.readSync(fd, scratch, 0, Math.min(scratch.length, limit + 1 - total), null);
+    if (bytesRead === 0) {
+      break;
+    }
+    total += bytesRead;
+    if (total > limit) {
+      throw new Error(`${filePath} exceeds the ${mib} MiB input limit`);
+    }
+    chunks.push(Buffer.from(scratch.subarray(0, bytesRead)));
+  }
+  return Buffer.concat(chunks, total);
+}
+
 function readFileBounded(filePath, limit) {
-  let stat;
+  const mib = limit / (1024 * 1024);
+  let fd;
   try {
-    // nosemgrep: javascript_pathtraversal_rule-non-literal-fs-filename -- local CLI reads the explicit input file path chosen by the caller
-    stat = fs.statSync(filePath);
+    // nosemgrep: javascript_pathtraversal_rule-non-literal-fs-filename -- local CLI opens the explicit input file path read-only with a byte cap
+    fd = fs.openSync(filePath, 'r');
   } catch (err) {
     throw new Error(`Cannot read ${filePath}: ${err.message}`);
   }
-  const mib = limit / (1024 * 1024);
-  if (stat.size > limit) {
-    throw new Error(`${filePath} exceeds the ${mib} MiB input limit (${stat.size} bytes)`);
-  }
-  // nosemgrep: javascript_pathtraversal_rule-non-literal-fs-filename -- local CLI opens the explicit input file path read-only with a byte cap
-  const fd = fs.openSync(filePath, 'r');
   try {
-    const buf = Buffer.allocUnsafe(limit + 1);
-    let offset = 0;
-    while (offset <= limit) {
-      const bytesRead = fs.readSync(fd, buf, offset, buf.length - offset, null);
-      if (bytesRead === 0) {
-        break;
-      }
-      offset += bytesRead;
+    const stat = fs.fstatSync(fd);
+    if (stat.size > limit) {
+      throw new Error(`${filePath} exceeds the ${mib} MiB input limit (${stat.size} bytes)`);
     }
-    if (offset > limit) {
-      throw new Error(`${filePath} exceeds the ${mib} MiB input limit`);
-    }
-    return buf.subarray(0, offset);
+    return readFdBounded(fd, filePath, limit, mib);
   } finally {
     fs.closeSync(fd);
   }
@@ -184,7 +200,7 @@ export async function readBoundedText(inputPath, stdin, limit = MAX_INPUT_BYTES)
       ? await readStreamBounded(stdin, limit, 'Standard input')
       : readFileBounded(inputPath, limit);
   try {
-    return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
   } catch {
     throw new Error('Text input must be UTF-8 containing printable ASCII');
   }
@@ -214,7 +230,7 @@ function hasExtraDiagramArgs(opts) {
   ].some(Boolean);
 }
 
-async function runDiagram(rest, { wasm, stdin, stdout, stderr, limit }) {
+async function runDiagram(rest, { wasmLoader, stdin, stdout, stderr, limit }) {
   const opts = parseDiagramArgs(rest);
   if (opts.help) {
     stdout.write(USAGE);
@@ -224,6 +240,7 @@ async function runDiagram(rest, { wasm, stdin, stdout, stderr, limit }) {
     if (hasExtraDiagramArgs(opts)) {
       throw new Error('diagram --capabilities does not accept export options or other diagram arguments');
     }
+    const wasm = await wasmLoader();
     stdout.write(`${wasm.diagram_capabilities()}\n`);
     return 0;
   }
@@ -231,6 +248,7 @@ async function runDiagram(rest, { wasm, stdin, stdout, stderr, limit }) {
     throw new Error('diagram requires an input file path or `-` for stdin');
   }
   const source = await readBoundedText(opts.input, stdin, limit);
+  const wasm = await wasmLoader();
   const envelope = JSON.parse(
     wasm.render_diagram(source, opts.maxWidth, opts.strictBudget, opts.bestEffort, opts.markdown),
   );
@@ -242,6 +260,23 @@ async function runDiagram(rest, { wasm, stdin, stdout, stderr, limit }) {
   }
   writeOutput(opts.output, envelope.output, stdout);
   return 0;
+}
+
+async function dispatchCli(cmd, rest, ctx) {
+  if (!cmd || cmd === '-h' || cmd === '--help') {
+    ctx.stdout.write(USAGE);
+    return 0;
+  }
+  if (cmd === '-V' || cmd === '--version') {
+    const wasm = await ctx.wasmLoader();
+    const caps = JSON.parse(wasm.diagram_capabilities());
+    ctx.stdout.write(`apollinaire ${caps.version}\n`);
+    return 0;
+  }
+  if (cmd !== 'diagram') {
+    throw new Error(`Unknown command: ${cmd} (expected diagram)`);
+  }
+  return runDiagram(rest, ctx);
 }
 
 export async function runCli(
@@ -256,20 +291,7 @@ export async function runCli(
 ) {
   try {
     const [cmd, ...rest] = argv;
-    if (!cmd || cmd === '-h' || cmd === '--help') {
-      stdout.write(USAGE);
-      return 0;
-    }
-    const wasm = await wasmLoader();
-    if (cmd === '-V' || cmd === '--version') {
-      const caps = JSON.parse(wasm.diagram_capabilities());
-      stdout.write(`apollinaire ${caps.version}\n`);
-      return 0;
-    }
-    if (cmd !== 'diagram') {
-      throw new Error(`Unknown command: ${cmd} (expected diagram)`);
-    }
-    return await runDiagram(rest, { wasm, stdin, stdout, stderr, limit });
+    return await dispatchCli(cmd, rest, { wasmLoader, stdin, stdout, stderr, limit });
   } catch (err) {
     stderr.write(`apollinaire: ${err.message}\n`);
     return 1;
