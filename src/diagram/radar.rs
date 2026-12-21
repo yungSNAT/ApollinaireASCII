@@ -53,6 +53,13 @@ struct Curve {
     values: Vec<Option<f64>>,
 }
 
+struct PendingCurve {
+    start_line: usize,
+    buf: String,
+    depth: usize,
+    in_quote: bool,
+}
+
 #[derive(Default)]
 struct Reader {
     title: Option<String>,
@@ -63,18 +70,19 @@ struct Reader {
     max: Option<f64>,
     min: Option<f64>,
     graticule: &'static str,
-    pending_curve: Option<(usize, String)>,
+    pending_curve: Option<PendingCurve>,
 }
 
 impl Reader {
     fn line(&mut self, number: usize, trimmed: &str) -> Result<()> {
-        if let Some((start_line, mut buf)) = self.pending_curve.take() {
-            buf.push(' ');
-            buf.push_str(trimmed);
-            if braces_balanced(&buf) {
-                return self.parse_curves(start_line, &buf);
+        if let Some(mut pending) = self.pending_curve.take() {
+            pending.buf.push(' ');
+            pending.buf.push_str(trimmed);
+            scan_braces(number, trimmed, &mut pending.depth, &mut pending.in_quote)?;
+            if pending.depth == 0 {
+                return self.parse_curves(pending.start_line, &pending.buf);
             }
-            self.pending_curve = Some((start_line, buf));
+            self.pending_curve = Some(pending);
             return Ok(());
         }
         if let Some(rest) = trimmed.strip_prefix("title ") {
@@ -89,8 +97,15 @@ impl Reader {
             return self.parse_axes(number, rest);
         }
         if let Some(rest) = trimmed.strip_prefix("curve ") {
-            if !braces_balanced(rest) {
-                self.pending_curve = Some((number, rest.to_owned()));
+            let (mut depth, mut in_quote) = (0, false);
+            scan_braces(number, rest, &mut depth, &mut in_quote)?;
+            if depth != 0 {
+                self.pending_curve = Some(PendingCurve {
+                    start_line: number,
+                    buf: rest.to_owned(),
+                    depth,
+                    in_quote,
+                });
                 return Ok(());
             }
             return self.parse_curves(number, rest);
@@ -102,6 +117,11 @@ impl Reader {
     }
 
     fn parse_axes(&mut self, number: usize, rest: &str) -> Result<()> {
+        if !self.curves.is_empty() {
+            return Err(format!(
+                "Line {number}: define all radar axes before curves"
+            ));
+        }
         for item in split_top_level(rest) {
             let (id, label) = parse_id_label(number, item, "axis")?;
             if self.axes.iter().any(|a| a.id == id) {
@@ -173,8 +193,11 @@ impl Reader {
     }
 
     fn finish(self, max_width: Option<usize>) -> Result<Frame> {
-        if let Some((line, _)) = self.pending_curve {
-            return Err(format!("Line {line}: unclosed `{{` in radar curve"));
+        if let Some(pending) = self.pending_curve {
+            return Err(format!(
+                "Line {}: unclosed `{{` in radar curve",
+                pending.start_line
+            ));
         }
         if self.curves.is_empty() {
             return Err("A radar chart needs at least one axis and one curve".into());
@@ -201,21 +224,22 @@ impl Reader {
     }
 }
 
-fn braces_balanced(text: &str) -> bool {
-    let mut depth = 0i32;
-    let mut in_quote = false;
+fn scan_braces(number: usize, text: &str, depth: &mut usize, in_quote: &mut bool) -> Result<()> {
     for ch in text.chars() {
         if ch == '"' {
-            in_quote = !in_quote;
-        } else if !in_quote {
+            *in_quote = !*in_quote;
+        } else if !*in_quote {
             if ch == '{' {
-                depth += 1;
+                *depth += 1;
             } else if ch == '}' {
-                depth -= 1;
+                let Some(next) = depth.checked_sub(1) else {
+                    return Err(format!("Line {number}: unexpected `}}` in radar curve"));
+                };
+                *depth = next;
             }
         }
     }
-    depth == 0
+    Ok(())
 }
 
 fn split_curve_brace(text: &str) -> Option<(&str, &str)> {
@@ -291,9 +315,8 @@ fn parse_finite(number: usize, raw: &str) -> Result<f64> {
 }
 
 fn parse_curve_values(number: usize, body: &str, axes: &[Axis]) -> Result<Vec<Option<f64>>> {
-    let entries: Vec<&str> = body
-        .split(',')
-        .map(str::trim)
+    let entries: Vec<&str> = split_top_level(body)
+        .into_iter()
         .filter(|s| !s.is_empty())
         .collect();
     if entries.is_empty() {
@@ -402,11 +425,11 @@ mod tests {
         let src = "\
 radar-beta
   title Team Skills
-  axis a[\"Rust], Core\"], b[Testing], c[Docs]
+  axis \"a,1\"[\"Rust], Core\"], b[Testing], c[Docs]
   curve c1[\"{Alpha\"]{80, 50.5, 90}, c3[Gamma]{10, 20, 30}
   curve c2[\"Beta\"]{
     c: 90,
-    a: 40
+    \"a,1\": 40
   }
   showLegend true, ticks 4, max 100, min 0, graticule polygon
 ";
@@ -470,8 +493,10 @@ radar-beta
             "radar-beta\n  axis \"\"",
             "radar-beta\n  axis A[\"\"]",
             "radar-beta\n  curve c1{1}",
+            "radar-beta\n  axis A\n  curve c1{10}\n  axis B",
             "radar-beta\n  axis A\n  curve c1",
             "radar-beta\n  axis A\n  curve c1{1}x",
+            "radar-beta\n  axis A\n  curve c1{1}}",
             "radar-beta\n  axis A\n  curve c1{\n  1",
             "radar-beta\n  axis A\n  curve c1{}",
             "radar-beta\n  axis A, B\n  curve c1{1}",

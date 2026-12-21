@@ -247,7 +247,11 @@ impl Reader {
         if self.try_relation(number, stmt)? {
             return Ok(());
         }
-        if stmt.contains(":::") {
+        if let Some((node, cls)) = stmt.split_once(":::")
+            && !node.is_empty()
+            && !cls.is_empty()
+            && !stmt.contains(char::is_whitespace)
+        {
             return Ok(());
         }
         Err(format!(
@@ -444,6 +448,9 @@ requirementDiagram
             "requirementDiagram\n  a - bogus -> b",
             "requirementDiagram\n  a -> b",
             "requirementDiagram\n  a <- b",
+            "requirementDiagram\n  a -> b:::cls",
+            "requirementDiagram\n  :::cls",
+            "requirementDiagram\n  auth_svc:::",
             "requirementDiagram\n  not a valid line",
         ] {
             assert!(requirement_diagram(bad).is_err(), "{bad:?}");
