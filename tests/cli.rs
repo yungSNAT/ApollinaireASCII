@@ -1616,8 +1616,8 @@ fn diagram_lays_out_a_mermaid_flowchart_from_a_file_or_stdin() {
         text(&sequence.stderr)
     );
     refused(
-        &cli_stdin(&["diagram", "-"], b"radar-beta\n"),
-        "Line 1: a Mermaid diagram starts with flowchart, graph, sequenceDiagram, stateDiagram-v2, classDiagram, erDiagram, gantt, pie, gitGraph, timeline, journey, mindmap, block, architecture-beta, quadrantChart, xychart-beta, kanban, treemap-beta, packet-beta, treeView-beta, sankey-beta or info",
+        &cli_stdin(&["diagram", "-"], b"ishikawa-beta\n"),
+        "Line 1: a Mermaid diagram starts with flowchart, graph, sequenceDiagram, stateDiagram-v2, classDiagram, erDiagram, gantt, pie, gitGraph, timeline, journey, mindmap, block, architecture-beta, quadrantChart, xychart-beta, kanban, treemap-beta, packet-beta, treeView-beta, sankey-beta, info or radar-beta",
     );
     let quadrant = cli_stdin(
         &["diagram", "-"],
@@ -2363,6 +2363,7 @@ fn diagram_capabilities_lists_the_dispatched_families_without_reading_input() {
         ("treeview", &["treeView-beta", "treeView"], "  A\n  B"),
         ("sankey", &["sankey-beta", "sankey"], "Solar,Grid,60"),
         ("info", &["info"], "  showInfo"),
+        ("radar", &["radar-beta", "radar"], "  axis A, B\n  curve c{1, 2}"),
     ];
     let families = json["families"].as_array().unwrap();
     assert_eq!(families.len(), EXPECTED.len());
