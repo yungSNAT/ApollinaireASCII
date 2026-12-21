@@ -20,7 +20,8 @@ fn a_family_is_named_by_the_first_statement_after_front_matter_and_comments() {
         assert_eq!(family(&format!("{name}-beta")), Some(name));
     }
     assert_eq!(family("sankey-beta\na,b,1"), Some("sankey"));
-    assert_eq!(family("radar-beta\naxis A"), None);
+    assert_eq!(family("radar-beta\naxis A"), Some("radar"));
+    assert_eq!(family("ishikawa-beta\n  Event"), None);
     // Mermaid trims the text first, so front matter may follow blank lines.
     assert_eq!(
         family(
@@ -89,11 +90,11 @@ fn the_corpus_reads_fixtures_specs_and_pages_and_skips_other_kinds() {
         fs::create_dir_all(dir).unwrap();
     }
     fs::write(fixtures.join("b.mmd"), "pie\n  \"a\" : 1\n").unwrap();
-    fs::write(fixtures.join("c.mmd"), "radar-beta\naxis A\n").unwrap();
+    fs::write(fixtures.join("c.mmd"), "ishikawa-beta\n  Event\n").unwrap();
     fs::write(fixtures.join(".gitkeep"), "").unwrap();
     fs::write(
         specs.join("a.spec.js"),
-        "t(`journey\n  A: 5`);\nt(`radar-beta\nx`);\nt(`x`);\nt(`flowchart TB\\n`);\n",
+        "t(`journey\n  A: 5`);\nt(`ishikawa-beta\nx`);\nt(`x`);\nt(`flowchart TB\\n`);\n",
     )
     .unwrap();
     fs::write(specs.join("b.spec.ts"), "t(`timeline\n  2026 : a`);\n").unwrap();
