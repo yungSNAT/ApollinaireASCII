@@ -21,6 +21,10 @@ fn a_family_is_named_by_the_first_statement_after_front_matter_and_comments() {
     }
     assert_eq!(family("sankey-beta\na,b,1"), Some("sankey"));
     assert_eq!(family("radar-beta\naxis A"), Some("radar"));
+    assert_eq!(
+        family("requirementDiagram\nrequirement r {}"),
+        Some("requirement")
+    );
     assert_eq!(family("ishikawa-beta\n  Event"), None);
     // Mermaid trims the text first, so front matter may follow blank lines.
     assert_eq!(
