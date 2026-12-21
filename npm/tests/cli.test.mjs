@@ -15,7 +15,7 @@ import { loadWasm, parseDiagramArgs, readBoundedText, runCli } from '../lib/cli.
 
 const TESTS_DIR = path.dirname(fileURLToPath(import.meta.url));
 const BIN_SCRIPT = path.resolve(TESTS_DIR, '..', 'bin', 'apollinaire.mjs');
-const NATIVE_BIN = process.env.APOLLINAIRE_BIN || '';
+const NATIVE_BIN = process.env.APOLLINAIRE_BIN;
 
 function capture() {
   let out = '';
@@ -217,6 +217,49 @@ test('runCli renders diagrams, writes create-new outputs and reports warnings/er
   }
 });
 
+function checkCaseResult(tc, wasmRun, nativeBin) {
+  if (nativeBin) {
+    const nativeRun = spawnSync(nativeBin, tc.args, {
+      input: tc.input ?? undefined,
+      shell: false,
+    });
+    assert.equal(wasmRun.status, nativeRun.status, `${tc.name}: exit status`);
+    assert.equal(
+      wasmRun.stdout.toString('utf8'),
+      nativeRun.stdout.toString('utf8'),
+      `${tc.name}: stdout parity`,
+    );
+    assert.equal(
+      wasmRun.stderr.toString('utf8'),
+      nativeRun.stderr.toString('utf8'),
+      `${tc.name}: stderr parity`,
+    );
+    return;
+  }
+  const expected = tc.name.endsWith('-error') ? 1 : 0;
+  assert.equal(wasmRun.status, expected, `${tc.name}: exit ${expected}`);
+}
+
+test('bin/apollinaire.mjs entrypoint executes help and restores exit code', async () => {
+  const prevArgv = process.argv;
+  const prevWrite = process.stdout.write;
+  let captured = '';
+  try {
+    process.argv = [process.execPath, BIN_SCRIPT, '--help'];
+    process.stdout.write = (chunk) => {
+      captured += chunk;
+      return true;
+    };
+    await import('../bin/apollinaire.mjs');
+    assert.equal(process.exitCode, 0);
+    assert.match(captured, /Usage: apollinaire diagram/);
+  } finally {
+    process.argv = prevArgv;
+    process.stdout.write = prevWrite;
+    process.exitCode = 0;
+  }
+});
+
 test('bin/apollinaire.mjs matches native apollinaire diagram output and errors byte-for-byte', () => {
   const cases = [
     { name: 'capabilities', args: ['diagram', '--capabilities'], input: null },
@@ -233,31 +276,14 @@ test('bin/apollinaire.mjs matches native apollinaire diagram output and errors b
     { name: 'invalid-utf8-error', args: ['diagram', '-'], input: Buffer.from([0xff, 0xfe]) },
   ];
 
+  checkCaseResult({ name: 'synthetic-ok' }, { status: 0 }, '');
+  checkCaseResult({ name: 'synthetic-error' }, { status: 1 }, '');
+
   for (const tc of cases) {
     const wasmRun = spawnSync(process.execPath, [BIN_SCRIPT, ...tc.args], {
       input: tc.input ?? undefined,
       shell: false,
     });
-    if (NATIVE_BIN) {
-      const nativeRun = spawnSync(NATIVE_BIN, tc.args, {
-        input: tc.input ?? undefined,
-        shell: false,
-      });
-      assert.equal(wasmRun.status, nativeRun.status, `${tc.name}: exit status`);
-      assert.equal(
-        wasmRun.stdout.toString('utf8'),
-        nativeRun.stdout.toString('utf8'),
-        `${tc.name}: stdout parity`,
-      );
-      assert.equal(
-        wasmRun.stderr.toString('utf8'),
-        nativeRun.stderr.toString('utf8'),
-        `${tc.name}: stderr parity`,
-      );
-    } else if (tc.name.endsWith('-error')) {
-      assert.equal(wasmRun.status, 1, `${tc.name}: exit 1`);
-    } else {
-      assert.equal(wasmRun.status, 0, `${tc.name}: exit 0`);
-    }
+    checkCaseResult(tc, wasmRun, NATIVE_BIN);
   }
 });

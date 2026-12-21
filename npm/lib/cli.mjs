@@ -160,16 +160,14 @@ function readFdBounded(fd, filePath, limit, mib) {
   const chunks = [];
   let total = 0;
   const scratch = Buffer.allocUnsafe(Math.min(READ_CHUNK_BYTES, limit + 1));
-  while (total <= limit) {
-    const bytesRead = fs.readSync(fd, scratch, 0, Math.min(scratch.length, limit + 1 - total), null);
-    if (bytesRead === 0) {
-      break;
-    }
+  let bytesRead = fs.readSync(fd, scratch, 0, Math.min(scratch.length, limit + 1), null);
+  while (bytesRead > 0) {
     total += bytesRead;
     if (total > limit) {
       throw new Error(`${filePath} exceeds the ${mib} MiB input limit`);
     }
     chunks.push(Buffer.from(scratch.subarray(0, bytesRead)));
+    bytesRead = fs.readSync(fd, scratch, 0, Math.min(scratch.length, limit + 1 - total), null);
   }
   return Buffer.concat(chunks, total);
 }
