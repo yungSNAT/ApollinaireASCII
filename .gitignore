@@ -1,5 +1,6 @@
 /target/
 /web/pkg/
+/npm/pkg/
 /dist/
 *.tmp
 /web/showroom/

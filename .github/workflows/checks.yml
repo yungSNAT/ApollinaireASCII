@@ -202,7 +202,7 @@ jobs:
         if: runner.os == 'Linux'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: coverage-rust
+          name: coverage-native
           path: coverage-rust.lcov
           retention-days: 1
       # Holds the report Codecov reads at 100%: every line in it must have a count above 0.
@@ -247,21 +247,48 @@ jobs:
         shell: bash
     steps: *native-steps
 
+  # The shared SonarCloud reader imports one artifact, coverage-rust. Bundle the
+  # Rust+formula LCOV from native with the npm CLI LCOV from browser into it.
+  coverage:
+    name: bundle coverage reports
+    needs: [changes, native, browser]
+    if: >-
+      !cancelled() &&
+      needs.native.result == 'success' &&
+      needs.browser.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: coverage-native
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: coverage-npm
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-rust
+          path: |
+            coverage-rust.lcov
+            coverage-npm.lcov
+          retention-days: 1
+
   # The upload runs apart from the tests so the OIDC token is never available
   # while test code runs. On a confirmed docs-only PR where the native jobs were
   # intentionally skipped, send an empty-upload notification so codecov/patch
   # does not hang.
   codecov:
     name: upload coverage to Codecov
-    needs: [changes, native, native-windows]
+    needs: [changes, native, native-windows, browser, coverage]
     if: >-
       !cancelled() &&
       (github.event_name == 'push' ||
        (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) &&
-      ((needs.native.result == 'success' && needs.native-windows.result == 'success') ||
+      ((needs.coverage.result == 'success' && needs.native-windows.result == 'success') ||
        (github.event_name == 'pull_request' && needs.changes.result == 'success' &&
         needs.changes.outputs.code == 'false' &&
-        needs.native.result == 'skipped' && needs.native-windows.result == 'skipped'))
+        needs.native.result == 'skipped' && needs.native-windows.result == 'skipped' &&
+        needs.browser.result == 'skipped'))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     # A Codecov outage must not turn the tests badge red.
@@ -273,16 +300,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - if: needs.native.result == 'success'
+      - if: needs.coverage.result == 'success'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: coverage-rust
-      - if: needs.native.result == 'success'
+      - if: needs.coverage.result == 'success'
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
           use_oidc: true
           version: v11.3.2
-          files: coverage-rust.lcov
+          files: coverage-rust.lcov,coverage-npm.lcov
           disable_search: true
           fail_ci_if_error: true
       - name: Notify Codecov of docs-only skip
@@ -299,14 +326,15 @@ jobs:
   # permissions and no secrets, keeping OIDC authentication intact for master and same-repo PRs.
   codecov-fork:
     name: upload fork coverage to Codecov
-    needs: [changes, native, native-windows]
+    needs: [changes, native, native-windows, browser, coverage]
     if: >-
       !cancelled() &&
       github.event_name == 'pull_request' &&
       github.event.pull_request.head.repo.full_name != github.repository &&
-      ((needs.native.result == 'success' && needs.native-windows.result == 'success') ||
+      ((needs.coverage.result == 'success' && needs.native-windows.result == 'success') ||
        (needs.changes.result == 'success' && needs.changes.outputs.code == 'false' &&
-        needs.native.result == 'skipped' && needs.native-windows.result == 'skipped'))
+        needs.native.result == 'skipped' && needs.native-windows.result == 'skipped' &&
+        needs.browser.result == 'skipped'))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     continue-on-error: true
@@ -316,16 +344,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - if: needs.native.result == 'success'
+      - if: needs.coverage.result == 'success'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: coverage-rust
-      - if: needs.native.result == 'success'
+      - if: needs.coverage.result == 'success'
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
           use_oidc: false
           version: v11.3.2
-          files: coverage-rust.lcov
+          files: coverage-rust.lcov,coverage-npm.lcov
           disable_search: true
           fail_ci_if_error: true
       - name: Notify Codecov of docs-only skip
@@ -572,6 +600,10 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: ${{ github.ref == 'refs/heads/master' }}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          package-manager-cache: false
       - name: Install wasm-bindgen and wasm-opt
         run: |
           curl --proto '=https' --tlsv1.2 -fsSLo wasm-bindgen.tar.gz https://github.com/wasm-bindgen/wasm-bindgen/releases/download/0.2.130/wasm-bindgen-0.2.130-x86_64-unknown-linux-musl.tar.gz
@@ -586,6 +618,7 @@ jobs:
           rm wasm-bindgen.tar.gz binaryen.tar.gz
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - run: cargo clippy --locked --target wasm32-unknown-unknown --no-default-features --features web --lib --tests -- -D warnings
+      - run: cargo clippy --locked --target wasm32-unknown-unknown --no-default-features --features wasm-cli --lib -- -D warnings
       # The runner image ships Chrome with a matching chromedriver. The runner's 20-second limit
       # covers the whole suite, which now includes timed video conversions.
       - name: Editor tests in headless Chrome
@@ -603,6 +636,35 @@ jobs:
         run: |
           APOLLINAIRE_SHOWROOM=web/showroom cargo test --locked --release --test showroom
           test -s web/showroom/index.html
+      - name: Build and verify the local npm WASM diagram CLI
+        run: |
+          set -euo pipefail
+          cargo build --locked --release --target wasm32-unknown-unknown --no-default-features --features wasm-cli
+          wasm-bindgen target/wasm32-unknown-unknown/release/apollinaire_ascii.wasm --target web --out-dir npm/pkg --out-name apollinaire_diagram
+          wasm-opt -O3 npm/pkg/apollinaire_diagram_bg.wasm -o npm/pkg/apollinaire_diagram_bg.wasm
+          cargo build --locked --release --bin apollinaire
+          APOLLINAIRE_BIN="$GITHUB_WORKSPACE/target/release/apollinaire" \
+          node --test \
+            --experimental-test-coverage \
+            --test-coverage-include='npm/lib/**' \
+            --test-coverage-include='npm/bin/**' \
+            --test-coverage-include='npm/tests/**' \
+            --test-coverage-exclude='node_modules/**' \
+            --test-reporter=spec --test-reporter-destination=stdout \
+            --test-reporter=lcov --test-reporter-destination="$GITHUB_WORKSPACE/coverage-npm.lcov" \
+            npm/tests/cli.test.mjs
+          awk '/^SF:/ {f = substr($0, 4); src = index(f, "npm/lib/") > 0 || index(f, "npm/bin/") > 0 || index(f, "npm/tests/") > 0}
+            src && /^DA:/ {d++}
+            src && /^DA:[0-9]+,0(,|$)/ {print f ":" substr($0, 4); n++}
+            src && /^BRDA:.*,0$/ {print f ":" $0; n++}
+            END {if (!d) {print "no line records for npm"; exit 1}
+              if (n) {print n " unhit line/branch record(s)"; exit 1}}' "$GITHUB_WORKSPACE/coverage-npm.lcov"
+      - name: Keep the npm coverage report for bundling
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-npm
+          path: coverage-npm.lcov
+          retention-days: 1
       # Pages caches each file for 10 minutes; per-commit URLs stop a deploy mixing a cached loader with a new module.
       - name: Version asset URLs
         run: |

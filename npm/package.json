@@ -1,0 +1,27 @@
+{
+  "name": "apollinaire-ascii",
+  "version": "0.10.0",
+  "description": "Local Node/WASM CLI for ApollinaireASCII Mermaid diagrams",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "apollinaire": "./bin/apollinaire.mjs"
+  },
+  "files": [
+    "bin/",
+    "lib/",
+    "pkg/"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/yungSNAT/ApollinaireASCII.git",
+    "directory": "npm"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.mjs"
+  }
+}

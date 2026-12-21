@@ -34,6 +34,7 @@ required-features = ["cli"]
 default = ["cli"]
 cli = ["dep:base64", "dep:clap", "dep:clap_complete", "dep:clap_mangen", "dep:crossterm", "dep:getrandom", "dep:rustix", "dep:signal-hook", "dep:tungstenite", "dep:ureq", "dep:winapi-util"]
 web = ["dep:wasm-bindgen", "dep:web-sys", "dep:js-sys", "dep:wasm-bindgen-futures"]
+wasm-cli = ["dep:wasm-bindgen"]
 
 [dependencies]
 # The version ureq already uses, for image data sent to `apollinaire mcp`.
