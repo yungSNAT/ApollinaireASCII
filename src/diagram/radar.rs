@@ -120,16 +120,14 @@ impl Reader {
                 "Line {number}: define all radar axes before curves"
             ));
         }
+        let max_axes = crate::MAX_HEIGHT;
         for item in split_top_level(rest) {
             let (id, label) = parse_id_label(number, item, "axis")?;
             if self.axis_ids.contains_key(&id) {
                 return Err(format!("Line {number}: duplicate radar axis `{id}`"));
             }
-            if self.axes.len() == crate::MAX_HEIGHT {
-                return Err(format!(
-                    "Line {number}: a radar chart has at most {} axes",
-                    crate::MAX_HEIGHT
-                ));
+            if self.axes.len() == max_axes {
+                return Err(format!("Line {number}: at most {max_axes} radar axes"));
             }
             let idx = self.axes.len();
             self.axis_ids.insert(id, idx);
@@ -142,6 +140,7 @@ impl Reader {
         if self.axes.is_empty() {
             return Err(format!("Line {number}: define radar axes before curves"));
         }
+        let max_curves = crate::MAX_HEIGHT;
         for item in split_top_level(rest) {
             let Some((head, tail)) = split_unquoted(item, '{') else {
                 return Err(format!("Line {number}: radar curve needs `{{...}}` values"));
@@ -149,11 +148,8 @@ impl Reader {
             let Some(body) = tail.trim_end().strip_suffix('}') else {
                 return Err(format!("Line {number}: unclosed `{{` in radar curve"));
             };
-            if self.curves.len() == crate::MAX_HEIGHT {
-                return Err(format!(
-                    "Line {number}: a radar chart has at most {} curves",
-                    crate::MAX_HEIGHT
-                ));
+            if self.curves.len() == max_curves {
+                return Err(format!("Line {number}: at most {max_curves} radar curves"));
             }
             let (_, label) = parse_id_label(number, head, "curve")?;
             let values = parse_curve_values(number, body, &self.axis_ids)?;
@@ -194,10 +190,8 @@ impl Reader {
 
     fn finish(self, max_width: Option<usize>) -> Result<Frame> {
         if let Some(pending) = self.pending_curve {
-            return Err(format!(
-                "Line {}: unclosed `{{` in radar curve",
-                pending.start_line
-            ));
+            let line = pending.start_line;
+            return Err(format!("Line {line}: unclosed `{{` in radar curve"));
         }
         if self.curves.is_empty() {
             return Err("A radar chart needs at least one axis and one curve".into());
@@ -328,13 +322,12 @@ fn parse_curve_values(
             "Line {number}: radar curve needs at least one value"
         ));
     }
-    let mut values = vec![None; axis_ids.len()];
+    let axis_count = axis_ids.len();
+    let mut values = vec![None; axis_count];
     if entries.iter().any(|e| split_unquoted(e, ':').is_some()) {
-        if entries.len() > axis_ids.len() {
+        if entries.len() > axis_count {
             return Err(format!(
-                "Line {number}: radar curve has {} values for {} axes",
-                entries.len(),
-                axis_ids.len()
+                "Line {number}: too many radar curve values for {axis_count} axes"
             ));
         }
         for entry in entries {
@@ -353,11 +346,9 @@ fn parse_curve_values(
             values[pos] = Some(parse_finite(number, v)?);
         }
     } else {
-        if entries.len() != axis_ids.len() {
+        if entries.len() != axis_count {
             return Err(format!(
-                "Line {number}: radar curve has {} values for {} axes",
-                entries.len(),
-                axis_ids.len()
+                "Line {number}: radar curve value count must match {axis_count} axes"
             ));
         }
         for (slot, raw) in values.iter_mut().zip(entries) {
@@ -505,51 +496,38 @@ radar-beta
         for bad in [
             "flowchart LR\n  A-->B",
             "radar-beta\n",
-            "radar-beta\n  axis A",
-            "radar-beta\n  title \"\"",
-            "radar-beta\n  axis A, A",
-            "radar-beta\n  axis [\"bad\"",
-            "radar-beta\n  axis \"\"",
-            "radar-beta\n  axis A[\"\"]",
-            "radar-beta\n  curve c1{1}",
             "radar-beta\n  axis A\n  curve c1{10}\n  axis B",
-            "radar-beta\n  axis A\n  curve c1",
-            "radar-beta\n  axis A\n  curve c1{1}x",
-            "radar-beta\n  axis A\n  curve c1{1}}",
-            "radar-beta\n  axis A\n  curve c1{\n  1",
-            "radar-beta\n  axis A\n  curve c1{}",
             "radar-beta\n  axis A, B\n  curve c1{1}",
             "radar-beta\n  axis A, B\n  curve c1{A: 1, B: 2, C: 3}",
             "radar-beta\n  axis A, B\n  curve c1{A: 1, A: 2}",
-            "radar-beta\n  axis A\n  curve c1{A: 1, 2}",
-            "radar-beta\n  axis A\n  curve c1{Z: 1}",
-            "radar-beta\n  axis A\n  curve c1{NaN}",
-            "radar-beta\n  axis A\n  curve c1{nope}",
-            "radar-beta\n  axis A\n  curve c1{1}\n  showLegend maybe",
-            "radar-beta\n  axis A\n  curve c1{1}\n  graticule hex",
-            "radar-beta\n  axis A\n  curve c1{1}\n  ticks",
-            "radar-beta\n  axis A\n  curve c1{1}\n  ticks 5 extra",
-            "radar-beta\n  axis A\n  curve c1{1}\n  ticks 0",
-            "radar-beta\n  axis A\n  curve c1{1}\n  ticks 33",
-            "radar-beta\n  axis A\n  curve c1{1}\n  ticks nope",
-            "radar-beta\n  axis A\n  curve c1{1}\n  max 0, min 10",
             "radar-beta\n  axis A\n  curve c1{1e308}\n  min -1e308, max 1e308",
             "radar-beta\n  axis A\n  curve c1{1e20}\n  min 1e20",
-            "radar-beta\n  axis A\n  curve c1{1}\n  unknown true",
         ] {
             assert!(radar(bad).is_err(), "{bad:?}");
         }
-
-        let mut too_many_axes = String::from("radar-beta\n");
-        for i in 0..=crate::MAX_HEIGHT {
-            too_many_axes.push_str(&format!("axis a{i}\n"));
+        for body in "axis A|title \"\"|axis A, A|axis [\"bad\"|axis \"\"|axis A[\"\"]|curve c1{1}"
+            .split('|')
+        {
+            assert!(radar(&format!("radar-beta\n{body}")).is_err(), "{body}");
         }
-        assert!(radar(&too_many_axes).is_err());
-
-        let mut too_many_curves = String::from("radar-beta\naxis A\n");
-        for i in 0..=crate::MAX_HEIGHT {
-            too_many_curves.push_str(&format!("curve c{i}{{1}}\n"));
+        for curve in "c1|c1{1}x|c1{1}}|c1{\n1|c1{}|c1{Z: 1}|c1{NaN}|c1{nope}".split('|') {
+            let src = format!("radar-beta\naxis A\ncurve {curve}");
+            assert!(radar(&src).is_err(), "{curve}");
         }
-        assert!(radar(&too_many_curves).is_err());
+        let mixed = radar("radar-beta\naxis A, B\ncurve c1{A: 1, 2}").unwrap_err();
+        assert!(mixed.contains("cannot mix"), "{mixed}");
+        let opts = "showLegend maybe|graticule hex|ticks|ticks 5 extra|ticks 0|ticks 33|ticks nope|max 0, min 10|unknown true";
+        for opt in opts.split('|') {
+            let src = format!("radar-beta\naxis A\ncurve c1{{1}}\n{opt}");
+            assert!(radar(&src).is_err(), "{opt}");
+        }
+        let axes: String = (0..=crate::MAX_HEIGHT)
+            .map(|i| format!("axis a{i}\n"))
+            .collect();
+        assert!(radar(&format!("radar-beta\n{axes}")).is_err());
+        let curves: String = (0..=crate::MAX_HEIGHT)
+            .map(|i| format!("curve c{i}{{1}}\n"))
+            .collect();
+        assert!(radar(&format!("radar-beta\naxis A\n{curves}")).is_err());
     }
 }

@@ -400,10 +400,16 @@ requirementDiagram
             "requirementDiagram\n  direction LR\n  requirement A { id: 1 }\n  requirement B { id: 2 }\n  A - traces -> B",
         )
         .unwrap();
+        let rev = requirement_diagram(
+            "requirementDiagram\n  direction LR\n  requirement A { id: 1 }\n  requirement B { id: 2 }\n  A <- traces - B",
+        )
+        .unwrap();
         assert!(lr.width() > td.width());
         let lr_text = lr.text();
+        let rev_text = rev.text();
         let td_text = td.text();
         assert!(lr_text.contains(".traces>"), "{lr_text}");
+        assert!(rev_text.contains("<traces."), "{rev_text}");
         assert!(!td_text.contains('.'), "{td_text}");
 
         // Upgrading an implicitly declared node from a relationship preserves the node id.
@@ -446,13 +452,13 @@ requirementDiagram
             "requirementDiagram\n  requirement a {\n    bogus: 1\n  }",
             "requirementDiagram\n  bogusType a {}",
             "requirementDiagram\n  requirement \"\" {}",
-            "requirementDiagram\n  a - bogus -> b",
-            "requirementDiagram\n  a -> b",
-            "requirementDiagram\n  a <- b",
-            "requirementDiagram\n  a -> b:::cls",
-            "requirementDiagram\n  :::cls",
-            "requirementDiagram\n  auth_svc:::",
-            "requirementDiagram\n  not a valid line",
+            "requirementDiagram\n  requirement r {}\n  a - bogus -> b",
+            "requirementDiagram\n  requirement r {}\n  a -> b",
+            "requirementDiagram\n  requirement r {}\n  a <- b",
+            "requirementDiagram\n  requirement r {}\n  a -> b:::cls",
+            "requirementDiagram\n  requirement r {}\n  :::cls",
+            "requirementDiagram\n  requirement r {}\n  auth_svc:::",
+            "requirementDiagram\n  requirement r {}\n  not a valid line",
         ] {
             assert!(requirement_diagram(bad).is_err(), "{bad:?}");
         }
