@@ -389,6 +389,7 @@ requirementDiagram
         ] {
             assert!(text.contains(expected), "{text}");
         }
+        assert!(!text.contains(":::"), "{text}");
 
         // Direction LR must lay out wider than default TD; dotted vs solid edges must differ.
         let td = requirement_diagram(

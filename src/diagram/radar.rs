@@ -4,6 +4,8 @@
 //! Mermaid radar charts (`radar-beta` / `radar`) drawn as multi-axis ASCII scale charts;
 //! see [`radar`].
 
+use std::collections::HashMap;
+
 use super::clean_quoted;
 use crate::{Frame, Result};
 
@@ -43,11 +45,6 @@ pub(super) fn radar_fitted(source: &str, max_width: Option<usize>) -> Result<Fra
     reader.finish(max_width)
 }
 
-struct Axis {
-    id: String,
-    label: String,
-}
-
 struct Curve {
     label: String,
     values: Vec<Option<f64>>,
@@ -63,7 +60,8 @@ struct PendingCurve {
 #[derive(Default)]
 struct Reader {
     title: Option<String>,
-    axes: Vec<Axis>,
+    axis_ids: HashMap<String, usize>,
+    axes: Vec<String>,
     curves: Vec<Curve>,
     show_legend: bool,
     ticks: usize,
@@ -124,7 +122,7 @@ impl Reader {
         }
         for item in split_top_level(rest) {
             let (id, label) = parse_id_label(number, item, "axis")?;
-            if self.axes.iter().any(|a| a.id == id) {
+            if self.axis_ids.contains_key(&id) {
                 return Err(format!("Line {number}: duplicate radar axis `{id}`"));
             }
             if self.axes.len() == crate::MAX_HEIGHT {
@@ -133,7 +131,9 @@ impl Reader {
                     crate::MAX_HEIGHT
                 ));
             }
-            self.axes.push(Axis { id, label });
+            let idx = self.axes.len();
+            self.axis_ids.insert(id, idx);
+            self.axes.push(label);
         }
         Ok(())
     }
@@ -143,7 +143,7 @@ impl Reader {
             return Err(format!("Line {number}: define radar axes before curves"));
         }
         for item in split_top_level(rest) {
-            let Some((head, tail)) = split_curve_brace(item) else {
+            let Some((head, tail)) = split_unquoted(item, '{') else {
                 return Err(format!("Line {number}: radar curve needs `{{...}}` values"));
             };
             let Some(body) = tail.trim_end().strip_suffix('}') else {
@@ -156,7 +156,7 @@ impl Reader {
                 ));
             }
             let (_, label) = parse_id_label(number, head, "curve")?;
-            let values = parse_curve_values(number, body, &self.axes)?;
+            let values = parse_curve_values(number, body, &self.axis_ids)?;
             self.curves.push(Curve { label, values });
         }
         Ok(())
@@ -242,12 +242,12 @@ fn scan_braces(number: usize, text: &str, depth: &mut usize, in_quote: &mut bool
     Ok(())
 }
 
-fn split_curve_brace(text: &str) -> Option<(&str, &str)> {
+fn split_unquoted(text: &str, delim: char) -> Option<(&str, &str)> {
     let mut in_quote = false;
     for (idx, ch) in text.char_indices() {
         if ch == '"' {
             in_quote = !in_quote;
-        } else if !in_quote && ch == '{' {
+        } else if !in_quote && ch == delim {
             return Some((&text[..idx], &text[idx + 1..]));
         }
     }
@@ -278,7 +278,7 @@ fn split_top_level(text: &str) -> Vec<&str> {
 
 fn parse_id_label(number: usize, raw: &str, kind: &str) -> Result<(String, String)> {
     let raw = raw.trim();
-    let (id_part, label_part) = if let Some((id, rest)) = raw.split_once('[') {
+    let (id_part, label_part) = if let Some((id, rest)) = split_unquoted(raw, '[') {
         let Some(lbl) = rest.trim_end().strip_suffix(']') else {
             return Err(format!("Line {number}: unclosed `[` in radar {kind}"));
         };
@@ -314,7 +314,11 @@ fn parse_finite(number: usize, raw: &str) -> Result<f64> {
     Ok(v)
 }
 
-fn parse_curve_values(number: usize, body: &str, axes: &[Axis]) -> Result<Vec<Option<f64>>> {
+fn parse_curve_values(
+    number: usize,
+    body: &str,
+    axis_ids: &HashMap<String, usize>,
+) -> Result<Vec<Option<f64>>> {
     let entries: Vec<&str> = split_top_level(body)
         .into_iter()
         .filter(|s| !s.is_empty())
@@ -324,26 +328,36 @@ fn parse_curve_values(number: usize, body: &str, axes: &[Axis]) -> Result<Vec<Op
             "Line {number}: radar curve needs at least one value"
         ));
     }
-    let mut values = vec![None; axes.len()];
-    if entries.iter().any(|e| e.contains(':')) {
+    let mut values = vec![None; axis_ids.len()];
+    if entries.iter().any(|e| split_unquoted(e, ':').is_some()) {
+        if entries.len() > axis_ids.len() {
+            return Err(format!(
+                "Line {number}: radar curve has {} values for {} axes",
+                entries.len(),
+                axis_ids.len()
+            ));
+        }
         for entry in entries {
-            let Some((k, v)) = entry.split_once(':') else {
+            let Some((k, v)) = split_unquoted(entry, ':') else {
                 return Err(format!(
                     "Line {number}: cannot mix keyed and positional radar values"
                 ));
             };
             let key = clean_quoted(number, k)?;
-            let Some(pos) = axes.iter().position(|a| a.id == key) else {
+            let Some(&pos) = axis_ids.get(&key) else {
                 return Err(format!("Line {number}: unknown radar axis `{key}`"));
             };
+            if values[pos].is_some() {
+                return Err(format!("Line {number}: duplicate radar axis `{key}`"));
+            }
             values[pos] = Some(parse_finite(number, v)?);
         }
     } else {
-        if entries.len() != axes.len() {
+        if entries.len() != axis_ids.len() {
             return Err(format!(
                 "Line {number}: radar curve has {} values for {} axes",
                 entries.len(),
-                axes.len()
+                axis_ids.len()
             ));
         }
         for (slot, raw) in values.iter_mut().zip(entries) {
@@ -365,7 +379,7 @@ fn draw(reader: &Reader, lo: f64, hi: f64, span: f64, max_width: Option<usize>) 
     let label_w = reader
         .axes
         .iter()
-        .map(|a| a.label.len())
+        .map(String::len)
         .max()
         .unwrap_or(1)
         .min(width / 3);
@@ -382,7 +396,7 @@ fn draw(reader: &Reader, lo: f64, hi: f64, span: f64, max_width: Option<usize>) 
         reader.ticks
     ));
     let last_col = plot_w - 1;
-    for (ai, axis) in reader.axes.iter().enumerate() {
+    for (ai, label) in reader.axes.iter().enumerate() {
         let mut track = vec![b'-'; plot_w];
         for tick in 1..reader.ticks {
             track[(tick * last_col) / reader.ticks] = b'|';
@@ -399,7 +413,7 @@ fn draw(reader: &Reader, lo: f64, hi: f64, span: f64, max_width: Option<usize>) 
                 vals.push(format!("{}={}", marker as char, format_num(v)));
             }
         }
-        let shown: String = axis.label.chars().take(label_w).collect();
+        let shown: String = label.chars().take(label_w).collect();
         let ruler = String::from_utf8(track).unwrap_or_default();
         lines.push(format!("{shown:<label_w$} |{ruler}| {}", vals.join(", ")));
     }
@@ -450,21 +464,26 @@ radar-beta
 
     #[test]
     fn supports_radar_alias_hidden_legend_zero_range_and_max_width() {
-        let zero =
-            radar("radar\naxis x, y\ncurve z{0, 0}\nshowLegend false, graticule circle, ticks 32")
-                .unwrap();
+        let zero = radar(
+            "radar\naxis \"x[0]\", y\ncurve z{0, 0}\nshowLegend false, graticule circle, ticks 32",
+        )
+        .unwrap();
         let t = zero.text();
         assert!(t.contains("Range: 0..1 (circle, 32 ticks)"), "{t}");
+        assert!(t.contains("x[0]"), "{t}");
         assert!(!t.contains("Legend:"), "{t}");
 
-        // Non-zero lo kills `hi - lo` and `v - lo` subtraction mutants; negative auto-min
-        // kills `data_min.min(0.0)` -> `0.0`.
-        let shifted =
-            radar("radar-beta\naxis A, B\ncurve c{20, 30}\nmin 10, max 30, ticks 2").unwrap();
+        // Non-zero lo kills `hi - lo` and `v - lo` subtraction mutants; quoted `[` and `:`
+        // verify quote-aware splitting, default `showLegend true` and full keyed curve arity.
+        let shifted = radar(
+            "radar-beta\naxis \"a[1]\"[A], \"b:1\"[B]\ncurve c{\"a[1]\": 20, \"b:1\": 30}\nmin 10, max 30, ticks 2",
+        )
+        .unwrap();
         let s = shifted.text();
         assert!(s.contains("Range: 10..30 (circle, 2 ticks)"), "{s}");
         let mid_row = "A |-----------------|A-----------------| A=20";
         assert!(s.contains(mid_row), "{s}");
+        assert!(s.contains("Legend: A=c"), "{s}");
 
         let neg = radar("radar-beta\naxis A, B\ncurve c{-5, 5}").unwrap();
         let n = neg.text();
@@ -500,6 +519,8 @@ radar-beta
             "radar-beta\n  axis A\n  curve c1{\n  1",
             "radar-beta\n  axis A\n  curve c1{}",
             "radar-beta\n  axis A, B\n  curve c1{1}",
+            "radar-beta\n  axis A, B\n  curve c1{A: 1, B: 2, C: 3}",
+            "radar-beta\n  axis A, B\n  curve c1{A: 1, A: 2}",
             "radar-beta\n  axis A\n  curve c1{A: 1, 2}",
             "radar-beta\n  axis A\n  curve c1{Z: 1}",
             "radar-beta\n  axis A\n  curve c1{NaN}",
