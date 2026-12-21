@@ -311,10 +311,10 @@ Wind,\"Grid, \"\"North\"\"\",40.5
         // Verify in-degree > out-degree total, float-sum rounding and tab expansion.
         let imbalanced =
             sankey("sankey\nSrc\tA,Mid,0.7\nSrcB,Mid,0.1\nSrcC,Mid,0.2\nMid,Sink,0.3").unwrap();
+        let text = imbalanced.text();
         assert!(
-            imbalanced.text().contains("Src  A (0.7)") && imbalanced.text().contains("Mid (1)"),
-            "{}",
-            imbalanced.text()
+            text.contains("Src  A (0.7)") && text.contains("Mid (1)"),
+            "{text}"
         );
     }
 
@@ -322,34 +322,29 @@ Wind,\"Grid, \"\"North\"\"\",40.5
     fn fits_within_narrow_max_width_and_supports_beta_keyword() {
         let src = "sankey-beta\nAlpha,Beta,10\nBeta,Gamma,10";
         let wide = sankey(src).unwrap();
+        let wide_text = wide.text();
         assert!(
-            wide.text().contains("==[################ 10]==> Beta"),
-            "{}",
-            wide.text()
+            wide_text.contains("==[################ 10]==> Beta"),
+            "{wide_text}"
         );
         assert!(
-            wide.text().contains("==[################ 10]==> Gamma"),
-            "{}",
-            wide.text()
+            wide_text.contains("==[################ 10]==> Gamma"),
+            "{wide_text}"
         );
         let exact_min_bar = mermaid_with_max_width("sankey-beta\nAlpha,Beta,10", 38).unwrap();
-        assert!(
-            exact_min_bar.text().contains("==[#### 10]==> Beta"),
-            "{}",
-            exact_min_bar.text()
-        );
+        let exact_text = exact_min_bar.text();
+        assert!(exact_text.contains("==[#### 10]==> Beta"), "{exact_text}");
         let truncated_src =
             mermaid_with_max_width("sankey\nVeryLongSourceName,Dst,10", 36).unwrap();
+        let trunc_text = truncated_src.text();
         assert!(
-            truncated_src
-                .text()
-                .contains("\nVeryLongSour --(10)--> Dst"),
-            "{}",
-            truncated_src.text()
+            trunc_text.contains("\nVeryLongSour --(10)--> Dst"),
+            "{trunc_text}"
         );
         let narrow = mermaid_with_max_width(src, 24).unwrap();
+        let narrow_text = narrow.text();
         assert!(narrow.width() <= 24);
-        assert!(narrow.text().contains("--(10)-->"), "{}", narrow.text());
+        assert!(narrow_text.contains("--(10)-->"), "{narrow_text}");
     }
 
     #[test]
