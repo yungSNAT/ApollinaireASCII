@@ -40,6 +40,8 @@ mod mindmap;
 mod packet;
 mod pie;
 mod quadrant;
+mod radar;
+mod requirement;
 mod sankey;
 mod sequence;
 mod state;
@@ -65,6 +67,8 @@ pub use mindmap::mindmap;
 pub use packet::packet;
 pub use pie::pie;
 pub use quadrant::quadrant_chart;
+pub use radar::radar;
+pub use requirement::requirement_diagram;
 pub use sankey::sankey;
 pub use sequence::sequence;
 pub use state::state_diagram;
@@ -76,13 +80,14 @@ pub use xychart::xy_chart;
 /// Lay out Mermaid text as a [`flowchart`], [`sequence`], [`state_diagram`], [`class_diagram`],
 /// [`er_diagram`], [`gantt`] or [`pie`] chart, [`git_graph`], [`timeline`], user [`journey`],
 /// [`mindmap`], [`block`] diagram, [`architecture`] diagram, [`quadrant_chart`], [`xy_chart`],
-/// [`kanban`] board, [`treemap`], [`packet`] diagram, [`tree_view`], [`sankey`] diagram or
-/// [`info`] box, chosen by its first statement: `flowchart` or `graph`, `sequenceDiagram`,
-/// `stateDiagram-v2` (or `stateDiagram`), `classDiagram`, `erDiagram`, `gantt`, `pie`, `gitGraph`,
-/// `timeline`, `journey`, `mindmap`, `block` (or `block-beta`), `architecture-beta`,
-/// `quadrantChart`, `xychart-beta` (or `xychart`), `kanban`, `treemap-beta` (or `treemap`),
-/// `packet-beta` (or `packet`), `treeView-beta` (or `treeView`), `sankey-beta` (or `sankey`) or
-/// `info`.
+/// [`kanban`] board, [`treemap`], [`packet`] diagram, [`tree_view`], [`sankey`] diagram,
+/// [`info`] box, [`radar`] chart or [`requirement_diagram`], chosen by its first statement:
+/// `flowchart` or `graph`, `sequenceDiagram`, `stateDiagram-v2` (or `stateDiagram`),
+/// `classDiagram`, `erDiagram`, `gantt`, `pie`, `gitGraph`, `timeline`, `journey`, `mindmap`,
+/// `block` (or `block-beta`), `architecture-beta`, `quadrantChart`, `xychart-beta` (or `xychart`),
+/// `kanban`, `treemap-beta` (or `treemap`), `packet-beta` (or `packet`), `treeView-beta` (or
+/// `treeView`), `sankey-beta` (or `sankey`), `info`, `radar-beta` (or `radar`) or
+/// `requirementDiagram`.
 ///
 /// ```
 /// use apollinaire_ascii::diagram::mermaid;
@@ -437,6 +442,8 @@ const FAMILIES: &[(&str, &[&str], Render)] = &[
     ("treeview", &["treeView-beta", "treeView"], treeview::tree_view_fitted),
     ("sankey", &["sankey-beta", "sankey"], sankey::sankey_fitted),
     ("info", &["info"], info::info_fitted),
+    ("radar", &["radar-beta", "radar"], radar::radar_fitted),
+    ("requirement", &["requirementDiagram"], requirement::requirement_fitted),
 ];
 
 /// The Mermaid diagram families [`mermaid`] reads, each with the first-statement keywords that
@@ -450,7 +457,7 @@ pub fn mermaid_families() -> impl Iterator<Item = (&'static str, &'static [&'sta
     FAMILIES.iter().map(|&(name, words, _)| (name, words))
 }
 
-const KINDS: &str = "a Mermaid diagram starts with flowchart, graph, sequenceDiagram, stateDiagram-v2, classDiagram, erDiagram, gantt, pie, gitGraph, timeline, journey, mindmap, block, architecture-beta, quadrantChart, xychart-beta, kanban, treemap-beta, packet-beta, treeView-beta, sankey-beta or info";
+const KINDS: &str = "a Mermaid diagram starts with flowchart, graph, sequenceDiagram, stateDiagram-v2, classDiagram, erDiagram, gantt, pie, gitGraph, timeline, journey, mindmap, block, architecture-beta, quadrantChart, xychart-beta, kanban, treemap-beta, packet-beta, treeView-beta, sankey-beta, info, radar-beta or requirementDiagram";
 
 pub(crate) fn mermaid_fitted(source: &str, max_width: Option<usize>) -> Result<crate::Frame> {
     if let Some(limit) = max_width {
