@@ -196,6 +196,7 @@ jobs:
           brew ruby -- "$helpers/run.rb" install yungsnat/tap/apollinaire
           brew ruby -- "$helpers/run.rb" test yungsnat/tap/apollinaire
           brew ruby -- "$helpers/report.rb" "$RUNNER_TEMP/formula.lcov"
+          printf '\n' >> coverage-rust.lcov
           cat "$RUNNER_TEMP/formula.lcov" >> coverage-rust.lcov
       - name: Keep the coverage report for the Codecov upload
         if: runner.os == 'Linux'
