@@ -406,11 +406,8 @@ requirementDiagram
             "requirementDiagram\n  app - derives -> req\n  requirement req {\n    id: 2\n  }",
         )
         .unwrap();
-        let up_text = upgrade.text();
-        assert!(
-            up_text.contains("<<requirement>>") && up_text.contains("id: 2"),
-            "{up_text}"
-        );
+        let u = upgrade.text();
+        assert!(u.contains("<<requirement>>") && u.contains("id: 2"), "{u}");
     }
 
     #[test]
@@ -449,10 +446,7 @@ requirementDiagram
             "requirementDiagram\n  a <- b",
             "requirementDiagram\n  not a valid line",
         ] {
-            assert!(
-                requirement_diagram(bad).is_err(),
-                "expected error for {bad:?}"
-            );
+            assert!(requirement_diagram(bad).is_err(), "{bad:?}");
         }
         let mut exact_limit = String::from("requirementDiagram\nrequirement a {}\n");
         exact_limit.push_str(&" ".repeat(MAX_INPUT_BYTES - exact_limit.len()));

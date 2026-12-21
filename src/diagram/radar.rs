@@ -36,7 +36,7 @@ pub(super) fn radar_fitted(source: &str, max_width: Option<usize>) -> Result<Fra
     super::parse_kind_lines(
         source,
         "radar chart",
-        &["radar-beta", "radar-beta:", "radar"],
+        &["radar-beta", "radar"],
         true,
         |number, _indent, trimmed| reader.line(number, trimmed),
     )?;
@@ -107,6 +107,12 @@ impl Reader {
             if self.axes.iter().any(|a| a.id == id) {
                 return Err(format!("Line {number}: duplicate radar axis `{id}`"));
             }
+            if self.axes.len() == crate::MAX_HEIGHT {
+                return Err(format!(
+                    "Line {number}: a radar chart has at most {} axes",
+                    crate::MAX_HEIGHT
+                ));
+            }
             self.axes.push(Axis { id, label });
         }
         Ok(())
@@ -123,6 +129,12 @@ impl Reader {
             let Some(body) = tail.trim_end().strip_suffix('}') else {
                 return Err(format!("Line {number}: unclosed `{{` in radar curve"));
             };
+            if self.curves.len() == crate::MAX_HEIGHT {
+                return Err(format!(
+                    "Line {number}: a radar chart has at most {} curves",
+                    crate::MAX_HEIGHT
+                ));
+            }
             let (_, label) = parse_id_label(number, head, "curve")?;
             let values = parse_curve_values(number, body, &self.axes)?;
             self.curves.push(Curve { label, values });
@@ -139,10 +151,10 @@ impl Reader {
         if parts.next().is_some() {
             return Err(format!("Line {number}: unexpected radar option `{opt}`"));
         }
-        match key {
-            "showLegend" if val == "true" => self.show_legend = true,
-            "showLegend" if val == "false" => self.show_legend = false,
-            "ticks" => {
+        match (key, val) {
+            ("showLegend", "true") => self.show_legend = true,
+            ("showLegend", "false") => self.show_legend = false,
+            ("ticks", _) => {
                 let n: usize = val
                     .parse()
                     .map_err(|_| format!("Line {number}: invalid ticks `{val}`"))?;
@@ -151,10 +163,10 @@ impl Reader {
                 }
                 self.ticks = n;
             }
-            "max" => self.max = Some(parse_finite(number, val)?),
-            "min" => self.min = Some(parse_finite(number, val)?),
-            "graticule" if val == "circle" => self.graticule = "circle",
-            "graticule" if val == "polygon" => self.graticule = "polygon",
+            ("max", _) => self.max = Some(parse_finite(number, val)?),
+            ("min", _) => self.min = Some(parse_finite(number, val)?),
+            ("graticule", "circle") => self.graticule = "circle",
+            ("graticule", "polygon") => self.graticule = "polygon",
             _ => return Err(format!("Line {number}: unknown radar option `{opt}`")),
         }
         Ok(())
@@ -164,7 +176,7 @@ impl Reader {
         if let Some((line, _)) = self.pending_curve {
             return Err(format!("Line {line}: unclosed `{{` in radar curve"));
         }
-        if self.axes.is_empty() || self.curves.is_empty() {
+        if self.curves.is_empty() {
             return Err("A radar chart needs at least one axis and one curve".into());
         }
         let mut data_min = f64::INFINITY;
@@ -181,7 +193,11 @@ impl Reader {
             }
             hi = lo + 1.0;
         }
-        draw(&self, lo, hi, max_width)
+        let span = hi - lo;
+        if !span.is_finite() || span == 0.0 {
+            return Err("Radar value range overflows finite precision".into());
+        }
+        draw(&self, lo, hi, span, max_width)
     }
 }
 
@@ -218,15 +234,18 @@ fn split_top_level(text: &str) -> Vec<&str> {
     let mut parts = Vec::new();
     let (mut start, mut depth, mut in_quote) = (0, 0usize, false);
     for (idx, ch) in text.char_indices() {
-        match ch {
-            '"' => in_quote = !in_quote,
-            '[' | '{' if !in_quote => depth += 1,
-            ']' | '}' if !in_quote => depth = depth.saturating_sub(1),
-            ',' if !in_quote && depth == 0 => {
-                parts.push(text[start..idx].trim());
-                start = idx + 1;
+        if ch == '"' {
+            in_quote = !in_quote;
+        } else if !in_quote {
+            match ch {
+                '[' | '{' => depth += 1,
+                ']' | '}' => depth = depth.saturating_sub(1),
+                ',' if depth == 0 => {
+                    parts.push(text[start..idx].trim());
+                    start = idx + 1;
+                }
+                _ => {}
             }
-            _ => {}
         }
     }
     parts.push(text[start..].trim());
@@ -316,7 +335,7 @@ fn format_num(v: f64) -> String {
     s.strip_suffix(".0").unwrap_or(&s).to_owned()
 }
 
-fn draw(reader: &Reader, lo: f64, hi: f64, max_width: Option<usize>) -> Result<Frame> {
+fn draw(reader: &Reader, lo: f64, hi: f64, span: f64, max_width: Option<usize>) -> Result<Frame> {
     let width = max_width
         .unwrap_or(DEFAULT_WIDTH)
         .clamp(20, crate::MAX_WIDTH);
@@ -339,7 +358,6 @@ fn draw(reader: &Reader, lo: f64, hi: f64, max_width: Option<usize>) -> Result<F
         reader.graticule,
         reader.ticks
     ));
-    let span = hi - lo;
     let last_col = plot_w - 1;
     for (ai, axis) in reader.axes.iter().enumerate() {
         let mut track = vec![b'-'; plot_w];
@@ -412,46 +430,32 @@ radar-beta
         let zero =
             radar("radar\naxis x, y\ncurve z{0, 0}\nshowLegend false, graticule circle, ticks 32")
                 .unwrap();
-        let zero_text = zero.text();
-        assert!(
-            zero_text.contains("Range: 0..1 (circle, 32 ticks)"),
-            "{zero_text}"
-        );
-        assert!(!zero_text.contains("Legend:"), "{zero_text}");
+        let t = zero.text();
+        assert!(t.contains("Range: 0..1 (circle, 32 ticks)"), "{t}");
+        assert!(!t.contains("Legend:"), "{t}");
 
         // Non-zero lo kills `hi - lo` and `v - lo` subtraction mutants; negative auto-min
         // kills `data_min.min(0.0)` -> `0.0`.
         let shifted =
             radar("radar-beta\naxis A, B\ncurve c{20, 30}\nmin 10, max 30, ticks 2").unwrap();
-        let shifted_text = shifted.text();
-        assert!(
-            shifted_text.contains("Range: 10..30 (circle, 2 ticks)"),
-            "{shifted_text}"
-        );
-        assert!(
-            shifted_text.contains("A |-----------------|A-----------------| A=20"),
-            "{shifted_text}"
-        );
+        let s = shifted.text();
+        assert!(s.contains("Range: 10..30 (circle, 2 ticks)"), "{s}");
+        let mid_row = "A |-----------------|A-----------------| A=20";
+        assert!(s.contains(mid_row), "{s}");
 
         let neg = radar("radar-beta\naxis A, B\ncurve c{-5, 5}").unwrap();
-        let neg_text = neg.text();
-        assert!(neg_text.contains("Range: -5..5"), "{neg_text}");
+        let n = neg.text();
+        assert!(n.contains("Range: -5..5"), "{n}");
 
         // Exact boundary test: width=39, label_w="VeryLongAxisName".len().min(39/3=13)=13,
         // plot_w = (39 - (13 + 16)) = 10 -> kills label_w + 16 and width / 3 mutants.
         let fitted =
             mermaid_with_max_width("radar-beta\naxis VeryLongAxisName, B\ncurve c{5, 10}", 39)
                 .unwrap();
-        let fit_text = fitted.text();
+        let f = fitted.text();
         assert!(fitted.width() <= 39);
-        assert!(
-            fit_text.contains("VeryLongAxisN |-|-|-A-|--| A=5"),
-            "{fit_text}"
-        );
-        assert!(
-            fit_text.contains("B             |-|-|-|-|-A| A=10"),
-            "{fit_text}"
-        );
+        assert!(f.contains("VeryLongAxisN |-|-|-A-|--| A=5"), "{f}");
+        assert!(f.contains("B             |-|-|-|-|-A| A=10"), "{f}");
     }
 
     #[test]
@@ -459,6 +463,7 @@ radar-beta
         for bad in [
             "flowchart LR\n  A-->B",
             "radar-beta\n",
+            "radar-beta\n  axis A",
             "radar-beta\n  title \"\"",
             "radar-beta\n  axis A, A",
             "radar-beta\n  axis [\"bad\"",
@@ -474,15 +479,31 @@ radar-beta
             "radar-beta\n  axis A\n  curve c1{Z: 1}",
             "radar-beta\n  axis A\n  curve c1{NaN}",
             "radar-beta\n  axis A\n  curve c1{nope}",
+            "radar-beta\n  axis A\n  curve c1{1}\n  showLegend maybe",
+            "radar-beta\n  axis A\n  curve c1{1}\n  graticule hex",
             "radar-beta\n  axis A\n  curve c1{1}\n  ticks",
             "radar-beta\n  axis A\n  curve c1{1}\n  ticks 5 extra",
             "radar-beta\n  axis A\n  curve c1{1}\n  ticks 0",
             "radar-beta\n  axis A\n  curve c1{1}\n  ticks 33",
             "radar-beta\n  axis A\n  curve c1{1}\n  ticks nope",
             "radar-beta\n  axis A\n  curve c1{1}\n  max 0, min 10",
+            "radar-beta\n  axis A\n  curve c1{1e308}\n  min -1e308, max 1e308",
+            "radar-beta\n  axis A\n  curve c1{1e20}\n  min 1e20",
             "radar-beta\n  axis A\n  curve c1{1}\n  unknown true",
         ] {
-            assert!(radar(bad).is_err(), "expected error for {bad:?}");
+            assert!(radar(bad).is_err(), "{bad:?}");
         }
+
+        let mut too_many_axes = String::from("radar-beta\n");
+        for i in 0..=crate::MAX_HEIGHT {
+            too_many_axes.push_str(&format!("axis a{i}\n"));
+        }
+        assert!(radar(&too_many_axes).is_err());
+
+        let mut too_many_curves = String::from("radar-beta\naxis A\n");
+        for i in 0..=crate::MAX_HEIGHT {
+            too_many_curves.push_str(&format!("curve c{i}{{1}}\n"));
+        }
+        assert!(radar(&too_many_curves).is_err());
     }
 }
