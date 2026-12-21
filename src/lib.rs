@@ -38,7 +38,7 @@ pub mod video;
 #[cfg(all(target_arch = "wasm32", feature = "web"))]
 mod web;
 
-#[cfg(all(target_arch = "wasm32", feature = "wasm-cli"))]
+#[cfg(any(all(target_arch = "wasm32", feature = "wasm-cli"), test))]
 pub mod wasm_diagram;
 
 pub use animation::{Animation, SceneOptions, TimedFrame};
