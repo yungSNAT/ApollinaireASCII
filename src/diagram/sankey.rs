@@ -1,0 +1,359 @@
+// Copyright 2026 Ryan Duguid
+// SPDX-License-Identifier: MIT
+
+//! Mermaid Sankey flow diagrams (`sankey-beta` / `sankey`) drawn as staged ASCII flow rows;
+//! see [`sankey`].
+
+use std::collections::{BTreeMap, VecDeque};
+
+use super::decode;
+use crate::{Frame, Result};
+
+const DEFAULT_WIDTH: usize = 80;
+const MAX_BAR_WIDTH: usize = 16;
+
+/// Draw a Mermaid Sankey diagram (`sankey-beta` or `sankey`) in printable ASCII.
+///
+/// Body lines follow Mermaid's 3-column CSV format (`source,target,value`), with optional quoted
+/// fields and `""` escaped quotes. Nodes are ordered into topological flow stages and each link
+/// is rendered with its flow value and a proportional ASCII bar.
+///
+/// ```
+/// use apollinaire_ascii::diagram::sankey;
+/// let chart = sankey("sankey-beta\nSolar,Grid,60\nWind,Grid,40\nGrid,Homes,100")?;
+/// assert!(chart.text().contains("Solar"));
+/// assert!(chart.text().contains("Grid"));
+/// assert!(chart.text().contains("Homes"));
+/// # Ok::<(), String>(())
+/// ```
+pub fn sankey(source: &str) -> Result<Frame> {
+    sankey_fitted(source, None)
+}
+
+pub(super) fn sankey_fitted(source: &str, max_width: Option<usize>) -> Result<Frame> {
+    let mut links = Vec::new();
+    super::parse_kind_lines(
+        source,
+        "sankey diagram",
+        &["sankey-beta", "sankey"],
+        true,
+        |number, _indent, trimmed| {
+            let [raw_src, raw_dst, raw_val] = parse_csv_row(number, trimmed)?;
+            let src = decode(number, raw_src.trim())?;
+            let dst = decode(number, raw_dst.trim())?;
+            if src.is_empty() || dst.is_empty() {
+                return Err(format!("Line {number}: sankey node name cannot be empty"));
+            }
+            if src == dst {
+                return Err(format!("Line {number}: sankey self-loop on `{src}`"));
+            }
+            let value = parse_value(number, raw_val.trim())?;
+            links.push(Link { src, dst, value });
+            Ok(())
+        },
+    )?;
+    if links.is_empty() {
+        return Err("A sankey diagram needs at least one flow link".into());
+    }
+    draw(&links, max_width)
+}
+
+struct Link {
+    src: String,
+    dst: String,
+    value: f64,
+}
+
+fn parse_csv_row(number: usize, line: &str) -> Result<[String; 3]> {
+    let mut fields = Vec::new();
+    let mut chars = line.chars().peekable();
+    loop {
+        if chars.peek() == Some(&'"') {
+            chars.next();
+            let mut field = String::new();
+            let mut closed = false;
+            while let Some(ch) = chars.next() {
+                if ch == '"' {
+                    if chars.peek() == Some(&'"') {
+                        chars.next();
+                        field.push('"');
+                    } else {
+                        closed = true;
+                        break;
+                    }
+                } else {
+                    field.push(ch);
+                }
+            }
+            if !closed {
+                return Err(format!("Line {number}: unclosed quote in sankey row"));
+            }
+            fields.push(field);
+            match chars.next() {
+                None => break,
+                Some(',') => continue,
+                Some(_) => {
+                    return Err(format!(
+                        "Line {number}: expected `,` after quoted sankey field"
+                    ));
+                }
+            }
+        } else {
+            let mut field = String::new();
+            let mut more = false;
+            for ch in chars.by_ref() {
+                if ch == ',' {
+                    more = true;
+                    break;
+                }
+                if ch == '"' {
+                    return Err(format!(
+                        "Line {number}: unexpected `\"` in unquoted sankey field"
+                    ));
+                }
+                field.push(ch);
+            }
+            fields.push(field);
+            if !more {
+                break;
+            }
+        }
+    }
+    fields
+        .try_into()
+        .map_err(|_| format!("Line {number}: expected `source,target,value`"))
+}
+
+fn parse_value(number: usize, raw: &str) -> Result<f64> {
+    let v: f64 = raw
+        .parse()
+        .map_err(|_| format!("Line {number}: invalid sankey value `{raw}`"))?;
+    if !v.is_finite() || v <= 0.0 {
+        return Err(format!(
+            "Line {number}: sankey value must be a finite positive number"
+        ));
+    }
+    Ok(v)
+}
+
+fn format_num(v: f64) -> String {
+    let s = format!("{v:.1}");
+    s.strip_suffix(".0").unwrap_or(&s).to_owned()
+}
+
+fn compute_stages<'a>(links: &'a [Link]) -> Result<(Vec<String>, Vec<usize>, Vec<f64>)> {
+    let mut names = Vec::new();
+    let mut index: BTreeMap<&'a str, usize> = BTreeMap::new();
+    let mut register = |name: &'a str| -> usize {
+        if let Some(&id) = index.get(name) {
+            id
+        } else {
+            let id = names.len();
+            names.push(name.to_owned());
+            index.insert(name, id);
+            id
+        }
+    };
+    let mut edges = Vec::new();
+    for link in links {
+        let u = register(&link.src);
+        let v = register(&link.dst);
+        edges.push((u, v, link.value));
+    }
+    let n = names.len();
+    let mut in_deg = vec![0usize; n];
+    let mut adj = vec![Vec::new(); n];
+    let mut in_sum = vec![0.0f64; n];
+    let mut out_sum = vec![0.0f64; n];
+    for &(u, v, val) in &edges {
+        in_deg[v] += 1;
+        adj[u].push(v);
+        out_sum[u] += val;
+        in_sum[v] += val;
+    }
+    let totals: Vec<f64> = in_sum
+        .into_iter()
+        .zip(out_sum)
+        .map(|(a, b)| a.max(b))
+        .collect();
+    if totals.iter().any(|t| !t.is_finite()) {
+        return Err("The sankey values overflow finite precision".into());
+    }
+    let mut stages = vec![0usize; n];
+    let mut queue: VecDeque<usize> = (0..n).filter(|&i| in_deg[i] == 0).collect();
+    let mut visited = 0usize;
+    while let Some(u) = queue.pop_front() {
+        visited += 1;
+        for &v in &adj[u] {
+            stages[v] = stages[v].max(stages[u] + 1);
+            in_deg[v] -= 1;
+            if in_deg[v] == 0 {
+                queue.push_back(v);
+            }
+        }
+    }
+    if visited != n {
+        return Err("The sankey diagram contains a cycle".into());
+    }
+    Ok((names, stages, totals))
+}
+
+fn draw(links: &[Link], max_width: Option<usize>) -> Result<Frame> {
+    let (names, stages, totals) = compute_stages(links)?;
+    let node_id: BTreeMap<&str, usize> = names
+        .iter()
+        .enumerate()
+        .map(|(i, name)| (name.as_str(), i))
+        .collect();
+    let max_val = links.iter().map(|l| l.value).fold(0.0f64, f64::max);
+    let max_stage = stages.iter().copied().max().unwrap_or(0);
+    let width = max_width
+        .unwrap_or(DEFAULT_WIDTH)
+        .clamp(12, crate::MAX_WIDTH);
+    let mut by_stage: Vec<Vec<&Link>> = vec![Vec::new(); max_stage];
+    for link in links {
+        by_stage[stages[node_id[link.src.as_str()]]].push(link);
+    }
+    let src_labels: Vec<String> = names
+        .iter()
+        .zip(&totals)
+        .map(|(name, &total)| format!("{name} ({})", format_num(total)))
+        .collect();
+    let src_col = links
+        .iter()
+        .map(|l| src_labels[node_id[l.src.as_str()]].len())
+        .max()
+        .unwrap_or(1)
+        .min(width / 3);
+    let val_col = links
+        .iter()
+        .map(|l| format_num(l.value).len())
+        .max()
+        .unwrap_or(1);
+    let bar_w = width
+        .saturating_sub(src_col + val_col + 22)
+        .min(MAX_BAR_WIDTH);
+    let mut lines = Vec::new();
+    for (stage, stage_links) in by_stage.into_iter().enumerate() {
+        if !lines.is_empty() {
+            lines.push(String::new());
+        }
+        lines.push(format!("[Stage {} -> {}]", stage + 1, stage + 2));
+        for link in stage_links {
+            let label = &src_labels[node_id[link.src.as_str()]];
+            let shown_src: String = label.chars().take(src_col).collect();
+            let val_str = format_num(link.value);
+            let flow = if bar_w >= 4 {
+                let filled = ((link.value / max_val) * bar_w as f64)
+                    .round()
+                    .clamp(1.0, bar_w as f64) as usize;
+                format!(
+                    "==[{}{} {val_str:>val_col$}]==>",
+                    "#".repeat(filled),
+                    ".".repeat(bar_w - filled),
+                )
+            } else {
+                format!("--({val_str})-->")
+            };
+            lines.push(format!("{shown_src:<src_col$} {flow} {}", link.dst));
+        }
+    }
+    super::lines_to_frame(lines, max_width, "sankey diagram")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::diagram::{mermaid, mermaid_with_max_width};
+
+    #[test]
+    fn renders_sankey_with_stages_quotes_comments_and_front_matter() {
+        let src = "\
+---
+config:
+  sankey:
+    showValues: false
+---
+sankey
+
+%% energy split
+Solar,\"Grid, \"\"North\"\"\",\"60\"
+Wind,\"Grid, \"\"North\"\"\",40.5
+\"Grid, \"\"North\"\"\",Homes,80
+\"Grid, \"\"North\"\"\",Losses,20.5
+";
+        let frame = mermaid(src).unwrap();
+        let text = frame.text();
+        let rows: Vec<&str> = text.lines().map(str::trim_end).collect();
+        assert_eq!(rows[0], "[Stage 1 -> 2]", "{text}");
+        assert_eq!(rows[3], "", "{text}");
+        assert_eq!(rows[4], "[Stage 2 -> 3]", "{text}");
+        for expected in [
+            "Solar (60)",
+            "Wind (40.5)",
+            "Grid, \"North\" (100.5)",
+            "==[################   80]==> Homes",
+            "==[############....   60]==> Grid, \"North\"",
+            "==[########........ 40.5]==> Grid, \"North\"",
+            "==[####............ 20.5]==> Losses",
+        ] {
+            assert!(text.contains(expected), "{text}");
+        }
+
+        // Verify in-degree > out-degree total, float-sum rounding and tab expansion.
+        let imbalanced =
+            sankey("sankey\nSrc\tA,Mid,0.7\nSrcB,Mid,0.1\nSrcC,Mid,0.2\nMid,Sink,0.3").unwrap();
+        let text = imbalanced.text();
+        assert!(text.contains("Src  A (0.7)"), "{text}");
+        assert!(text.contains("Mid (1)"), "{text}");
+    }
+
+    #[test]
+    fn fits_within_narrow_max_width_and_supports_beta_keyword() {
+        let src = "sankey-beta\nAlpha,Beta,10\nBeta,Gamma,10";
+        let wide_text = sankey(src).unwrap().text();
+        for expected in [
+            "==[################ 10]==> Beta",
+            "==[################ 10]==> Gamma",
+        ] {
+            assert!(wide_text.contains(expected), "{wide_text}");
+        }
+        let exact_text = mermaid_with_max_width("sankey-beta\nAlpha,Beta,10", 38)
+            .unwrap()
+            .text();
+        assert!(exact_text.contains("==[#### 10]==> Beta"), "{exact_text}");
+        let trunc_text = mermaid_with_max_width("sankey\nVeryLongSourceName,Dst,10", 36)
+            .unwrap()
+            .text();
+        assert!(trunc_text.contains("\nVeryLongSour --(10)--> Dst"));
+        let narrow = mermaid_with_max_width(src, 24).unwrap();
+        let narrow_text = narrow.text();
+        assert!(narrow.width() <= 24);
+        assert!(narrow_text.contains("--(10)-->"), "{narrow_text}");
+    }
+
+    #[test]
+    fn rejects_invalid_cyclic_or_overflowing_sankey_inputs() {
+        for bad in [
+            "flowchart LR\n  A-->B",
+            "sankey-beta\n",
+            "sankey\nA,B",
+            "sankey\nA,B,1,extra",
+            "sankey\n\"Unclosed,B,1",
+            "sankey\n\"A\"x,B,1",
+            "sankey\nSolar, \"Grid\", 60",
+            "sankey\nA\"B,C,1",
+            "sankey\n,B,1",
+            "sankey\nA,,1",
+            "sankey\nA,A,5",
+            "sankey\nA,B,0",
+            "sankey\nA,B,-2",
+            "sankey\nA,B,NaN",
+            "sankey\nA,B,nope",
+            "sankey\nA,B,1\nB,A,1",
+            "sankey\nA,B,1e308\nC,B,1e308",
+        ] {
+            assert!(sankey(bad).is_err(), "expected error for {bad:?}");
+        }
+    }
+}

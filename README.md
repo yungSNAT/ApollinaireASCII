@@ -32,7 +32,7 @@ Every frame contains bytes 32 through 126. Line feeds separate rows when saved a
 | Area | Included |
 | --- | --- |
 | Static art | 161 original pieces in 7 categories (animals, nature, objects, characters, borders and dividers, emoticons, banners), searchable by name or tag; blank canvases, character editing, borders in 4 styles or 8 box designs, with design files in the format of the boxes program, crops, flips, clipped composition and speech bubbles above any art or a cowsay `.cow` file's art, never run as Perl (`apollinaire say`) |
-| Tables, trees and diagrams | `apollinaire table` draws rules around delimited rows. `apollinaire tree` draws an indented outline. `apollinaire diagram` renders [19 Mermaid diagram types](#how-do-i-turn-a-mermaid-diagram-into-ascii) in printable ASCII. Use `--max-width` to fit a column or `--markdown` to replace fenced diagrams in the output. In the browser editor, place the result as a stamp with the pointer or keyboard. |
+| Tables, trees and diagrams | `apollinaire table` draws rules around delimited rows. `apollinaire tree` draws an indented outline. `apollinaire diagram` renders [21 Mermaid diagram types](#how-do-i-turn-a-mermaid-diagram-into-ascii) in printable ASCII. Use `--max-width` to fit a column or `--markdown` to replace fenced diagrams in the output. In the browser editor, place the result as a stamp with the pointer or keyboard. |
 | Lettering | 24 FIGlet and TOIlet fonts, including all 18 from FIGlet 2.2.5, plus filled block and outline styles; font-default, full-width, fitted and smushed layout for letters and lines; word wrap; multiline text; alignment; validated ASCII-only `.flf` and `.tlf` import |
 | Animation | Ghost, rotating donut, wave, starfield, rain, fire, text reveal and scrolling text; deterministic seeds |
 | Text effects | Reveal, typewriter, decrypt, scatter, wipes in 4 directions, rain, wave and burn, applied to any art or lettering, forwards or in reverse; set duration, FPS and seed |
@@ -120,7 +120,31 @@ Jan | ###############............... 10.0
 Feb | ############################## 20.0
 ```
 
-ApollinaireASCII v0.10.0 supports 19 Mermaid diagram kinds: flowcharts, sequence, state, class and entity relationship diagrams, Gantt and pie charts, Git graphs, timelines, user journeys, mindmaps, block and architecture diagrams, quadrant charts (`quadrantChart`), XY charts (`xychart-beta` or `xychart`), kanban boards (`kanban`), treemaps (`treemap-beta` or `treemap`), packet diagrams (`packet-beta` or `packet`) and tree views (`treeView-beta` or `treeView`). Scripts and agents can run `apollinaire diagram --capabilities` to get the version and each family with the keywords that select it, as JSON, without sending any input. For untrusted or streamed text, `--budget strict` refuses diagrams over 64 KiB or 1,024 statements before laying them out; [the CLI guide](docs/CLI.md) lists the budgets.
+ApollinaireASCII supports 21 Mermaid diagram families in pure Rust across the native CLI, Rust library, MCP server, browser WebAssembly editor and local WASM CLI. Every family emits deterministic printable ASCII (bytes 32 to 126) and supports `--max-width`, `--markdown`, `--best-effort` and `--budget strict` (refusing inputs over 64 KiB or 1,024 statements before layout; [the CLI guide](docs/CLI.md) lists the budgets). Run `apollinaire diagram --capabilities` to inspect the version and accepted keywords as JSON.
+
+| Family | Keywords | ASCII layout engine |
+| --- | --- | --- |
+| `flowchart` | `flowchart`, `graph` | Layered rank and orthogonal routing (`TD`/`TB`/`BT`/`LR`/`RL`) with box-and-arrow joins and node metadata |
+| `sequence` | `sequenceDiagram` | Participant boxes, vertical lifelines, arrows, notes and framed control blocks (`loop`, `alt`, `opt`, `par`, `critical`, `break`) |
+| `state` | `stateDiagram-v2`, `stateDiagram` | State boxes, `(*)` start/end markers, composite state containers and directed transitions |
+| `class` | `classDiagram` | Compartmented class boxes (stereotypes, fields, methods), multiplicities and UML connectors |
+| `er` | `erDiagram` | Entity attribute blocks with Crow's Foot cardinality connectors |
+| `gantt` | `gantt` | Dated horizontal schedule bars grouped by section, calendar rules (`excludes`/`includes`) and legend |
+| `pie` | `pie` | 50-column proportional ASCII bars with percentages and optional `showData` values |
+| `gitgraph` | `gitGraph`, `gitGraph:` | Branch lanes (`LR`/`TB`/`BT`), commit markers, tags, merges, cherry-picks and legend |
+| `timeline` | `timeline` | Vertical time axis (`o`) with sectioned period branches (`o--`, `+--`) |
+| `journey` | `journey` | Sectioned task rows with 1 to 5 score bars, mood faces and actor lists |
+| `mindmap` | `mindmap` | Indentation tree with ASCII branch connectors and multiline labels |
+| `block` | `block`, `block-beta` | Fixed or auto column grids, spans, nested block groups, block arrows and links |
+| `architecture` | `architecture-beta` | Nested group containers, service boxes, junctions and directional port links (`L`/`R`/`T`/`B`) |
+| `quadrant` | `quadrantChart` | 2-axis quadrant grid with labelled points and axis titles |
+| `xychart` | `xychart-beta`, `xychart` | Horizontal scaled bar and line rows with axis labels and values |
+| `kanban` | `kanban` | Multi-column board with wrapped cards and metadata lines |
+| `treemap` | `treemap-beta`, `treemap` | Nested proportional boxes with weights, shares and ASCII fill bars |
+| `packet` | `packet-beta`, `packet` | 32-bit ruled header rows (scaling down for narrow widths) with range and relative bit fields |
+| `treeview` | `treeView-beta`, `treeView` | Hierarchical directory outline with `|--` and `` `-- `` connectors |
+| `sankey` | `sankey-beta`, `sankey` | Topological flow stages from 3-column CSV (`source,target,value`) with proportional flow bars |
+| `info` | `info` | Framed version and diagram capability summary box (`showInfo`) |
 
 ## Use the library
 
