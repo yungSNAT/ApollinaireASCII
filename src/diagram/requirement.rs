@@ -406,10 +406,11 @@ requirementDiagram
         .unwrap();
         assert!(lr.width() > td.width());
         let lr_text = lr.text();
-        let rev_text = rev.text();
+        let rev_t = rev.text();
         let td_text = td.text();
         assert!(lr_text.contains(".traces>"), "{lr_text}");
-        assert!(rev_text.contains("<traces."), "{rev_text}");
+        assert!(lr_text.find("id: 1") < lr_text.find("id: 2"), "{lr_text}");
+        assert!(rev_t.find("id: 2") < rev_t.find("id: 1"), "{rev_t}");
         assert!(!td_text.contains('.'), "{td_text}");
 
         // Upgrading an implicitly declared node from a relationship preserves the node id.
