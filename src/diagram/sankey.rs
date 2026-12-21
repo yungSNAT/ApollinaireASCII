@@ -288,59 +288,44 @@ Wind,\"Grid, \"\"North\"\"\",40.5
         assert_eq!(rows[0], "[Stage 1 -> 2]", "{text}");
         assert_eq!(rows[3], "", "{text}");
         assert_eq!(rows[4], "[Stage 2 -> 3]", "{text}");
-        assert!(text.contains("Solar (60)"), "{text}");
-        assert!(text.contains("Wind (40.5)"), "{text}");
-        assert!(text.contains("Grid, \"North\" (100.5)"), "{text}");
-        assert!(
-            text.contains("==[################   80]==> Homes"),
-            "{text}"
-        );
-        assert!(
-            text.contains("==[############....   60]==> Grid, \"North\""),
-            "{text}"
-        );
-        assert!(
-            text.contains("==[########........ 40.5]==> Grid, \"North\""),
-            "{text}"
-        );
-        assert!(
-            text.contains("==[####............ 20.5]==> Losses"),
-            "{text}"
-        );
+        for expected in [
+            "Solar (60)",
+            "Wind (40.5)",
+            "Grid, \"North\" (100.5)",
+            "==[################   80]==> Homes",
+            "==[############....   60]==> Grid, \"North\"",
+            "==[########........ 40.5]==> Grid, \"North\"",
+            "==[####............ 20.5]==> Losses",
+        ] {
+            assert!(text.contains(expected), "{text}");
+        }
 
         // Verify in-degree > out-degree total, float-sum rounding and tab expansion.
         let imbalanced =
             sankey("sankey\nSrc\tA,Mid,0.7\nSrcB,Mid,0.1\nSrcC,Mid,0.2\nMid,Sink,0.3").unwrap();
         let text = imbalanced.text();
-        assert!(
-            text.contains("Src  A (0.7)") && text.contains("Mid (1)"),
-            "{text}"
-        );
+        assert!(text.contains("Src  A (0.7)"), "{text}");
+        assert!(text.contains("Mid (1)"), "{text}");
     }
 
     #[test]
     fn fits_within_narrow_max_width_and_supports_beta_keyword() {
         let src = "sankey-beta\nAlpha,Beta,10\nBeta,Gamma,10";
-        let wide = sankey(src).unwrap();
-        let wide_text = wide.text();
-        assert!(
-            wide_text.contains("==[################ 10]==> Beta"),
-            "{wide_text}"
-        );
-        assert!(
-            wide_text.contains("==[################ 10]==> Gamma"),
-            "{wide_text}"
-        );
-        let exact_min_bar = mermaid_with_max_width("sankey-beta\nAlpha,Beta,10", 38).unwrap();
-        let exact_text = exact_min_bar.text();
+        let wide_text = sankey(src).unwrap().text();
+        for expected in [
+            "==[################ 10]==> Beta",
+            "==[################ 10]==> Gamma",
+        ] {
+            assert!(wide_text.contains(expected), "{wide_text}");
+        }
+        let exact_text = mermaid_with_max_width("sankey-beta\nAlpha,Beta,10", 38)
+            .unwrap()
+            .text();
         assert!(exact_text.contains("==[#### 10]==> Beta"), "{exact_text}");
-        let truncated_src =
-            mermaid_with_max_width("sankey\nVeryLongSourceName,Dst,10", 36).unwrap();
-        let trunc_text = truncated_src.text();
-        assert!(
-            trunc_text.contains("\nVeryLongSour --(10)--> Dst"),
-            "{trunc_text}"
-        );
+        let trunc_text = mermaid_with_max_width("sankey\nVeryLongSourceName,Dst,10", 36)
+            .unwrap()
+            .text();
+        assert!(trunc_text.contains("\nVeryLongSour --(10)--> Dst"));
         let narrow = mermaid_with_max_width(src, 24).unwrap();
         let narrow_text = narrow.text();
         assert!(narrow.width() <= 24);
