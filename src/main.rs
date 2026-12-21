@@ -713,13 +713,7 @@ fn run(args: Args) -> Result<()> {
                     .error(clap::error::ErrorKind::ArgumentConflict, error)
                     .exit();
             }
-            let families: Vec<_> = diagram::mermaid_families()
-                .map(|(name, keywords)| serde_json::json!({"name": name, "keywords": keywords}))
-                .collect();
-            let capabilities = serde_json::json!({
-                "version": env!("CARGO_PKG_VERSION"),
-                "families": families,
-            });
+            let capabilities = diagram::capabilities_json(env!("CARGO_PKG_VERSION"));
             return emit(format!("{capabilities}\n").as_bytes());
         }
         Command::Diagram {

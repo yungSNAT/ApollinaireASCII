@@ -572,6 +572,10 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: ${{ github.ref == 'refs/heads/master' }}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          package-manager-cache: false
       - name: Install wasm-bindgen and wasm-opt
         run: |
           curl --proto '=https' --tlsv1.2 -fsSLo wasm-bindgen.tar.gz https://github.com/wasm-bindgen/wasm-bindgen/releases/download/0.2.130/wasm-bindgen-0.2.130-x86_64-unknown-linux-musl.tar.gz
@@ -586,6 +590,7 @@ jobs:
           rm wasm-bindgen.tar.gz binaryen.tar.gz
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - run: cargo clippy --locked --target wasm32-unknown-unknown --no-default-features --features web --lib --tests -- -D warnings
+      - run: cargo clippy --locked --target wasm32-unknown-unknown --no-default-features --features wasm-cli --lib -- -D warnings
       # The runner image ships Chrome with a matching chromedriver. The runner's 20-second limit
       # covers the whole suite, which now includes timed video conversions.
       - name: Editor tests in headless Chrome
@@ -603,6 +608,25 @@ jobs:
         run: |
           APOLLINAIRE_SHOWROOM=web/showroom cargo test --locked --release --test showroom
           test -s web/showroom/index.html
+      - name: Build and verify the local npm WASM diagram CLI
+        run: |
+          set -euo pipefail
+          cargo build --locked --release --target wasm32-unknown-unknown --no-default-features --features wasm-cli
+          wasm-bindgen target/wasm32-unknown-unknown/release/apollinaire_ascii.wasm --target web --out-dir npm/pkg --out-name apollinaire_diagram
+          wasm-opt -O3 npm/pkg/apollinaire_diagram_bg.wasm -o npm/pkg/apollinaire_diagram_bg.wasm
+          cargo build --locked --release --bin apollinaire
+          APOLLINAIRE_BIN="$GITHUB_WORKSPACE/target/release/apollinaire" \
+          node --test \
+            --experimental-test-coverage \
+            --test-coverage-include='npm/lib/**' \
+            --test-reporter=spec --test-reporter-destination=stdout \
+            --test-reporter=lcov --test-reporter-destination="$RUNNER_TEMP/coverage-npm.lcov" \
+            npm/tests/cli.test.mjs
+          awk '/^SF:/ {f = substr($0, 4); src = index(f, "npm/lib/") > 0}
+            src && /^DA:/ {d++}
+            /^DA:[0-9]+,0(,|$)/ {print f ":" substr($0, 4); n++}
+            END {if (!d) {print "no line records for npm/lib"; exit 1}
+              if (n) {print n " unhit line record(s)"; exit 1}}' "$RUNNER_TEMP/coverage-npm.lcov"
       # Pages caches each file for 10 minutes; per-commit URLs stop a deploy mixing a cached loader with a new module.
       - name: Version asset URLs
         run: |
