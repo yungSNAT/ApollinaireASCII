@@ -36,7 +36,7 @@ pub(super) fn sankey_fitted(source: &str, max_width: Option<usize>) -> Result<Fr
         source,
         "sankey diagram",
         &["sankey-beta", "sankey"],
-        false,
+        true,
         |number, _indent, trimmed| {
             let [raw_src, raw_dst, raw_val] = parse_csv_row(number, trimmed)?;
             let src = decode(number, raw_src.trim())?;
@@ -65,7 +65,7 @@ struct Link {
 }
 
 fn parse_csv_row(number: usize, line: &str) -> Result<[String; 3]> {
-    let mut fields = Vec::with_capacity(3);
+    let mut fields = Vec::new();
     let mut chars = line.chars().peekable();
     loop {
         if chars.peek() == Some(&'"') {
@@ -106,6 +106,11 @@ fn parse_csv_row(number: usize, line: &str) -> Result<[String; 3]> {
                     more = true;
                     break;
                 }
+                if ch == '"' {
+                    return Err(format!(
+                        "Line {number}: unexpected `\"` in unquoted sankey field"
+                    ));
+                }
                 field.push(ch);
             }
             fields.push(field);
@@ -132,11 +137,8 @@ fn parse_value(number: usize, raw: &str) -> Result<f64> {
 }
 
 fn format_num(v: f64) -> String {
-    if v.fract().abs() < 1e-9 {
-        format!("{v:.0}")
-    } else {
-        format!("{v:.1}")
-    }
+    let s = format!("{v:.1}");
+    s.strip_suffix(".0").unwrap_or(&s).to_owned()
 }
 
 fn compute_stages<'a>(links: &'a [Link]) -> Result<(Vec<String>, Vec<usize>, Vec<f64>)> {
@@ -152,7 +154,7 @@ fn compute_stages<'a>(links: &'a [Link]) -> Result<(Vec<String>, Vec<usize>, Vec
             id
         }
     };
-    let mut edges = Vec::with_capacity(links.len());
+    let mut edges = Vec::new();
     for link in links {
         let u = register(&link.src);
         let v = register(&link.dst);
@@ -219,11 +221,10 @@ fn draw(links: &[Link], max_width: Option<usize>) -> Result<Frame> {
         .collect();
     let src_col = links
         .iter()
-        .map(|l| src_labels[node_id[l.src.as_str()]].chars().count())
+        .map(|l| src_labels[node_id[l.src.as_str()]].len())
         .max()
         .unwrap_or(1)
-        .min(width / 3)
-        .max(4);
+        .min(width / 3);
     let val_col = links
         .iter()
         .map(|l| format_num(l.value).len())
@@ -247,11 +248,9 @@ fn draw(links: &[Link], max_width: Option<usize>) -> Result<Frame> {
                     .round()
                     .clamp(1.0, bar_w as f64) as usize;
                 format!(
-                    "==[{}{} {:>vw$}]==>",
+                    "==[{}{} {val_str:>val_col$}]==>",
                     "#".repeat(filled),
                     ".".repeat(bar_w - filled),
-                    val_str,
-                    vw = val_col
                 )
             } else {
                 format!("--({val_str})-->")
@@ -278,15 +277,17 @@ config:
 sankey
 
 %% energy split
-Solar,\"Grid, \"\"North\"\"\",60
+Solar,\"Grid, \"\"North\"\"\",\"60\"
 Wind,\"Grid, \"\"North\"\"\",40.5
 \"Grid, \"\"North\"\"\",Homes,80
 \"Grid, \"\"North\"\"\",Losses,20.5
 ";
         let frame = mermaid(src).unwrap();
         let text = frame.text();
-        assert!(text.contains("[Stage 1 -> 2]"), "{text}");
-        assert!(text.contains("[Stage 2 -> 3]"), "{text}");
+        let rows: Vec<&str> = text.lines().map(str::trim_end).collect();
+        assert_eq!(rows[0], "[Stage 1 -> 2]", "{text}");
+        assert_eq!(rows[3], "", "{text}");
+        assert_eq!(rows[4], "[Stage 2 -> 3]", "{text}");
         assert!(text.contains("Solar (60)"), "{text}");
         assert!(text.contains("Wind (40.5)"), "{text}");
         assert!(text.contains("Grid, \"North\" (100.5)"), "{text}");
@@ -307,10 +308,11 @@ Wind,\"Grid, \"\"North\"\"\",40.5
             "{text}"
         );
 
-        // Verify in-degree > out-degree total uses the larger incoming flow.
-        let imbalanced = sankey("sankey\nSrc,Mid,100\nMid,Sink,30").unwrap();
+        // Verify in-degree > out-degree total, float-sum rounding and tab expansion.
+        let imbalanced =
+            sankey("sankey\nSrc\tA,Mid,0.7\nSrcB,Mid,0.1\nSrcC,Mid,0.2\nMid,Sink,0.3").unwrap();
         assert!(
-            imbalanced.text().contains("Mid (100)"),
+            imbalanced.text().contains("Src  A (0.7)") && imbalanced.text().contains("Mid (1)"),
             "{}",
             imbalanced.text()
         );
@@ -330,6 +332,21 @@ Wind,\"Grid, \"\"North\"\"\",40.5
             "{}",
             wide.text()
         );
+        let exact_min_bar = mermaid_with_max_width("sankey-beta\nAlpha,Beta,10", 38).unwrap();
+        assert!(
+            exact_min_bar.text().contains("==[#### 10]==> Beta"),
+            "{}",
+            exact_min_bar.text()
+        );
+        let truncated_src =
+            mermaid_with_max_width("sankey\nVeryLongSourceName,Dst,10", 36).unwrap();
+        assert!(
+            truncated_src
+                .text()
+                .contains("\nVeryLongSour --(10)--> Dst"),
+            "{}",
+            truncated_src.text()
+        );
         let narrow = mermaid_with_max_width(src, 24).unwrap();
         assert!(narrow.width() <= 24);
         assert!(narrow.text().contains("--(10)-->"), "{}", narrow.text());
@@ -344,6 +361,8 @@ Wind,\"Grid, \"\"North\"\"\",40.5
             "sankey\nA,B,1,extra",
             "sankey\n\"Unclosed,B,1",
             "sankey\n\"A\"x,B,1",
+            "sankey\nSolar, \"Grid\", 60",
+            "sankey\nA\"B,C,1",
             "sankey\n,B,1",
             "sankey\nA,,1",
             "sankey\nA,A,5",

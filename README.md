@@ -124,7 +124,7 @@ ApollinaireASCII supports 21 Mermaid diagram families in pure Rust across the na
 
 | Family | Keywords | ASCII layout engine |
 | --- | --- | --- |
-| `flowchart` | `flowchart`, `graph` | Layered rank-and-orthogonal routing (`TD`/`TB`/`BT`/`LR`/`RL`) with box-and-arrow joins and node metadata |
+| `flowchart` | `flowchart`, `graph` | Layered rank and orthogonal routing (`TD`/`TB`/`BT`/`LR`/`RL`) with box-and-arrow joins and node metadata |
 | `sequence` | `sequenceDiagram` | Participant boxes, vertical lifelines, arrows, notes and framed control blocks (`loop`, `alt`, `opt`, `par`, `critical`, `break`) |
 | `state` | `stateDiagram-v2`, `stateDiagram` | State boxes, `(*)` start/end markers, composite state containers and directed transitions |
 | `class` | `classDiagram` | Compartmented class boxes (stereotypes, fields, methods), multiplicities and UML connectors |
@@ -133,7 +133,7 @@ ApollinaireASCII supports 21 Mermaid diagram families in pure Rust across the na
 | `pie` | `pie` | 50-column proportional ASCII bars with percentages and optional `showData` values |
 | `gitgraph` | `gitGraph`, `gitGraph:` | Branch lanes (`LR`/`TB`/`BT`), commit markers, tags, merges, cherry-picks and legend |
 | `timeline` | `timeline` | Vertical time axis (`o`) with sectioned period branches (`o--`, `+--`) |
-| `journey` | `journey` | Sectioned task rows with 1-to-5 score bars, mood faces and actor lists |
+| `journey` | `journey` | Sectioned task rows with 1 to 5 score bars, mood faces and actor lists |
 | `mindmap` | `mindmap` | Indentation tree with ASCII branch connectors and multiline labels |
 | `block` | `block`, `block-beta` | Fixed or auto column grids, spans, nested block groups, block arrows and links |
 | `architecture` | `architecture-beta` | Nested group containers, service boxes, junctions and directional port links (`L`/`R`/`T`/`B`) |

@@ -44,8 +44,7 @@ pub(super) fn info_fitted(source: &str, max_width: Option<usize>) -> Result<Fram
     }
     let inner = rows.iter().map(String::len).max().unwrap_or(1);
     let border = format!("+{}+", "-".repeat(inner + 2));
-    let mut lines = Vec::with_capacity(rows.len() + 2);
-    lines.push(border.clone());
+    let mut lines = vec![border.clone()];
     for row in rows {
         lines.push(format!("| {row:<inner$} |"));
     }
