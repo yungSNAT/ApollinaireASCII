@@ -137,7 +137,7 @@ jobs:
         run: rustup component add llvm-tools
       - name: Install the pinned cargo-llvm-cov
         if: runner.os == 'Linux'
-        uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
+        uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
         with:
           tool: cargo-llvm-cov@0.9.4
           fallback: none
@@ -670,7 +670,7 @@ jobs:
         run: |
           sed -E -i "s#(\./(style\.css|pkg/[a-z_]+(\.js|_bg\.wasm)))([\"'])#\1?v=${GITHUB_SHA}\4#g" web/index.html
           test "$(grep -o "?v=${GITHUB_SHA}" web/index.html | wc -l)" -eq 5
-      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: web
 
