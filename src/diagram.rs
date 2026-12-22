@@ -26,6 +26,7 @@ mod architecture;
 mod block;
 mod class;
 mod cli_api;
+mod cynefin;
 mod er;
 mod flowchart;
 mod gantt;
@@ -33,6 +34,7 @@ mod git_graph;
 mod graph;
 mod grid;
 mod info;
+mod ishikawa;
 mod journey;
 mod kanban;
 mod markdown;
@@ -48,16 +50,19 @@ mod state;
 mod timeline;
 mod treemap;
 mod treeview;
+mod venn;
 mod xychart;
 pub use architecture::architecture;
 pub use block::block;
 pub use class::class_diagram;
 pub use cli_api::{capabilities_json, render_diagram_json};
+pub use cynefin::cynefin;
 pub use er::er_diagram;
 pub use flowchart::flowchart;
 pub use gantt::gantt;
 pub use git_graph::git_graph;
 pub use info::info;
+pub use ishikawa::ishikawa;
 pub use journey::journey;
 pub use kanban::kanban;
 #[doc(hidden)]
@@ -75,19 +80,22 @@ pub use state::state_diagram;
 pub use timeline::timeline;
 pub use treemap::treemap;
 pub use treeview::tree_view;
+pub use venn::venn;
 pub use xychart::xy_chart;
 
 /// Lay out Mermaid text as a [`flowchart`], [`sequence`], [`state_diagram`], [`class_diagram`],
 /// [`er_diagram`], [`gantt`] or [`pie`] chart, [`git_graph`], [`timeline`], user [`journey`],
 /// [`mindmap`], [`block`] diagram, [`architecture`] diagram, [`quadrant_chart`], [`xy_chart`],
 /// [`kanban`] board, [`treemap`], [`packet`] diagram, [`tree_view`], [`sankey`] diagram,
-/// [`info`] box, [`radar`] chart or [`requirement_diagram`], chosen by its first statement:
+/// [`info`] box, [`radar`] chart, [`requirement_diagram`], [`ishikawa`] fishbone, [`venn`]
+/// diagram or [`cynefin`] framework, chosen by its first statement:
 /// `flowchart` or `graph`, `sequenceDiagram`, `stateDiagram-v2` (or `stateDiagram`),
 /// `classDiagram`, `erDiagram`, `gantt`, `pie`, `gitGraph`, `timeline`, `journey`, `mindmap`,
 /// `block` (or `block-beta`), `architecture-beta`, `quadrantChart`, `xychart-beta` (or `xychart`),
 /// `kanban`, `treemap-beta` (or `treemap`), `packet-beta` (or `packet`), `treeView-beta` (or
-/// `treeView`), `sankey-beta` (or `sankey`), `info`, `radar-beta` (or `radar`) or
-/// `requirementDiagram`.
+/// `treeView`), `sankey-beta` (or `sankey`), `info`, `radar-beta` (or `radar`),
+/// `requirementDiagram`, `ishikawa-beta` (or `ishikawa`), `venn-beta` (or `venn`) or
+/// `cynefin-beta` (or `cynefin`).
 ///
 /// ```
 /// use apollinaire_ascii::diagram::mermaid;
@@ -270,6 +278,11 @@ pub(super) fn clip_lines(lines: &mut [String], max_width: Option<usize>) {
     }
 }
 
+pub(super) fn clip_cell(text: &str, width: usize) -> String {
+    let clipped: String = text.chars().take(width).collect();
+    format!("{clipped:<width$}")
+}
+
 pub(super) fn lines_to_frame(
     mut lines: Vec<String>,
     max_width: Option<usize>,
@@ -444,6 +457,9 @@ const FAMILIES: &[(&str, &[&str], Render)] = &[
     ("info", &["info"], info::info_fitted),
     ("radar", &["radar-beta", "radar"], radar::radar_fitted),
     ("requirement", &["requirementDiagram"], requirement::requirement_fitted),
+    ("ishikawa", &["ishikawa-beta", "ishikawa"], ishikawa::ishikawa_fitted),
+    ("venn", &["venn-beta", "venn"], venn::venn_fitted),
+    ("cynefin", &["cynefin-beta", "cynefin"], cynefin::cynefin_fitted),
 ];
 
 /// The Mermaid diagram families [`mermaid`] reads, each with the first-statement keywords that
@@ -457,7 +473,7 @@ pub fn mermaid_families() -> impl Iterator<Item = (&'static str, &'static [&'sta
     FAMILIES.iter().map(|&(name, words, _)| (name, words))
 }
 
-const KINDS: &str = "a Mermaid diagram starts with flowchart, graph, sequenceDiagram, stateDiagram-v2, classDiagram, erDiagram, gantt, pie, gitGraph, timeline, journey, mindmap, block, architecture-beta, quadrantChart, xychart-beta, kanban, treemap-beta, packet-beta, treeView-beta, sankey-beta, info, radar-beta or requirementDiagram";
+const KINDS: &str = "a Mermaid diagram starts with flowchart, graph, sequenceDiagram, stateDiagram-v2, classDiagram, erDiagram, gantt, pie, gitGraph, timeline, journey, mindmap, block, architecture-beta, quadrantChart, xychart-beta, kanban, treemap-beta, packet-beta, treeView-beta, sankey-beta, info, radar-beta, requirementDiagram, ishikawa-beta, venn-beta or cynefin-beta";
 
 pub(crate) fn mermaid_fitted(source: &str, max_width: Option<usize>) -> Result<crate::Frame> {
     if let Some(limit) = max_width {

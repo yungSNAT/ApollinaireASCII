@@ -44,6 +44,9 @@ const FAMILIES: &[(&str, &str)] = &[
     ("sankey-beta", "sankey"),
     ("radar-beta", "radar"),
     ("requirementDiagram", "requirement"),
+    ("ishikawa-beta", "ishikawa"),
+    ("venn-beta", "venn"),
+    ("cynefin-beta", "cynefin"),
 ];
 
 /// How long one diagram may take before it counts as a hang.
