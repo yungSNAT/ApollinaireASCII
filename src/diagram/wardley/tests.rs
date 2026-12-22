@@ -50,6 +50,19 @@ pipeline Missing {
 }
 
 #[test]
+fn declared_names_win_over_directives_and_forward_links_still_render() {
+    let map = wardley("wardley\ncomponent market data [0.8,0.3]\ncomponent title index [0.4,0.5]\nmarket data -> title index\ntitle index -> API\nAPI -> cloud\ncomponent API [0,1]").unwrap();
+    let text = map.text();
+    for link in [
+        "market data -> title index",
+        "title index -> API",
+        "API -> cloud",
+    ] {
+        assert!(text.contains(link), "{text}");
+    }
+}
+
+#[test]
 fn links_keep_direction_and_dashes() {
     let map = wardley(
         "wardley\ncomponent A [0.2, 0.1]\ncomponent B [0.8, 0.7]\n\

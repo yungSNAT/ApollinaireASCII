@@ -54,7 +54,8 @@ pub(super) fn usecase_fitted(source: &str, max_width: Option<usize>) -> Result<F
 #[derive(Default)]
 struct Reader {
     flow: Option<Flow>,
-    ids: HashMap<String, usize>,
+    // Node index and the row containing its label, after any stereotype.
+    ids: HashMap<String, (usize, usize)>,
     nodes: Vec<BoxNode>,
     links: Vec<Edge>,
     boundaries: Vec<String>,
@@ -200,13 +201,15 @@ impl Reader {
         if let Some(tag) = stereo {
             header.push(format!("<<{tag}>>"));
         }
+        let row = header.len();
         header.push(label.to_string());
         if let Some(boundary) = self.boundaries.last() {
             header.push(format!("[{boundary}]"));
         }
-        if let Some(&idx) = self.ids.get(id) {
-            self.nodes[idx].sections[0] = header;
-            return Ok(idx);
+        if let Some((idx, label_row)) = self.ids.get_mut(id) {
+            self.nodes[*idx].sections[0] = header;
+            *label_row = row;
+            return Ok(*idx);
         }
         if self.nodes.len() == MAX_NODES {
             return Err(format!(
@@ -214,7 +217,7 @@ impl Reader {
             ));
         }
         let idx = self.nodes.len();
-        self.ids.insert(id.to_string(), idx);
+        self.ids.insert(id.to_string(), (idx, row));
         self.nodes.push(BoxNode {
             sections: vec![header],
             self_loop: None,
@@ -225,7 +228,13 @@ impl Reader {
 
     fn ensure_ref(&mut self, number: usize, raw: &str) -> Result<usize> {
         let (id, label) = parse_id_and_label(number, raw)?;
-        if let Some(&idx) = self.ids.get(&id) {
+        if let Some(&(idx, row)) = self.ids.get(&id) {
+            if label.is_empty() {
+                return Err(format!("Line {number}: usecase node name cannot be empty"));
+            }
+            if raw.trim() != id {
+                self.nodes[idx].sections[0][row] = label;
+            }
             return Ok(idx);
         }
         self.upsert_node(number, &id, &label, None)

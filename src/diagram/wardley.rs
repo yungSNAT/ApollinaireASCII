@@ -117,6 +117,12 @@ impl Reader {
                 .map(|_| ())
                 .ok_or_else(|| format!("Line {number}: `}}` closes no pipeline block"));
         }
+        let link = match parse_link(number, stmt)? {
+            Some(link) if self.index.contains_key(&link.from) => {
+                return self.add_link(number, link);
+            }
+            other => other,
+        };
         if let Some(rest) = stmt.strip_prefix("title ") {
             self.title = Some(parse_title(number, "wardley", rest)?);
             return Ok(());
@@ -139,18 +145,22 @@ impl Reader {
         if is_ignored_directive(stmt.split_whitespace().next().unwrap_or("")) {
             return Ok(());
         }
-        if let Some(link) = parse_link(number, stmt)? {
-            if self.links.len() == MAX_LINKS {
-                return Err(format!(
-                    "Line {number}: wardley map exceeds {MAX_LINKS} links"
-                ));
-            }
-            self.links.push(link);
-            return Ok(());
+        if let Some(link) = link {
+            return self.add_link(number, link);
         }
         Err(format!(
             "Line {number}: `{stmt}` is not a wardley map statement this reads"
         ))
+    }
+
+    fn add_link(&mut self, number: usize, link: Link) -> Result<()> {
+        if self.links.len() == MAX_LINKS {
+            return Err(format!(
+                "Line {number}: wardley map exceeds {MAX_LINKS} links"
+            ));
+        }
+        self.links.push(link);
+        Ok(())
     }
 
     fn set_stages(&mut self, number: usize, rest: &str) -> Result<()> {

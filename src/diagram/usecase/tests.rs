@@ -5,6 +5,27 @@ use super::*;
 use crate::diagram::{mermaid, mermaid_with_max_width};
 
 #[test]
+fn inline_labels_update_forward_references_without_losing_actor_or_boundary() {
+    let text = usecase(
+        r#"usecase
+        A --> B
+        systemBoundary Shop
+        actor A("Buyer")
+        end
+        B("Pay invoice") --> A[Customer]
+        A --> B
+    "#,
+    )
+    .unwrap()
+    .text();
+    for expected in ["Pay invoice", "Customer", "<<actor>>", "[Shop]"] {
+        assert!(text.contains(expected), "{text}");
+    }
+    assert!(!text.contains("Buyer"));
+    assert!(usecase("usecase\nA --> B\nA --> B(\"\")").is_err());
+}
+
+#[test]
 fn quoted_names_keep_distinct_identities_and_literal_punctuation() {
     let text = usecase(
         r#"usecase
