@@ -446,6 +446,12 @@ C4Deployment
 
     #[test]
     fn preserves_paths_alongside_escaped_quotes() {
+        assert_eq!(
+            split_args(1, r"s, \\server\share, app").unwrap(),
+            ["s", r"\\server\share", "app"]
+        );
+        assert_eq!(strip_inline_comment("Bob's %% gone"), "Bob's");
+        assert_eq!(strip_inline_comment("A '50%%' %% gone"), "A '50%%'");
         let text = c4(r#"C4Context
             System(s, "Core\DB", "One \\ and \"two\"")
         "#)

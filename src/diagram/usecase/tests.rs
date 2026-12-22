@@ -77,6 +77,10 @@ fn quoted_names_keep_distinct_identities_and_literal_punctuation() {
 
 #[test]
 fn quoted_arrows_and_brackets_do_not_change_the_edge() {
+    assert_eq!(
+        split_top_level(r#"A(")" -- text) -- B"#, " -- "),
+        Some((r#"A(")" -- text)"#, "B"))
+    );
     for left in [r#""A --> B""#, r#"A(") --> label")"#, r#"A["("]"#] {
         let stmt = format!("{left} --> C");
         assert_eq!(split_top_level(&stmt, " --> "), Some((left, "C")));

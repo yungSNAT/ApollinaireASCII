@@ -1617,7 +1617,7 @@ fn diagram_lays_out_a_mermaid_flowchart_from_a_file_or_stdin() {
     );
     refused(
         &cli_stdin(&["diagram", "-"], b"unknownDiagram\n"),
-        "Line 1: a Mermaid diagram starts with flowchart, graph, sequenceDiagram, stateDiagram-v2, classDiagram, erDiagram, gantt, pie, gitGraph, timeline, journey, mindmap, block, architecture-beta, quadrantChart, xychart-beta, kanban, treemap-beta, packet-beta, treeView-beta, sankey-beta, info, radar-beta, requirementDiagram, ishikawa-beta, venn-beta, cynefin-beta, wardley-beta, C4Context or usecase-beta",
+        "Line 1: a Mermaid diagram starts with flowchart, graph, sequenceDiagram, stateDiagram-v2, classDiagram, erDiagram, gantt, pie, gitGraph, timeline, journey, mindmap, block, architecture-beta, quadrantChart, xychart-beta, kanban, treemap-beta, packet-beta, treeView-beta, sankey-beta, info, radar-beta, requirementDiagram, ishikawa-beta, venn-beta, cynefin-beta, C4Context or usecase-beta",
     );
     let quadrant = cli_stdin(
         &["diagram", "-"],
@@ -2368,7 +2368,6 @@ fn diagram_capabilities_lists_the_dispatched_families_without_reading_input() {
         ("ishikawa", &["ishikawa-beta", "ishikawa"], "  Blurry Photo\n  Process\n    Out of focus"),
         ("venn", &["venn-beta", "venn"], "  set A\n  set B\n  union A,B"),
         ("cynefin", &["cynefin-beta", "cynefin"], "  complex\n    \"Probe\""),
-        ("wardley", &["wardley-beta", "wardley"], "  component API [0.5, 0.5]"),
         ("c4", &["C4Context", "C4Container", "C4Component", "C4Dynamic", "C4Deployment"], "  System(app, \"App\")"),
         ("usecase", &["usecase-beta", "usecase"], "  actor User\n  Login(\"Sign in\")\n  User --> Login"),
     ];
