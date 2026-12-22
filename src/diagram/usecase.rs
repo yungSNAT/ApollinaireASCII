@@ -7,7 +7,7 @@
 use std::collections::HashMap;
 
 use super::graph::{
-    BoxNode, Edge, EndMark, Flow, Graph, MAX_LINKS, MAX_NODES, direction_statement, layout_fitted,
+    BoxNode, Edge, EndMark, Flow, Graph, MAX_NODES, count_link, direction_statement, layout_fitted,
 };
 use super::{clean_quoted, strip_inline_comment};
 use crate::{Frame, Result};
@@ -58,6 +58,7 @@ struct Reader {
     ids: HashMap<String, (usize, usize)>,
     nodes: Vec<BoxNode>,
     links: Vec<Edge>,
+    relationships: usize,
     boundaries: Vec<String>,
 }
 
@@ -303,17 +304,13 @@ impl Reader {
         } else {
             (lhs, rhs)
         };
+        count_link(&mut self.relationships, number, "a usecase diagram")?;
         let from = self.ensure_ref(number, a)?;
         let to = self.ensure_ref(number, b)?;
         let text: Vec<String> = label.filter(|s| !s.is_empty()).into_iter().collect();
         if from == to {
             self.nodes[from].add_self_loop(text.first().map_or("", String::as_str));
             return Ok(());
-        }
-        if self.links.len() == MAX_LINKS {
-            return Err(format!(
-                "Line {number}: a usecase diagram has at most {MAX_LINKS} links"
-            ));
         }
         self.links.push(Edge {
             from,

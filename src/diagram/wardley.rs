@@ -58,6 +58,7 @@ struct Node {
     evolution: f64,
     anchor: bool,
     evolve_to: Option<(f64, Option<String>)>,
+    pipeline: Option<(f64, f64)>,
 }
 
 struct Link {
@@ -196,10 +197,13 @@ impl Reader {
                 .split_once('[')
                 .and_then(|(name, tail)| tail.strip_suffix(']').map(|range| (name, range)))
                 .ok_or_else(|| format!("Line {number}: expected a pipeline block or range"))?;
-            component_name(number, name)?;
+            let parent = component_name(number, name)?;
+            let &idx = self
+                .index
+                .get(&parent)
+                .ok_or_else(|| format!("Line {number}: unknown pipeline component {parent:?}"))?;
             let (start, end) = pair(number, range)?;
-            parse_unit(number, start)?;
-            parse_unit(number, end)?;
+            self.nodes[idx].pipeline = Some((parse_unit(number, start)?, parse_unit(number, end)?));
         }
         Ok(())
     }
@@ -240,6 +244,7 @@ impl Reader {
             evolution,
             anchor,
             evolve_to: None,
+            pipeline: None,
         });
         Ok(())
     }
@@ -422,6 +427,9 @@ fn build_plot(r: &Reader, inner_w: usize) -> (Vec<Vec<char>>, Vec<String>) {
             "{mark}: {}{tag} ({:.2}, {:.2}){evo}",
             node.name, node.visibility, node.evolution
         ));
+        if let Some((start, end)) = node.pipeline {
+            legend.push(format!("  Pipeline {mark}: {start:.2} to {end:.2}"));
+        }
     }
     (grid, legend)
 }

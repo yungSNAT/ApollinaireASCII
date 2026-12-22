@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 use super::*;
+use crate::diagram::graph::MAX_LINKS;
 use crate::diagram::{mermaid, mermaid_with_max_width};
 
 #[test]
@@ -192,4 +193,11 @@ fn rejects_invalid_usecase_statements_and_limits() {
         links.push_str("  A --> B\n");
     }
     assert!(usecase(&links).unwrap_err().contains("links"));
+    let loops = format!("usecase\n{}", "A --> A\n".repeat(MAX_LINKS));
+    assert!(usecase(&loops).is_ok());
+    assert!(
+        usecase(&format!("{loops}A --> A"))
+            .unwrap_err()
+            .contains("links")
+    );
 }

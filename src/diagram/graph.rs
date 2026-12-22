@@ -21,6 +21,17 @@ pub(super) const MAX_LINKS: usize = 4096;
 /// across one diagram so small inputs cannot allocate unbounded strings before layout runs.
 pub(super) const MAX_COMPARTMENT_ENTRIES: usize = 4096;
 
+/// Count relationships before self-links are folded into a box.
+pub(super) fn count_link(count: &mut usize, number: usize, kind: &str) -> Result<()> {
+    if *count == MAX_LINKS {
+        return Err(format!(
+            "Line {number}: {kind} has at most {MAX_LINKS} links"
+        ));
+    }
+    *count += 1;
+    Ok(())
+}
+
 /// Increment an aggregate compartment counter or fail once [`MAX_COMPARTMENT_ENTRIES`] is reached.
 pub(super) fn count_entry(
     count: &mut usize,

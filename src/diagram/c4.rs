@@ -7,7 +7,7 @@
 use std::collections::HashMap;
 
 use super::graph::{
-    BoxNode, Edge, EndMark, Flow, Graph, MAX_LINKS, MAX_NODES, count_entry, layout_fitted,
+    BoxNode, Edge, EndMark, Flow, Graph, MAX_NODES, count_entry, count_link, layout_fitted,
 };
 use super::{clean_quoted, parse_title, prepend_title, strip_inline_comment};
 use crate::{Frame, Result};
@@ -97,6 +97,7 @@ struct Reader {
     ids: HashMap<String, usize>,
     nodes: Vec<BoxNode>,
     links: Vec<Edge>,
+    relationships: usize,
     boundaries: Vec<String>,
     entries: usize,
 }
@@ -296,7 +297,14 @@ impl Reader {
                 "Line {number}: C4 relationship requires source, target and label"
             ));
         }
-        let label = format_rel_label(&args[offset + 2], args.get(offset + 3));
+        count_link(&mut self.relationships, number, "a C4 diagram")?;
+        let mut label = format_rel_label(&args[offset + 2], args.get(offset + 3));
+        if kind == RelKind::Indexed {
+            if args[0].is_empty() {
+                return Err(format!("Line {number}: RelIndex requires an index"));
+            }
+            label = format!("{}. {label}", args[0]);
+        }
         let (a, b) = if kind == RelKind::Back {
             (args[offset + 1].as_str(), args[offset].as_str())
         } else {
@@ -307,11 +315,6 @@ impl Reader {
         if from == to {
             self.nodes[from].add_self_loop(&label);
             return Ok(());
-        }
-        if self.links.len() == MAX_LINKS {
-            return Err(format!(
-                "Line {number}: a C4 diagram has at most {MAX_LINKS} relationships"
-            ));
         }
         self.links.push(Edge {
             from,
@@ -348,6 +351,7 @@ fn rel_direction(lower: &str) -> Option<RelKind> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::diagram::graph::MAX_LINKS;
     use crate::diagram::{mermaid, mermaid_with_max_width};
 
     #[test]
@@ -405,7 +409,7 @@ C4Dynamic
 ";
         let dyn_frame = c4(dyn_src).unwrap();
         let dyn_text = dyn_frame.text();
-        assert!(dyn_text.contains("Calls [JSON]"));
+        assert!(dyn_text.contains("1. Calls [JSON]"));
         assert!(!dyn_text.contains("api [Calls]") && !dyn_text.contains("| 1 |"));
 
         let back = c4("C4Context\n  Person(a, \"Alpha\")\n  System(b, \"Beta\")\n  Rel_Back(a, b, \"Notifies\")")
@@ -453,6 +457,7 @@ C4Deployment
             "C4Context\n  Person(\"\", \"Empty\")",
             "C4Context\n  Rel(a, b)",
             "C4Dynamic\n  RelIndex(1, spa, api)",
+            "C4Dynamic\n  RelIndex(, spa, api, Calls)",
             "C4Context\n  UnknownCall(a, b)",
             "C4Context\n  not a call",
         ] {
@@ -468,7 +473,14 @@ C4Deployment
         for _ in 0..=MAX_LINKS {
             links.push_str("  Rel(a, b, \"x\")\n");
         }
-        assert!(c4(&links).unwrap_err().contains("relationships"));
+        assert!(c4(&links).unwrap_err().contains("links"));
+        let loops = format!("C4Context\n{}", "Rel(a, a, \"\")\n".repeat(MAX_LINKS));
+        assert!(c4(&loops).is_ok());
+        assert!(
+            c4(&format!("{loops}Rel(a, b, X)"))
+                .unwrap_err()
+                .contains("links")
+        );
 
         let mut details = String::from("C4Context\n");
         for i in 0..=512 {

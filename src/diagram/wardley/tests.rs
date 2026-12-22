@@ -38,6 +38,7 @@ pipeline Missing {
     assert!(text.contains("Unmodelled | Divergent | Convergent | Modelled ->"));
     assert!(text.contains("A: Customer [anchor] (0.95, 0.65)"));
     assert!(text.contains("D: Electric Kettle (0.45, 0.55)"));
+    assert!(text.contains("Pipeline B: 0.15 to 0.65"));
     assert!(text.contains("E: Sub (0.50, 0.60)"));
     assert!(text.lines().any(|l| l.trim_end() == "  Customer -> Kettle"));
     assert!(!text.contains("Customer -> Kettle ()"));
@@ -164,6 +165,7 @@ fn keeps_component_tags_and_checks_offsets_and_ranges() {
         "component B [0,1] label [0,xx]",
         "component B [0,1] label [xx,0]",
         "pipeline A nonsense",
+        "pipeline unknown [0,1]",
         "pipeline A [0,1] x",
         "pipeline A [0]",
         "pipeline A [-1,1]",
