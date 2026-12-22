@@ -1,7 +1,7 @@
 version: 2
 updates:
   - package-ecosystem: cargo
-    directories: [/, /fuzz, /apollinaire-ratatui]
+    directories: [/, /fuzz, /apollinaire-ratatui, /.github/mutation-score]
     schedule:
       interval: monthly
     cooldown:
