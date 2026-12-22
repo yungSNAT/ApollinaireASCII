@@ -72,27 +72,30 @@ struct Translator {
     count: usize,
 }
 
-/// Only punctuation outside strings is syntax. Backslashes escape a quoted character.
+/// Skip quoted strings and contractions. Return an unmatched opening quote for the line
+/// parser to report before it can swallow another message.
 fn unquoted(text: &str) -> impl Iterator<Item = (usize, char)> {
-    let mut quote = None;
-    let mut escaped = false;
-    text.char_indices().filter(move |&(i, ch)| {
-        if escaped {
-            escaped = false;
-        } else if let Some(end) = quote {
-            if ch == end {
-                quote = None;
-            } else {
-                escaped = ch == '\\';
+    let mut chars = text.char_indices();
+    std::iter::from_fn(move || {
+        loop {
+            let (at, ch) = chars.next()?;
+            if ch == '\'' && text[..at].ends_with(char::is_alphanumeric) {
+                continue;
             }
-        } else if ch == '\'' && text[..i].ends_with(char::is_alphanumeric) {
-            return true;
-        } else if matches!(ch, '"' | '\'') {
-            quote = Some(ch);
-        } else {
-            return true;
+            if !matches!(ch, '"' | '\'') {
+                return Some((at, ch));
+            }
+            loop {
+                match chars.next() {
+                    Some((_, '\\')) => {
+                        chars.next();
+                    }
+                    Some((_, end)) if end == ch => break,
+                    Some(_) => {}
+                    None => return Some((at, ch)),
+                }
+            }
         }
-        false
     })
 }
 
@@ -147,6 +150,7 @@ impl Translator {
         let mut start = 0;
         for (at, ch) in unquoted(text) {
             match ch {
+                '"' | '\'' => return Err(format!("Line {number}: unclosed zenuml quote")),
                 '/' if text[at..].starts_with("//") => {
                     return self.statement(number, text[start..at].trim());
                 }

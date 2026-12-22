@@ -226,6 +226,28 @@ fn replies_require_a_call_and_method_arguments_must_balance() {
 }
 
 #[test]
+fn unclosed_quotes_cannot_swallow_later_messages() {
+    for text in [
+        r#"A->B: "unfinished; B->A: ok"#,
+        "A->B: 'unfinished; B->A: ok",
+        r#"A->B: "escaped\"; B->A: ok"#,
+        r#"A->B: 12" display; B->A: ok"#,
+        r#"A as "unfinished"#,
+    ] {
+        assert_eq!(
+            zenuml(&format!("zenuml\n{text}")).unwrap_err(),
+            "Line 2: unclosed zenuml quote",
+            "{text}"
+        );
+    }
+    let src = r#"zenuml
+A->B: "12\" display"; B->A: ok // "ignored"#;
+    let text = zenuml(src).unwrap().text();
+    assert!(text.contains("display"));
+    assert!(text.contains("ok"));
+}
+
+#[test]
 fn single_slashes_and_alias_punctuation_preserve_the_next_message() {
     let mut tr = Translator::default();
     tr.line(
