@@ -40,6 +40,7 @@ pub(super) fn wardley_fitted(source: &str, max_width: Option<usize>) -> Result<F
     // A component named "title index" can be linked before its declaration.
     let mut names = HashSet::new();
     super::parse_kind_lines(source, "wardley map", headers, true, |number, _, stmt| {
+        let stmt = strip_inline_comment(stmt);
         if let Some(rest) = stmt
             .strip_prefix("component ")
             .or_else(|| stmt.strip_prefix("anchor "))

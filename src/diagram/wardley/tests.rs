@@ -81,6 +81,8 @@ fn quoted_dependencies_keep_embedded_operators_and_annotations() {
 
 #[test]
 fn declared_names_win_over_directives_and_forward_links_still_render() {
+    let comments = wardley("wardley\ncomponent index -> API %% [note]\ncomponent index -> API %% [note]\ncomponent component index [0,0]\ncomponent API [0,1]").unwrap();
+    assert_eq!(comments.text().matches("component index -> API").count(), 2);
     let named = wardley(
         "wardley\ntitle index -> API\ncomponent title index [0.4,0.5]\ncomponent API [0,1]",
     )
