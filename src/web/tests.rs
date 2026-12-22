@@ -3514,3 +3514,130 @@ async fn element_ids_belong_to_their_project_and_an_old_file_keeps_its_version()
     click("undo");
     assert_eq!(live(add)["element"], "e3");
 }
+
+#[path = "../../tests/common/tdf.rs"]
+mod tdf_fixture;
+
+async fn choose_font(name: &str, bytes: &[u8]) -> String {
+    choose("font-file", name, bytes);
+    element::<HtmlInputElement>("font-file")
+        .dispatch_event(&web_sys::Event::new("change").unwrap())
+        .unwrap();
+    for _ in 0..500 {
+        if enabled("generate") {
+            return status();
+        }
+        sleep(10).await;
+    }
+    panic!("{name} is still loading: {}", status());
+}
+
+fn sample_tdf_fonts() -> (Vec<u8>, Vec<u8>) {
+    let first = tdf_fixture::font(
+        1,
+        1,
+        "Blocky",
+        &[
+            (b'H', 3, 2, b"\xdb \xdb\r\xdb\xdc\xdb"),
+            (b'I', 1, 2, b"\xdb\r\xdb"),
+        ],
+    );
+    let second = tdf_fixture::font(
+        1,
+        1,
+        "Dots",
+        &[
+            (b'H', 3, 2, b"\xb0 \xb0\r\xb0\xb0\xb0"),
+            (b'I', 1, 2, b"\xb0\r\xb0"),
+        ],
+    );
+    (first, second)
+}
+
+fn enter_letters_mode(message: &str) {
+    blank(12, 4);
+    let mode = element::<HtmlSelectElement>("mode");
+    mode.set_value("letters");
+    mode.dispatch_event(&web_sys::Event::new("change").unwrap())
+        .unwrap();
+    element::<HtmlTextAreaElement>("message").set_value(message);
+}
+
+#[wasm_bindgen_test]
+async fn uploading_single_and_broken_thedraw_tdf_fonts() {
+    enter_letters_mode("HI");
+    let (first, _) = sample_tdf_fonts();
+    let single = tdf_fixture::file(&[first]);
+    let msg = choose_font("blocky.tdf", &single).await;
+    assert!(msg.contains("TheDraw font loaded"), "{msg}");
+    assert!(element::<Element>("tdf-fields").has_attribute("hidden"));
+    assert_eq!(element::<HtmlSelectElement>("font").value(), "custom");
+    click("generate");
+    let single_art = art();
+    assert!(single_art.contains("# #") && single_art.contains("#_#"));
+
+    let mut broken = tdf_fixture::MAGIC.to_vec();
+    broken.extend([0x55, 0xaa, 0x00, 0xff]);
+    let err = choose_font("broken.tdf", &broken).await;
+    assert!(err.starts_with("Error:"), "{err}");
+    let err = choose_font("invalid.flf", &[0xff]).await;
+    assert!(err.contains("UTF-8"), "{err}");
+    click("generate");
+    assert_eq!(art(), single_art);
+    blank(4, 1);
+}
+
+#[wasm_bindgen_test]
+async fn uploading_multi_font_thedraw_tdf_bundle_and_clearing_on_flf() {
+    enter_letters_mode("HI");
+    let (first, second) = sample_tdf_fonts();
+    let single = tdf_fixture::file(std::slice::from_ref(&first));
+    let bundle = tdf_fixture::file(&[first, second]);
+    let msg = choose_font("bundle.tdf", &bundle).await;
+    assert!(msg.contains("2 fonts"), "{msg}");
+    assert!(!element::<Element>("tdf-fields").has_attribute("hidden"));
+    let picker = element::<HtmlSelectElement>("tdf-font");
+    assert_eq!(picker.length(), 2);
+    assert_eq!(picker.value(), "0");
+    assert_eq!(picker.text_content().as_deref(), Some("1: Blocky2: Dots"));
+    click("generate");
+    let first_art = art();
+    assert!(first_art.contains("# #") && first_art.contains("#_#"));
+
+    picker.set_value("1");
+    picker
+        .dispatch_event(&web_sys::Event::new("change").unwrap())
+        .unwrap();
+    click("generate");
+    let second_art = art();
+    assert!(second_art.contains(". .") && second_art.contains("..."));
+    assert_ne!(first_art, second_art);
+
+    let flf = crate::thedraw::parse(&single).unwrap()[0].to_flf();
+    let msg = choose_font("converted.flf", flf.as_bytes()).await;
+    assert!(msg.contains("Font loaded"), "{msg}");
+    assert!(element::<Element>("tdf-fields").has_attribute("hidden"));
+    assert_eq!(picker.length(), 0);
+    click("generate");
+    assert_eq!(art(), first_art);
+    blank(4, 1);
+}
+
+#[wasm_bindgen_test]
+async fn unnamed_thedraw_font_has_a_number_and_can_be_selected() {
+    enter_letters_mode("H");
+    let (first, _) = sample_tdf_fonts();
+    let unnamed = tdf_fixture::font(1, 1, "", &[(b'H', 3, 1, b"HI!")]);
+    let bundle = tdf_fixture::file(&[first, unnamed]);
+    let msg = choose_font("unnamed.tdf", &bundle).await;
+    assert!(msg.contains("2 fonts"), "{msg}");
+    let picker = element::<HtmlSelectElement>("tdf-font");
+    assert_eq!(picker.text_content().as_deref(), Some("1: BlockyFont 2"));
+    picker.set_value("1");
+    picker
+        .dispatch_event(&web_sys::Event::new("change").unwrap())
+        .unwrap();
+    click("generate");
+    assert!(art().contains("HI!"));
+    blank(4, 1);
+}

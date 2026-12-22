@@ -2,7 +2,7 @@
   "private": true,
   "type": "module",
   "devDependencies": {
-    "@opentui/core": "0.9.18",
+    "@opentui/core": "0.9.19",
     "ink": "8.0.0",
     "ink-testing-library": "4.0.0",
     "jsdom": "31.3.0",
