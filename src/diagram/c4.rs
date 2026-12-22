@@ -420,6 +420,15 @@ C4Deployment
     }
 
     #[test]
+    fn only_bidirectional_relations_have_two_arrowheads() {
+        let mut reader = Reader::default();
+        reader.statement(2, r#"BiRel(a, b, "exchange")"#).unwrap();
+        reader.statement(3, r#"Rel(a, b, "request")"#).unwrap();
+        assert!(matches!(reader.links[0].tail, Some(EndMark::Arrow)));
+        assert!(reader.links[1].tail.is_none());
+    }
+
+    #[test]
     fn rejects_invalid_c4_statements_and_limits() {
         for bad in [
             "flowchart LR\n  A-->B",
@@ -428,6 +437,7 @@ C4Deployment
             "C4Context\n  }",
             "C4Context\n  System_Boundary(b, \"B\") {",
             "C4Context\n  Boundary(b)",
+            "C4Context\n  Boundary(\"\", \"No alias\")",
             "C4Context\n  Person(p)",
             "C4Context\n  Person(\"\", \"Empty\")",
             "C4Context\n  Rel(a, b)",

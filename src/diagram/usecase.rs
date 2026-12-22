@@ -329,6 +329,19 @@ mod tests {
     use crate::diagram::{mermaid, mermaid_with_max_width};
 
     #[test]
+    fn quoted_arrows_and_brackets_do_not_change_the_edge() {
+        for left in [r#""A --> B""#, r#"A(") --> label")"#, r#"A["("]"#] {
+            let stmt = format!("{left} --> C");
+            assert_eq!(split_top_level(&stmt, " --> "), Some((left, "C")));
+        }
+        assert_eq!(
+            strip_inline_comment(r#"A("a \" %% b") %% comment"#),
+            r#"A("a \" %% b")"#
+        );
+        assert_eq!(strip_inline_comment("A '50%%' %% gone"), "A '50%%'");
+    }
+
+    #[test]
     fn renders_actors_boundaries_use_cases_and_include_edges() {
         let src = "\
 usecase-beta

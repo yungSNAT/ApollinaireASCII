@@ -293,22 +293,18 @@ pub(super) fn clip_cell(text: &str, width: usize) -> String {
 
 /// Trim a statement and strip any trailing `%%` comment outside quotes.
 pub(super) fn strip_inline_comment(raw: &str) -> &str {
-    let bytes = raw.as_bytes();
-    let mut quote: Option<u8> = None;
-    let mut i = 0;
-    while i < bytes.len() {
-        let b = bytes[i];
-        if quote.is_some() && b == b'\\' {
-            i += 2;
-            continue;
-        }
-        match (quote, b) {
-            (None, b'"' | b'\'') => quote = Some(b),
-            (Some(q), c) if q == c => quote = None,
-            (None, b'%') if bytes.get(i + 1) == Some(&b'%') => return raw[..i].trim(),
+    let mut chars = raw.char_indices().peekable();
+    let mut quote = None;
+    while let Some((i, ch)) = chars.next() {
+        match (quote, ch) {
+            (Some(_), '\\') => {
+                chars.next();
+            }
+            (None, '"' | '\'') => quote = Some(ch),
+            (Some(end), c) if end == c => quote = None,
+            (None, '%') if matches!(chars.peek(), Some((_, '%'))) => return raw[..i].trim(),
             _ => {}
         }
-        i += 1;
     }
     raw.trim()
 }

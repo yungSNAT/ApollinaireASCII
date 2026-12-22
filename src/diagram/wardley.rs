@@ -62,6 +62,7 @@ struct Node {
 
 struct Link {
     from: String,
+    arrow: &'static str,
     to: String,
     label: Option<String>,
 }
@@ -262,13 +263,21 @@ fn parse_link(number: usize, stmt: &str) -> Result<Option<Link>> {
         Some((b, n)) => (b.trim(), Some(clean_quoted(number, n.trim())?)),
         None => (stmt, None),
     };
-    for op in ["-.->", "-->", "+<>", "+>", "+<", "->"] {
+    for (op, arrow) in [
+        ("-.->", "-.->"),
+        ("-->", "->"),
+        ("+<>", "<->"),
+        ("+>", "->"),
+        ("+<", "<-"),
+        ("->", "->"),
+    ] {
         if let Some((a, b)) = body.split_once(op) {
             let from = clean_quoted(number, a.trim())?;
             let to = clean_quoted(number, b.trim())?;
             if !from.is_empty() && !to.is_empty() {
                 return Ok(Some(Link {
                     from,
+                    arrow,
                     to,
                     label: note.filter(|s| !s.is_empty()),
                 }));
@@ -284,6 +293,7 @@ fn parse_link(number: usize, stmt: &str) -> Result<Option<Link>> {
         if !from.is_empty() && !to.is_empty() {
             return Ok(Some(Link {
                 from,
+                arrow: "->",
                 to,
                 label: if label.is_empty() { None } else { Some(label) },
             }));
@@ -307,14 +317,14 @@ fn build_plot(r: &Reader, inner_w: usize) -> (Vec<Vec<char>>, Vec<String>) {
     let mut legend = Vec::with_capacity(r.nodes.len());
     for (idx, node) in r.nodes.iter().enumerate() {
         let mark = marker_for(idx);
-        let col = ((node.evolution * (inner_w - 1) as f64).round() as usize).min(inner_w - 1);
-        let row =
-            (((1.0 - node.visibility) * (PLOT_H - 1) as f64).round() as usize).min(PLOT_H - 1);
+        // Coordinates have already been checked to lie in 0..=1.
+        let col = (node.evolution * (inner_w - 1) as f64).round() as usize;
+        let row = ((1.0 - node.visibility) * (PLOT_H - 1) as f64).round() as usize;
         grid[row][col] = mark;
         if let Some(target) = node.evolve_to {
-            let tcol = ((target * (inner_w - 1) as f64).round() as usize).min(inner_w - 1);
+            let tcol = (target * (inner_w - 1) as f64).round() as usize;
             if tcol > col {
-                for cell in &mut grid[row][col + 1..tcol] {
+                for cell in &mut grid[row][col..tcol] {
                     if *cell == ' ' || *cell == ':' {
                         *cell = '-';
                     }
@@ -357,11 +367,17 @@ fn draw(r: &Reader, max_width: Option<usize>) -> Result<Frame> {
     lines.extend(legend);
     if !r.links.is_empty() {
         lines.push("Dependencies:".into());
-        for link in &r.links {
-            match &link.label {
-                Some(l) => lines.push(format!("  {} -> {} ({l})", link.from, link.to)),
-                None => lines.push(format!("  {} -> {}", link.from, link.to)),
-            }
+        for Link {
+            from,
+            arrow,
+            to,
+            label,
+        } in &r.links
+        {
+            lines.push(match label {
+                Some(text) => format!("  {from} {arrow} {to} ({text})"),
+                None => format!("  {from} {arrow} {to}"),
+            });
         }
     }
     super::lines_to_frame(lines, max_width, "wardley map")
@@ -415,6 +431,18 @@ wardley-beta
             text.lines()
                 .any(|l| l.trim_end() == "  Electric Kettle -> Customer")
         );
+    }
+
+    #[test]
+    fn links_keep_direction_and_dashes() {
+        let map = wardley(
+            "wardley\ncomponent A [0.2, 0.1]\ncomponent B [0.8, 0.7]\n\
+             A --> B\nA +< B; refund\nA +<> B\nA -.-> B",
+        )
+        .unwrap();
+        let text = map.text();
+        let links: Vec<_> = text.lines().rev().take(4).map(str::trim).collect();
+        assert_eq!(links, ["A -.-> B", "A <-> B", "A <- B (refund)", "A -> B"]);
     }
 
     #[test]
@@ -513,10 +541,10 @@ wardley-beta
             "wardley-beta\n  component A [0.5, 0.5]\n  pipeline A {",
             "wardley-beta\n  evolve Missing 0.5",
             "wardley-beta\n  evolve OnlyOne",
-            "wardley-beta\n  -> B",
-            "wardley-beta\n  A ->",
-            "wardley-beta\n  +'x'> B",
-            "wardley-beta\n  A +'x'>",
+            "wardley-beta\n  component A [0,1]\n  -> B",
+            "wardley-beta\n  component A [0,1]\n  A ->",
+            "wardley-beta\n  component A [0,1]\n  +'x'> B",
+            "wardley-beta\n  component A [0,1]\n  A +'x'>",
             "wardley-beta\n  bogus statement",
         ] {
             assert!(wardley(bad).is_err(), "{bad:?}");
