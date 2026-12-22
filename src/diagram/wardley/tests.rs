@@ -51,6 +51,25 @@ pipeline Missing {
 }
 
 #[test]
+fn apostrophes_do_not_hide_coordinates_or_comments() {
+    let text = wardley(
+        r#"wardley
+        title Bob's shop %% internal draft
+        evolution "A -> B" -> C -> D -> E
+        component Bob's shop [0,1]
+        component API [0,0]
+        Bob's shop +'data %% visible'> API
+    "#,
+    )
+    .unwrap()
+    .text();
+    assert!(text.starts_with("Bob's shop"));
+    assert!(!text.contains("internal draft"));
+    assert!(text.contains("A -> B | C | D | E"));
+    assert!(text.contains("Bob's shop -> API (data %% visible)"));
+}
+
+#[test]
 fn quoted_dependencies_keep_embedded_operators_and_annotations() {
     let text = wardley(
         r#"wardley
@@ -234,6 +253,7 @@ fn rejects_invalid_wardley_inputs_and_limits() {
         "wardley-beta\n",
         "wardley-beta\n  title \"\"",
         "wardley-beta\n  evolution A -> B",
+        "wardley-beta\n  component DB [1,1]\n  evolution A -> B -> C -> D -> E",
         "wardley-beta\n  evolution A -> \"\" -> C -> D",
         "wardley-beta\n  component A",
         "wardley-beta\n  component A [0.5, 0.5",

@@ -307,6 +307,7 @@ pub(super) fn split_unquoted<'a>(raw: &'a str, sep: &str) -> Option<(&'a str, &'
             (Some(_), '\\') => {
                 chars.next();
             }
+            (None, '\'') if raw[..i].ends_with(char::is_alphanumeric) => {}
             (None, '"' | '\'') => quote = Some(ch),
             (Some(end), c) if end == c => quote = None,
             (None, _) => {

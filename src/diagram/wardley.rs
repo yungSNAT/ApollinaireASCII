@@ -182,22 +182,17 @@ impl Reader {
         Ok(())
     }
 
-    fn set_stages(&mut self, number: usize, rest: &str) -> Result<()> {
-        let parts: Vec<String> = rest
-            .split("->")
-            .map(|s| clean_quoted(number, s.trim()))
-            .collect::<Result<_>>()?;
-        if parts.len() != 4 || parts.iter().any(String::is_empty) {
-            return Err(format!(
-                "Line {number}: evolution requires 4 stage names separated by `->`"
-            ));
+    fn set_stages(&mut self, number: usize, mut rest: &str) -> Result<()> {
+        let invalid = || format!("Line {number}: evolution requires 4 nonempty stage names");
+        for stage in &mut self.stages[..3] {
+            let (name, tail) = split_unquoted(rest, "->").ok_or_else(invalid)?;
+            *stage = clean_quoted(number, name)?;
+            rest = tail;
         }
-        self.stages = [
-            parts[0].clone(),
-            parts[1].clone(),
-            parts[2].clone(),
-            parts[3].clone(),
-        ];
+        self.stages[3] = clean_quoted(number, rest)?;
+        if split_unquoted(rest, "->").is_some() || self.stages.iter().any(String::is_empty) {
+            return Err(invalid());
+        }
         Ok(())
     }
 
