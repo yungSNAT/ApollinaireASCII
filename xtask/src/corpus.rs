@@ -47,6 +47,7 @@ const FAMILIES: &[(&str, &str)] = &[
     ("ishikawa-beta", "ishikawa"),
     ("venn-beta", "venn"),
     ("cynefin-beta", "cynefin"),
+    ("wardley-beta", "wardley"),
     ("C4Context", "c4"),
     ("C4Container", "c4"),
     ("C4Component", "c4"),

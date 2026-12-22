@@ -53,6 +53,7 @@ mod treemap;
 mod treeview;
 mod usecase;
 mod venn;
+mod wardley;
 mod xychart;
 pub use architecture::architecture;
 pub use block::block;
@@ -85,6 +86,7 @@ pub use treemap::treemap;
 pub use treeview::tree_view;
 pub use usecase::usecase;
 pub use venn::venn;
+pub use wardley::wardley;
 pub use xychart::xy_chart;
 
 /// Lay out Mermaid text as a [`flowchart`], [`sequence`], [`state_diagram`], [`class_diagram`],
@@ -92,7 +94,7 @@ pub use xychart::xy_chart;
 /// [`mindmap`], [`block`] diagram, [`architecture`] diagram, [`quadrant_chart`], [`xy_chart`],
 /// [`kanban`] board, [`treemap`], [`packet`] diagram, [`tree_view`], [`sankey`] diagram,
 /// [`info`] box, [`radar`] chart, [`requirement_diagram`], [`ishikawa`] fishbone, [`venn`]
-/// diagram, [`cynefin`] framework, [`c4`] architecture diagram or [`usecase`]
+/// diagram, [`cynefin`] framework, [`wardley`] map, [`c4`] architecture diagram or [`usecase`]
 /// diagram, chosen by its first statement:
 /// `flowchart` or `graph`, `sequenceDiagram`, `stateDiagram-v2` (or `stateDiagram`),
 /// `classDiagram`, `erDiagram`, `gantt`, `pie`, `gitGraph`, `timeline`, `journey`, `mindmap`,
@@ -100,7 +102,7 @@ pub use xychart::xy_chart;
 /// `kanban`, `treemap-beta` (or `treemap`), `packet-beta` (or `packet`), `treeView-beta` (or
 /// `treeView`), `sankey-beta` (or `sankey`), `info`, `radar-beta` (or `radar`),
 /// `requirementDiagram`, `ishikawa-beta` (or `ishikawa`), `venn-beta` (or `venn`),
-/// `cynefin-beta` (or `cynefin`), `C4Context` (`C4Container`,
+/// `cynefin-beta` (or `cynefin`), `wardley-beta` (or `wardley`), `C4Context` (`C4Container`,
 /// `C4Component`, `C4Dynamic`, `C4Deployment`) or `usecase-beta` (or `usecase`).
 ///
 /// ```
@@ -518,6 +520,7 @@ const FAMILIES: &[(&str, &[&str], Render)] = &[
     ("ishikawa", &["ishikawa-beta", "ishikawa"], ishikawa::ishikawa_fitted),
     ("venn", &["venn-beta", "venn"], venn::venn_fitted),
     ("cynefin", &["cynefin-beta", "cynefin"], cynefin::cynefin_fitted),
+    ("wardley", &["wardley-beta", "wardley"], wardley::wardley_fitted),
     ("c4", &["C4Context", "C4Container", "C4Component", "C4Dynamic", "C4Deployment"], c4::c4_fitted),
     ("usecase", &["usecase-beta", "usecase"], usecase::usecase_fitted),
 ];
@@ -533,7 +536,7 @@ pub fn mermaid_families() -> impl Iterator<Item = (&'static str, &'static [&'sta
     FAMILIES.iter().map(|&(name, words, _)| (name, words))
 }
 
-const KINDS: &str = "a Mermaid diagram starts with flowchart, graph, sequenceDiagram, stateDiagram-v2, classDiagram, erDiagram, gantt, pie, gitGraph, timeline, journey, mindmap, block, architecture-beta, quadrantChart, xychart-beta, kanban, treemap-beta, packet-beta, treeView-beta, sankey-beta, info, radar-beta, requirementDiagram, ishikawa-beta, venn-beta, cynefin-beta, C4Context or usecase-beta";
+const KINDS: &str = "a Mermaid diagram starts with flowchart, graph, sequenceDiagram, stateDiagram-v2, classDiagram, erDiagram, gantt, pie, gitGraph, timeline, journey, mindmap, block, architecture-beta, quadrantChart, xychart-beta, kanban, treemap-beta, packet-beta, treeView-beta, sankey-beta, info, radar-beta, requirementDiagram, ishikawa-beta, venn-beta, cynefin-beta, wardley-beta, C4Context or usecase-beta";
 
 pub(crate) fn mermaid_fitted(source: &str, max_width: Option<usize>) -> Result<crate::Frame> {
     if let Some(limit) = max_width {
