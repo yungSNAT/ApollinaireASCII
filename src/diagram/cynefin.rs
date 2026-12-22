@@ -4,7 +4,7 @@
 //! Mermaid Cynefin framework diagrams (`cynefin-beta` / `cynefin`) drawn as a 5-domain ASCII
 //! sense-making matrix; see [`cynefin`].
 
-use super::clean_quoted;
+use super::{clean_quoted, clip_cell};
 use crate::{Frame, MAX_WIDTH, Result};
 
 const MAX_ITEMS: usize = 64;
@@ -173,11 +173,6 @@ impl Reader {
     }
 }
 
-fn format_cell(text: &str, width: usize) -> String {
-    let clipped: String = text.chars().take(width).collect();
-    format!("{clipped:<width$}")
-}
-
 fn push_quadrant_pair(
     lines: &mut Vec<String>,
     left: (&str, &[String]),
@@ -186,8 +181,8 @@ fn push_quadrant_pair(
 ) {
     lines.push(format!(
         "| {} | {} |",
-        format_cell(left.0, col_w),
-        format_cell(right.0, col_w)
+        clip_cell(left.0, col_w),
+        clip_cell(right.0, col_w)
     ));
     let rows = left.1.len().max(right.1.len());
     for i in 0..rows {
@@ -195,8 +190,8 @@ fn push_quadrant_pair(
         let r = right.1.get(i).map(|s| format!("- {s}")).unwrap_or_default();
         lines.push(format!(
             "| {} | {} |",
-            format_cell(&l, col_w),
-            format_cell(&r, col_w)
+            clip_cell(&l, col_w),
+            clip_cell(&r, col_w)
         ));
     }
 }
@@ -248,9 +243,9 @@ fn draw(r: &Reader, max_width: Option<usize>) -> Result<Frame> {
     let confusion = &r.items[Domain::Confusion.index()];
     if !confusion.is_empty() {
         let full_w = col_w * 2 + 3;
-        lines.push(format!("| {} |", format_cell("CONFUSION", full_w)));
+        lines.push(format!("| {} |", clip_cell("CONFUSION", full_w)));
         for item in confusion {
-            lines.push(format!("| {} |", format_cell(&format!("- {item}"), full_w)));
+            lines.push(format!("| {} |", clip_cell(&format!("- {item}"), full_w)));
         }
         lines.push(rule.clone());
     }
@@ -325,21 +320,23 @@ cynefin-beta
         assert!(!text.contains("CONFUSION"));
         assert!(!text.contains("Transitions:"));
 
-        let quoted_arrow = cynefin("cynefin-beta\n  complex\n  \"Probe --> Sense\"").unwrap();
+        let quoted_arrow =
+            cynefin("cynefin-beta\n  COMPLEX\n  \"Probe --> Sense\"\n  'Act --> Learn'").unwrap();
         let qa = quoted_arrow.text();
         assert!(qa.contains("- Probe --> Sense"));
+        assert!(qa.contains("- Act --> Learn"));
         assert!(!qa.contains("CONFUSION"));
         assert!(!qa.contains("Transitions:"));
+
+        let tr_only = cynefin("cynefin-beta\n  complex --> clear").unwrap();
+        assert!(tr_only.text().contains("- complex --> clear"));
 
         let fitted =
             mermaid_with_max_width("cynefin-beta\n  complex\n  \"Long item text\"", 24).unwrap();
         assert_eq!(fitted.width(), 23);
-        assert!(
-            fitted
-                .text()
-                .lines()
-                .all(|l| l.ends_with('+') || l.ends_with('|'))
-        );
+        let ft = fitted.text();
+        let intact = ft.lines().all(|l| l.ends_with('+') || l.ends_with('|'));
+        assert!(intact);
     }
 
     #[test]
@@ -356,16 +353,20 @@ cynefin-beta
             assert!(cynefin(bad).is_err(), "{bad:?}");
         }
 
-        let mut many_items = String::from("cynefin-beta\n  complex\n");
-        for i in 0..=MAX_ITEMS {
-            many_items.push_str(&format!("  \"I{i}\"\n"));
+        let mut exact_items = String::from("cynefin-beta\n  complex\n");
+        for i in 0..MAX_ITEMS {
+            exact_items.push_str(&format!("  \"I{i}\"\n"));
         }
-        assert!(cynefin(&many_items).is_err());
+        assert!(cynefin(&exact_items).is_ok());
+        exact_items.push_str("  \"Extra\"\n");
+        assert!(cynefin(&exact_items).is_err());
 
-        let mut many_tr = String::from("cynefin-beta\n  complex\n  clear\n");
-        for _ in 0..=MAX_TRANSITIONS {
-            many_tr.push_str("  complex --> clear\n");
+        let mut exact_tr = String::from("cynefin-beta\n  complex\n  clear\n");
+        for _ in 0..MAX_TRANSITIONS {
+            exact_tr.push_str("  complex --> clear\n");
         }
-        assert!(cynefin(&many_tr).is_err());
+        assert!(cynefin(&exact_tr).is_ok());
+        exact_tr.push_str("  complex --> clear\n");
+        assert!(cynefin(&exact_tr).is_err());
     }
 }

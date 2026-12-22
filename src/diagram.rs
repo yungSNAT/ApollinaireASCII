@@ -278,6 +278,11 @@ pub(super) fn clip_lines(lines: &mut [String], max_width: Option<usize>) {
     }
 }
 
+pub(super) fn clip_cell(text: &str, width: usize) -> String {
+    let clipped: String = text.chars().take(width).collect();
+    format!("{clipped:<width$}")
+}
+
 pub(super) fn lines_to_frame(
     mut lines: Vec<String>,
     max_width: Option<usize>,

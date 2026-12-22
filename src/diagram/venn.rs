@@ -6,7 +6,7 @@
 
 use std::collections::HashSet;
 
-use super::clean_quoted;
+use super::{clean_quoted, clip_cell};
 use crate::{Frame, MAX_WIDTH, Result};
 
 const MAX_REGIONS: usize = 64;
@@ -61,16 +61,24 @@ struct Reader {
     last: Option<Target>,
 }
 
+fn step_quote(quote: &mut Option<char>, ch: char) {
+    match (*quote, ch) {
+        (None, '"' | '\'') => *quote = Some(ch),
+        (Some(q), c) if q == c => *quote = None,
+        _ => {}
+    }
+}
+
 fn split_size(number: usize, text: &str) -> Result<(&str, Option<String>)> {
-    let mut in_quote = false;
+    let mut quote = None;
     let mut bracket_depth = 0usize;
     let mut colon_idx = None;
     for (idx, ch) in text.char_indices() {
+        step_quote(&mut quote, ch);
         match ch {
-            '"' => in_quote = !in_quote,
-            '[' if !in_quote => bracket_depth += 1,
-            ']' if !in_quote => bracket_depth = bracket_depth.saturating_sub(1),
-            ':' if !in_quote && bracket_depth == 0 => colon_idx = Some(idx),
+            '[' if quote.is_none() => bracket_depth += 1,
+            ']' if quote.is_none() => bracket_depth = bracket_depth.saturating_sub(1),
+            ':' if quote.is_none() && bracket_depth == 0 => colon_idx = Some(idx),
             _ => {}
         }
     }
@@ -93,13 +101,12 @@ fn split_bracket_label(number: usize, text: &str) -> Result<(&str, Option<String
     let Some(without_end) = text.strip_suffix(']') else {
         return Ok((text, None));
     };
-    let mut in_quote = false;
+    let mut quote = None;
     let mut open_idx = None;
     for (idx, ch) in without_end.char_indices() {
-        match ch {
-            '"' => in_quote = !in_quote,
-            '[' if !in_quote => open_idx = Some(idx),
-            _ => {}
+        step_quote(&mut quote, ch);
+        if ch == '[' && quote.is_none() {
+            open_idx = Some(idx);
         }
     }
     let Some(pos) = open_idx else {
@@ -114,16 +121,13 @@ fn split_bracket_label(number: usize, text: &str) -> Result<(&str, Option<String
 
 fn split_csv_outside_quotes(text: &str) -> Vec<&str> {
     let mut out = Vec::new();
-    let mut in_quote = false;
+    let mut quote = None;
     let mut start = 0;
     for (idx, ch) in text.char_indices() {
-        match ch {
-            '"' => in_quote = !in_quote,
-            ',' if !in_quote => {
-                out.push(text[start..idx].trim());
-                start = idx + 1;
-            }
-            _ => {}
+        step_quote(&mut quote, ch);
+        if ch == ',' && quote.is_none() {
+            out.push(text[start..idx].trim());
+            start = idx + 1;
         }
     }
     out.push(text[start..].trim());
@@ -248,18 +252,12 @@ impl Reader {
     }
 }
 
-fn clip_cell(text: &str, width: usize) -> String {
-    let clipped: String = text.chars().take(width).collect();
-    format!("{clipped:<width$}")
-}
-
 fn push_box(lines: &mut Vec<String>, region: &Region, width: usize, rule: &str) {
     let border = format!("+{}+", rule.repeat(width + 2));
     lines.push(border.clone());
     lines.push(format!("| {} |", clip_cell(&region.header, width)));
-    let item_w = width.saturating_sub(4);
     for item in &region.items {
-        lines.push(format!("|   - {} |", clip_cell(item, item_w)));
+        lines.push(format!("| {} |", clip_cell(&format!("  - {item}"), width)));
     }
     lines.push(border);
 }
@@ -344,26 +342,25 @@ venn-beta
         assert!(text.contains("|   - VeryLongItemLabel |"));
         assert!(!text.contains("+==="));
 
-        // Quotes, brackets, colons, commas and zero size all parse without entity double-decoding.
+        // Quotes (single or double), brackets, colons, commas and zero size parse cleanly.
         let tricky = venn(
-            "venn-beta\n  set \"A, 1\"[\"X [1]:2\"]:0\n    text \"#35;59;\"\n  set B\n  union \"A, 1\", B[\"A, 1 & B\"]",
+            "venn-beta\n  set \"A:1\"[x:2]:0\n    text \"#35;59;\"\n  set 'B, 1'['y[1]']\n  union \"A:1\", 'B, 1'[\"A:1 & B, 1\"]",
         )
         .unwrap();
         let t = tricky.text();
-        assert!(t.contains("| X [1]:2 (0)"));
+        assert!(t.contains("| x:2 (0)"));
         assert!(t.contains("  - #59;"));
-        assert!(t.contains("| A, 1 & B"));
+        assert!(t.contains("| y[1]"));
+        assert!(t.contains("| A:1 & B, 1"));
         let conn = t.lines().find(|l| l.trim() == "|").unwrap();
         assert_eq!(conn.find('|').unwrap(), tricky.width() / 2);
 
-        let fitted = mermaid_with_max_width("venn-beta\n  set VeryLongSetName", 14).unwrap();
-        assert_eq!(fitted.width(), 14);
-        assert!(
-            fitted
-                .text()
-                .lines()
-                .all(|l| l.ends_with('+') || l.ends_with('|'))
-        );
+        let fitted =
+            mermaid_with_max_width("venn-beta\n  set VeryLongSetName\n    text Item", 6).unwrap();
+        assert_eq!(fitted.width(), 6);
+        let ft = fitted.text();
+        let intact = ft.lines().all(|l| l.ends_with('+') || l.ends_with('|'));
+        assert!(intact);
     }
 
     #[test]
