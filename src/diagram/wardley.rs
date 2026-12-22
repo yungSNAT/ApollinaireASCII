@@ -57,7 +57,7 @@ struct Node {
     visibility: f64,
     evolution: f64,
     anchor: bool,
-    evolve_to: Option<f64>,
+    evolve_to: Option<(f64, Option<String>)>,
 }
 
 struct Link {
@@ -174,13 +174,22 @@ impl Reader {
 
     fn open_pipe(&mut self, number: usize, rest: &str) -> Result<()> {
         if let Some(head) = rest.strip_suffix('{') {
-            let parent = clean_quoted(number, head.trim())?;
+            let parent = component_name(number, head)?;
             let vis = self
                 .index
                 .get(&parent)
                 .map(|&i| self.nodes[i].visibility)
                 .unwrap_or(0.5);
             self.pipelines.push(vis);
+        } else {
+            let (name, range) = rest
+                .split_once('[')
+                .and_then(|(name, tail)| tail.strip_suffix(']').map(|range| (name, range)))
+                .ok_or_else(|| format!("Line {number}: expected a pipeline block or range"))?;
+            component_name(number, name)?;
+            let (start, end) = pair(number, range)?;
+            parse_unit(number, start)?;
+            parse_unit(number, end)?;
         }
         Ok(())
     }
@@ -194,13 +203,11 @@ impl Reader {
         let (name_raw, bracket_rest) = rest
             .split_once('[')
             .ok_or_else(|| format!("Line {number}: expected `[visibility, evolution]`"))?;
-        let (coords, _) = bracket_rest
+        let (coords, suffix) = bracket_rest
             .split_once(']')
             .ok_or_else(|| format!("Line {number}: unclosed coordinate bracket"))?;
-        let name = clean_quoted(number, name_raw.trim())?;
-        if name.is_empty() {
-            return Err(format!("Line {number}: component name cannot be empty"));
-        }
+        let name = component_name(number, name_raw)?;
+        let tags = component_tags(number, suffix)?;
         let (visibility, evolution) = match coords.split_once(',') {
             Some((v, e)) => (parse_unit(number, v)?, parse_unit(number, e)?),
             None => {
@@ -211,9 +218,14 @@ impl Reader {
             }
         };
         let idx = self.nodes.len();
-        self.index.insert(name.clone(), idx);
+        let display = if tags.is_empty() {
+            name.clone()
+        } else {
+            format!("{name} {tags}")
+        };
+        self.index.insert(name, idx);
         self.nodes.push(Node {
-            name,
+            name: display,
             visibility,
             evolution,
             anchor,
@@ -224,23 +236,79 @@ impl Reader {
 
     fn add_evolve(&mut self, number: usize, rest: &str) -> Result<()> {
         let head = match rest.rsplit_once("label") {
-            Some((before, after)) if after.trim_start().starts_with('[') => before.trim(),
+            Some((before, after)) if after.trim_start().starts_with('[') => {
+                let tail = after_offset(number, after)?;
+                if !tail.is_empty() {
+                    return Err(format!(
+                        "Line {number}: unexpected text after an evolve label"
+                    ));
+                }
+                before.trim()
+            }
             _ => rest.trim(),
         };
         let (left, right) = head
             .rsplit_once(char::is_whitespace)
             .ok_or_else(|| format!("Line {number}: expected `evolve <name> <evolution>`"))?;
         let target = parse_unit(number, right)?;
-        let name_part = left.split("->").next().unwrap_or(left).trim();
-        let name = clean_quoted(number, name_part)?;
+        let (name_part, rename) = match left.split_once("->") {
+            Some((from, to)) => (from, Some(component_name(number, to)?)),
+            None => (left, None),
+        };
+        let name = component_name(number, name_part)?;
         let Some(&idx) = self.index.get(&name) else {
             return Err(format!(
                 "Line {number}: evolve references unknown component `{name}`"
             ));
         };
-        self.nodes[idx].evolve_to = Some(target);
+        self.nodes[idx].evolve_to = Some((target, rename));
         Ok(())
     }
+}
+
+fn component_name(number: usize, raw: &str) -> Result<String> {
+    let name = clean_quoted(number, raw)?;
+    if name.is_empty() {
+        return Err(format!("Line {number}: component name cannot be empty"));
+    }
+    Ok(name)
+}
+
+fn pair(number: usize, text: &str) -> Result<(&str, &str)> {
+    text.split_once(',')
+        .ok_or_else(|| format!("Line {number}: expected two coordinates"))
+}
+
+fn after_offset(number: usize, text: &str) -> Result<&str> {
+    let (offset, rest) = text
+        .trim_start()
+        .strip_prefix('[')
+        .and_then(|s| s.split_once(']'))
+        .ok_or_else(|| format!("Line {number}: expected a bracketed label offset"))?;
+    let (x, y) = pair(number, offset)?;
+    for value in [x, y] {
+        value
+            .trim()
+            .parse::<i32>()
+            .map_err(|_| format!("Line {number}: invalid label offset"))?;
+    }
+    Ok(rest.trim())
+}
+
+fn component_tags(number: usize, suffix: &str) -> Result<&str> {
+    let tags = match suffix.trim().strip_prefix("label") {
+        Some(offset) => after_offset(number, offset)?,
+        None => suffix.trim(),
+    };
+    for tag in tags.split_whitespace() {
+        if !matches!(
+            tag,
+            "(build)" | "(buy)" | "(market)" | "(outsource)" | "(inertia)"
+        ) {
+            return Err(format!("Line {number}: invalid component suffix {tag:?}"));
+        }
+    }
+    Ok(tags)
 }
 
 fn parse_unit(number: usize, text: &str) -> Result<f64> {
@@ -321,7 +389,7 @@ fn build_plot(r: &Reader, inner_w: usize) -> (Vec<Vec<char>>, Vec<String>) {
         let col = (node.evolution * (inner_w - 1) as f64).round() as usize;
         let row = ((1.0 - node.visibility) * (PLOT_H - 1) as f64).round() as usize;
         grid[row][col] = mark;
-        if let Some(target) = node.evolve_to {
+        if let Some((target, _)) = &node.evolve_to {
             let tcol = (target * (inner_w - 1) as f64).round() as usize;
             if tcol > col {
                 for cell in &mut grid[row][col..tcol] {
@@ -335,8 +403,9 @@ fn build_plot(r: &Reader, inner_w: usize) -> (Vec<Vec<char>>, Vec<String>) {
             }
         }
         let tag = if node.anchor { " [anchor]" } else { "" };
-        let evo = match node.evolve_to {
-            Some(t) => format!(" -> {t:.2}"),
+        let evo = match &node.evolve_to {
+            Some((t, Some(name))) => format!(" -> {t:.2} ({name})"),
+            Some((t, None)) => format!(" -> {t:.2}"),
             None => String::new(),
         };
         legend.push(format!(

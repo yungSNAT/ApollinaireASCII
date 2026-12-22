@@ -61,19 +61,26 @@ struct Reader {
 }
 
 fn strip_suffixes(text: &str) -> (&str, Option<String>) {
-    let no_class = text.split_once(":::").map_or(text, |(a, _)| a).trim();
-    let (before_stereo, stereo) = if let Some((a, rest)) = no_class.split_once("<<")
+    let no_class = split_top_level(text, ":::").map_or(text, |(a, _)| a).trim();
+    let (before_stereo, stereo) = if let Some((a, rest)) = split_top_level(no_class, "<<")
         && let Some((s, _)) = rest.split_once(">>")
     {
         (a.trim(), Some(s.trim().to_string()))
     } else {
         (no_class, None)
     };
-    let clean = before_stereo
-        .split_once("@{")
+    let clean = split_top_level(before_stereo, "@{")
         .map_or(before_stereo, |(a, _)| a)
         .trim();
     (clean, stereo)
+}
+
+fn identifier(number: usize, raw: &str) -> Result<String> {
+    let id = raw.trim();
+    if !id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
+        return Err(format!("Line {number}: invalid usecase identifier {id:?}"));
+    }
+    Ok(id.to_owned())
 }
 
 fn parse_id_and_label(number: usize, text: &str) -> Result<(String, String)> {
@@ -84,37 +91,38 @@ fn parse_id_and_label(number: usize, text: &str) -> Result<(String, String)> {
         .is_some()
     {
         let label = clean_quoted(number, trimmed)?;
-        let id: String = label
-            .chars()
-            .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
-            .collect();
-        return Ok((id, label));
+        return Ok((trimmed.to_owned(), label));
     }
     for (open, close) in [('(', ')'), ('[', ']')] {
         if let Some((id_raw, rest)) = trimmed.split_once(open)
             && let Some(inner) = rest.strip_suffix(close)
         {
-            let id = id_raw.trim().to_string();
+            let id = identifier(number, id_raw)?;
             let raw_lbl = inner.trim().trim_matches('`');
             let label = clean_quoted(number, raw_lbl)?;
             return Ok((id, label));
         }
     }
-    let id = trimmed.to_string();
+    let id = identifier(number, trimmed)?;
     Ok((id.clone(), id))
 }
 
 fn split_top_level<'a>(text: &'a str, needle: &str) -> Option<(&'a str, &'a str)> {
-    let bytes = text.as_bytes();
+    let mut chars = text.char_indices();
     let mut in_quote = false;
     let mut depth = 0usize;
-    for (i, &b) in bytes.iter().enumerate() {
-        match b {
-            b'"' => in_quote = !in_quote,
-            b'(' | b'[' if !in_quote => depth += 1,
-            b')' | b']' if !in_quote => depth = depth.saturating_sub(1),
-            _ if !in_quote && depth == 0 && bytes[i..].starts_with(needle.as_bytes()) => {
-                return Some((&text[..i], &text[i + needle.len()..]));
+    while let Some((i, ch)) = chars.next() {
+        match ch {
+            '\\' if in_quote => {
+                chars.next();
+            }
+            '"' => in_quote = !in_quote,
+            '(' | '[' if !in_quote => depth += 1,
+            ')' | ']' if !in_quote => depth = depth.saturating_sub(1),
+            _ if !in_quote && depth == 0 => {
+                if let Some(after) = text[i..].strip_prefix(needle) {
+                    return Some((&text[..i], after));
+                }
             }
             _ => {}
         }
@@ -160,11 +168,6 @@ impl Reader {
         }
         let (clean, stereo) = strip_suffixes(stmt);
         let (id, label) = parse_id_and_label(number, clean)?;
-        if id.contains(char::is_whitespace) {
-            return Err(format!(
-                "Line {number}: `{stmt}` is not a usecase statement this reads"
-            ));
-        }
         self.upsert_node(number, &id, &label, stereo.as_deref())?;
         Ok(())
     }
@@ -237,14 +240,7 @@ impl Reader {
                 reverse: false,
                 arrow: true,
             };
-            let mut words = rhs
-                .strip_prefix(':')
-                .into_iter()
-                .flat_map(str::split_whitespace);
-            let (target, label) = match (words.next(), words.next()) {
-                (Some(kind), Some(target)) => (target, Some(format!("<<{kind}>>"))),
-                _ => split_colon_label(number, rhs)?,
-            };
+            let (target, label) = dotted_target(number, rhs)?;
             return self
                 .push_edge(number, left.trim(), target, label, style)
                 .map(|()| true);
@@ -316,143 +312,26 @@ struct EdgeStyle {
     arrow: bool,
 }
 
+fn dotted_target(number: usize, rhs: &str) -> Result<(&str, Option<String>)> {
+    let Some(rest) = rhs.strip_prefix(':') else {
+        return split_colon_label(number, rhs);
+    };
+    match rest.trim().split_once(char::is_whitespace) {
+        Some((kind @ ("include" | "extend"), target)) => {
+            Ok((target.trim(), Some(format!("<<{kind}>>"))))
+        }
+        _ => Err(format!(
+            "Line {number}: expected include or extend and a target"
+        )),
+    }
+}
+
 fn split_colon_label(number: usize, rhs: &str) -> Result<(&str, Option<String>)> {
-    match rhs.split_once(':') {
+    match split_top_level(rhs, ":") {
         Some((target, label)) => Ok((target.trim(), Some(clean_quoted(number, label.trim())?))),
         None => Ok((rhs, None)),
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::diagram::{mermaid, mermaid_with_max_width};
-
-    #[test]
-    fn quoted_arrows_and_brackets_do_not_change_the_edge() {
-        for left in [r#""A --> B""#, r#"A(") --> label")"#, r#"A["("]"#] {
-            let stmt = format!("{left} --> C");
-            assert_eq!(split_top_level(&stmt, " --> "), Some((left, "C")));
-        }
-        assert_eq!(
-            strip_inline_comment(r#"A("a \" %% b") %% comment"#),
-            r#"A("a \" %% b")"#
-        );
-        assert_eq!(strip_inline_comment("A '50%%' %% gone"), "A '50%%'");
-    }
-
-    #[test]
-    fn renders_actors_boundaries_use_cases_and_include_edges() {
-        let src = "\
-usecase-beta
-  %% storefront
-  direction LR
-  Customer --> Browse
-  actor Customer(\"Customer\")@{ type: hollow } %% primary actor
-  actor Agent(\"Support\") <<Staff>>:::team
-  systemBoundary Storefront[\"Online Store\"]@{ type: package }
-    Browse(\"Browse catalogue\"):::team
-    Checkout[Place order] <<Core>>
-    Login(Two--step)
-    Verify[Multi--factor]
-  end
-  \"Reset--password\"
-  \"Reset--password\" --> Checkout
-  StepA(Start) --> StepB[Finish]
-  StepB[Finish] --> StepB : retry
-  Customer -- opens --> Checkout
-  Checkout ..> : include Browse
-  Agent <-- Checkout : assists
-  classDef team stroke:#333
-  note for Customer \"Main user\"
-";
-        let frame = mermaid(src).unwrap();
-        let text = frame.text();
-        assert!(text.contains("<<actor>>"));
-        assert!(text.contains("Customer"));
-        assert!(!text.contains("primary actor"));
-        assert!(!text.contains("@{") && !text.contains("hollow"));
-        assert!(!text.contains(":::"));
-        assert!(text.contains("<<Staff>>") && text.contains("<<Core>>"));
-        assert!(text.contains("[Online Store]"));
-        assert!(text.contains("Browse catalogue"));
-        assert!(text.contains("Place order"));
-        assert!(text.contains("Two--step") && text.contains("Multi--factor"));
-        assert_eq!(text.matches("Reset--password").count(), 1);
-        assert!(text.contains("Start") && text.contains("Finish") && text.contains("retry"));
-        assert!(text.contains("opens"));
-        assert!(text.contains("<<include>>"));
-        assert!(text.contains("assists"));
-    }
-
-    #[test]
-    fn supports_usecase_alias_direction_dashes_reverse_and_max_width() {
-        let dotted = mermaid_with_max_width(
-            "usecase\n  actor User\n  Login(\"Sign in\")\n  User ..> Login : auth",
-            26,
-        )
-        .unwrap();
-        let dotted_text = dotted.text();
-        assert!(dotted.width() <= 26);
-        assert!(dotted_text.contains("Sign in") && dotted_text.contains("auth"));
-        assert!(dotted_text.contains(':'));
-
-        let solid =
-            usecase("usecase-beta\n  actor User\n  Login(\"Sign in\")\n  User --> Login").unwrap();
-        let solid_text = solid.text();
-        assert!(!solid_text.contains(':') && !solid_text.contains('.'));
-        assert!(solid_text.contains('v'));
-
-        let plain = usecase("usecase-beta\n  A(\"Alpha\")\n  B(\"Beta\")\n  A -- B").unwrap();
-        assert!(!plain.text().contains('v'));
-
-        let empty_lbl =
-            usecase("usecase-beta\n  A(\"Alpha\")\n  B(\"Beta\")\n  A --> B : \"\"").unwrap();
-        let with_lbl =
-            usecase("usecase-beta\n  A(\"Alpha\")\n  B(\"Beta\")\n  A --> B : go").unwrap();
-        assert!(empty_lbl.height() < with_lbl.height());
-
-        let lr = usecase("usecase-beta\n  direction LR\n  A(\"Alpha\")\n  B(\"Beta\")\n  A --> B")
-            .unwrap();
-        let td = usecase("usecase-beta\n  A(\"Alpha\")\n  B(\"Beta\")\n  A --> B").unwrap();
-        assert!(lr.width() > td.width());
-
-        for op in ["<--", "<|--"] {
-            let rev = usecase(&format!(
-                "usecase-beta\n  A(\"Alpha\")\n  B(\"Beta\")\n  A {op} B"
-            ))
-            .unwrap();
-            let rev_text = rev.text();
-            assert!(rev_text.find("Beta").unwrap() < rev_text.find("Alpha").unwrap());
-        }
-    }
-
-    #[test]
-    fn rejects_invalid_usecase_statements_and_limits() {
-        for bad in [
-            "flowchart LR\n  A-->B",
-            "usecase-beta\n",
-            "usecase-beta\n  end",
-            "usecase-beta\n  systemBoundary \"\"",
-            "usecase-beta\n  systemBoundary Store\n    A(\"A\")",
-            "usecase-beta\n  actor \"\"",
-            "usecase-beta\n  \"\"",
-            "usecase-beta\n  actor A(\"\")",
-            "usecase-beta\n  actor (\"Label\")",
-            "usecase-beta\n  not a valid statement",
-        ] {
-            assert!(usecase(bad).is_err(), "{bad:?}");
-        }
-        let mut many = String::from("usecase-beta\n");
-        for i in 0..=MAX_NODES {
-            many.push_str(&format!("  U{i}(\"Case {i}\")\n"));
-        }
-        assert!(usecase(&many).unwrap_err().contains("nodes"));
-
-        let mut links = String::from("usecase-beta\n  A(\"A\")\n  B(\"B\")\n");
-        for _ in 0..=MAX_LINKS {
-            links.push_str("  A --> B\n");
-        }
-        assert!(usecase(&links).unwrap_err().contains("links"));
-    }
-}
+mod tests;

@@ -192,6 +192,11 @@ impl Reader {
             ));
         };
         let lower = name.to_ascii_lowercase();
+        if opens && !BOUNDARIES.contains(&lower.as_str()) {
+            return Err(format!(
+                "Line {number}: only a C4 boundary can open a block"
+            ));
+        }
         if is_style_call(&lower) {
             return Ok(());
         }
@@ -439,6 +444,8 @@ C4Deployment
             "C4Context\n  Boundary(b)",
             "C4Context\n  Boundary(\"\", \"No alias\")",
             "C4Context\n  Person(p)",
+            "C4Context\n  Person(p, \"Pat\") {",
+            "C4Context\n  Person(p, \"Pat\")\n  UpdateLayoutConfig(2) {",
             "C4Context\n  Person(\"\", \"Empty\")",
             "C4Context\n  Rel(a, b)",
             "C4Dynamic\n  RelIndex(1, spa, api)",

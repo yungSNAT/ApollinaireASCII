@@ -85,7 +85,7 @@ wardley-beta
     let frame = mermaid(src).unwrap();
     let text = frame.text();
     assert_eq!(text.lines().next().unwrap().trim_end(), "a\\");
-    assert!(text.contains("B: Kettle (0.45, 0.35) -> 0.62"));
+    assert!(text.contains("B: Kettle (0.45, 0.35) -> 0.62 (Electric)"));
     assert!(text.contains("F: White label (0.45, 0.50) -> 0.80"));
     let plot: Vec<&str> = text.lines().skip(3).take(PLOT_H).collect();
     let top = plot[0].as_bytes();
@@ -134,6 +134,35 @@ fn supports_wardley_alias_default_stages_max_width_and_overflow_markers() {
     }
     let full = wardley(&max_ok).unwrap();
     assert!(full.text().contains("*: C36"));
+}
+
+#[test]
+fn keeps_component_tags_and_checks_offsets_and_ranges() {
+    let text = wardley("wardley\ncomponent API [0,1] label [1,-2] (buy) (inertia)\nevolve API 0.5")
+        .unwrap()
+        .text();
+    assert!(text.contains("API (buy) (inertia) (0.00, 1.00) -> 0.50"));
+    for tag in ["(build)", "(outsource)", "(market)"] {
+        assert_eq!(component_tags(1, tag).unwrap(), tag);
+    }
+    for bad in [
+        "component B [0,1] nonsense",
+        "component B [0,1] label nope",
+        "component B [0,1] label [0,xx]",
+        "component B [0,1] label [xx,0]",
+        "pipeline A nonsense",
+        "pipeline A [0,1] x",
+        "pipeline A [0]",
+        "pipeline A [-1,1]",
+        "pipeline A [0,2]",
+        "pipeline [0,1]",
+        "pipeline {",
+        "evolve A -> 0.4",
+        "evolve A 1 label [1,2] x",
+    ] {
+        let src = format!("wardley\ncomponent A [0,1]\n{bad}");
+        assert!(wardley(&src).is_err(), "{bad}");
+    }
 }
 
 #[test]
