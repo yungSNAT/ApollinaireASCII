@@ -1,5 +1,5 @@
 ApollinaireASCII dependency notices
-Locked dependencies checked 16 December 2026. Includes native and browser dependencies.
+Locked dependencies checked 22 December 2026. Includes native and browser dependencies.
 
 # MIT License
 
@@ -3094,7 +3094,7 @@ DEALINGS IN THE SOFTWARE.
 
 
 ============================================================
-block-buffer 0.12.2
+block-buffer 0.12.3
 Licence: MIT OR Apache-2.0
 
 --- LICENSE-APACHE ---
@@ -3951,7 +3951,7 @@ DEALINGS IN THE SOFTWARE.
 
 
 ============================================================
-cc 1.14.0
+cc 1.15.0
 Licence: MIT OR Apache-2.0
 
 --- LICENSE-APACHE ---
@@ -13097,7 +13097,7 @@ DEALINGS IN THE SOFTWARE.
 
 
 ============================================================
-jobserver 0.1.35
+jobserver 0.1.36
 Licence: MIT OR Apache-2.0
 
 --- LICENSE-APACHE ---
@@ -13800,7 +13800,7 @@ DEALINGS IN THE SOFTWARE.
 
 
 ============================================================
-libc 0.2.191
+libc 0.2.192
 Licence: MIT OR Apache-2.0
 
 --- LICENSE-APACHE ---
@@ -21047,7 +21047,7 @@ SOFTWARE.
 
 
 ============================================================
-rustix 1.1.6
+rustix 1.1.7
 Licence: Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT
 
 --- COPYRIGHT ---
@@ -23353,7 +23353,7 @@ DEALINGS IN THE SOFTWARE.
 
 
 ============================================================
-serial2 0.2.40
+serial2 0.2.41
 Licence: BSD-2-Clause OR Apache-2.0
 
 --- LICENSE-APACHE ---
@@ -25147,7 +25147,7 @@ DEALINGS IN THE SOFTWARE.
 
 
 ============================================================
-smallvec 1.16.6
+smallvec 1.16.7
 Licence: MIT OR Apache-2.0
 
 --- LICENSE-APACHE ---
@@ -26694,7 +26694,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ============================================================
-tokio 1.54.2
+tokio 1.55.0
 Licence: MIT
 
 --- LICENSE ---
@@ -35298,7 +35298,7 @@ freely, subject to the following restrictions:
 
 
 ============================================================
-zune-jpeg 0.5.15
+zune-jpeg 0.5.17
 Licence: MIT OR Apache-2.0 OR Zlib
 
 --- LICENSE-APACHE ---
@@ -35547,6 +35547,7 @@ freely, subject to the following restrictions:
 2. Altered source versions must be plainly marked as such, and must not be
    misrepresented as being the original software.
 3. This notice may not be removed or altered from any source distribution.
+
 
 ============================================================
 FIGlet 2.2.5 renderer logic and distribution fonts
