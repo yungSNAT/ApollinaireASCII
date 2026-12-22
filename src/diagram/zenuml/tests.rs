@@ -226,6 +226,54 @@ fn replies_require_a_call_and_method_arguments_must_balance() {
 }
 
 #[test]
+fn single_slashes_and_alias_punctuation_preserve_the_next_message() {
+    let mut tr = Translator::default();
+    tr.line(
+        1,
+        r#"A as "Billing (v1.0)"; A->B: 3/4 full; B->A: ok // note"#,
+    )
+    .unwrap();
+    assert_eq!(
+        tr.statements,
+        [
+            (1, "participant A as Billing (v1.0)".to_owned()),
+            (1, "A->>B: 3/4 full".to_owned()),
+            (1, "B->>A: ok".to_owned()),
+        ]
+    );
+}
+
+#[test]
+fn accepts_exactly_the_statement_limit_before_refusing_the_next_line() {
+    let mut tr = Translator::default();
+    let limit = super::super::Budget::STRICT.max_statements;
+    tr.line(2, &"A;".repeat(limit)).unwrap();
+    assert_eq!(tr.statements.len(), limit);
+    assert_eq!(
+        tr.line(3, "B").unwrap_err(),
+        "Line 3: too many zenuml statements"
+    );
+}
+
+#[test]
+fn stops_incomplete_messages_before_sequence_translation() {
+    for text in ["->B: hi", "A->: hi", "A->B:"] {
+        assert_eq!(
+            Translator::default().line(2, text).unwrap_err(),
+            "Line 2: incomplete zenuml message",
+            "{text}"
+        );
+    }
+    for text in [".run()", "A."] {
+        assert_eq!(
+            Translator::default().line(2, text).unwrap_err(),
+            "Line 2: empty zenuml method or participant",
+            "{text}"
+        );
+    }
+}
+
+#[test]
 fn rejects_invalid_zenuml_inputs() {
     for bad in [
         "flowchart LR\n  A-->B",
