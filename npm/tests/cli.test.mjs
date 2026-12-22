@@ -33,7 +33,7 @@ test('loadWasm loads built bundle, caches it and fails clearly if missing', asyn
   const second = await loadWasm();
   assert.equal(first, second);
   const caps = JSON.parse(first.diagram_capabilities());
-  assert.equal(caps.families.length, 29);
+  assert.equal(caps.families.length, 30);
 
   const emptyDir = fs.mkdtempSync(path.join(os.tmpdir(), 'apollinaire-no-wasm-'));
   try {
@@ -153,7 +153,7 @@ test('runCli covers help, version, capabilities and CLI validation errors', asyn
 
   const capsIo = capture();
   assert.equal(await runCli(['diagram', '--capabilities'], capsIo), 0);
-  assert.equal(JSON.parse(capsIo.out).families.length, 29);
+  assert.equal(JSON.parse(capsIo.out).families.length, 30);
 
   const badCaps = capture();
   assert.equal(await runCli(['diagram', '--capabilities', '-o', 'x.txt'], badCaps), 1);
@@ -276,6 +276,7 @@ test('bin/apollinaire.mjs matches native apollinaire diagram output and errors b
     { name: 'wardley', args: ['diagram', '-'], input: 'wardley-beta\n  anchor Customer [0.9, 0.7]\n  component Kettle [0.4, 0.3]\n  Customer -> Kettle\n' },
     { name: 'c4', args: ['diagram', '-'], input: 'C4Context\n  Person(u, "User")\n  System(s, "App")\n  Rel(u, s, "Uses")\n' },
     { name: 'usecase', args: ['diagram', '-'], input: 'usecase-beta\n  actor User\n  Login("Sign in")\n  User --> Login\n' },
+    { name: 'eventmodeling', args: ['diagram', '-'], input: 'eventmodeling\n  tf 01 ui CartUI\n  tf 02 cmd AddItem\n  tf 03 evt ItemAdded\n' },
     { name: 'max-width', args: ['diagram', '-', '--max-width', '20'], input: 'graph LR\n  A[Alpha] --> B[Beta] --> C[Gamma]\n' },
     { name: 'markdown', args: ['diagram', '-', '--markdown'], input: '# Doc\n\n```mermaid\ngraph LR\n  A --> B\n```\n' },
     { name: 'best-effort', args: ['diagram', '-', '--best-effort'], input: 'graph LR\n  A[Start] --> B[Next]\n  B --> C[unterminated\n' },

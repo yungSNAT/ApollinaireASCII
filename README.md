@@ -32,7 +32,7 @@ Every frame contains bytes 32 through 126. Line feeds separate rows when saved a
 | Area | Included |
 | --- | --- |
 | Static art | 161 original pieces in 7 categories (animals, nature, objects, characters, borders and dividers, emoticons, banners), searchable by name or tag; blank canvases, character editing, borders in 4 styles or 8 box designs, with design files in the format of the boxes program, crops, flips, clipped composition and speech bubbles above any art or a cowsay `.cow` file's art, never run as Perl (`apollinaire say`) |
-| Tables, trees and diagrams | `apollinaire table` draws rules around delimited rows. `apollinaire tree` draws an indented outline. `apollinaire diagram` renders [29 Mermaid diagram types](#how-do-i-turn-a-mermaid-diagram-into-ascii) in printable ASCII. Use `--max-width` to fit a column or `--markdown` to replace fenced diagrams in the output. In the browser editor, place the result as a stamp with the pointer or keyboard. |
+| Tables, trees and diagrams | `apollinaire table` draws rules around delimited rows. `apollinaire tree` draws an indented outline. `apollinaire diagram` renders [30 Mermaid diagram types](#how-do-i-turn-a-mermaid-diagram-into-ascii) in printable ASCII. Use `--max-width` to fit a column or `--markdown` to replace fenced diagrams in the output. In the browser editor, place the result as a stamp with the pointer or keyboard. |
 | Lettering | 24 FIGlet and TOIlet fonts, including all 18 from FIGlet 2.2.5, plus filled block and outline styles; font-default, full-width, fitted and smushed layout for letters and lines; word wrap; multiline text; alignment; validated ASCII-only `.flf`, `.tlf` and TheDraw `.tdf` import (CLI and browser) |
 | Animation | Ghost, rotating donut, wave, starfield, rain, fire, text reveal and scrolling text; deterministic seeds |
 | Text effects | Reveal, typewriter, decrypt, scatter, wipes in 4 directions, rain, wave and burn, applied to any art or lettering, forwards or in reverse; set duration, FPS and seed |
@@ -120,7 +120,7 @@ Jan | ###############............... 10.0
 Feb | ############################## 20.0
 ```
 
-ApollinaireASCII supports 29 Mermaid diagram families in pure Rust across the native CLI, Rust library, MCP server, browser WebAssembly editor and local WASM CLI. Every family emits deterministic printable ASCII (bytes 32 to 126) and supports `--max-width`, `--markdown`, `--best-effort` and `--budget strict` (refusing inputs over 64 KiB or 1,024 statements before layout; [the CLI guide](docs/CLI.md) lists the budgets). Run `apollinaire diagram --capabilities` to inspect the version and accepted keywords as JSON.
+ApollinaireASCII supports 30 Mermaid diagram families in pure Rust across the native CLI, Rust library, MCP server, browser WebAssembly editor and local WASM CLI. Every family emits deterministic printable ASCII (bytes 32 to 126) and supports `--max-width`, `--markdown`, `--best-effort` and `--budget strict` (refusing inputs over 64 KiB or 1,024 statements before layout; [the CLI guide](docs/CLI.md) lists the budgets). Run `apollinaire diagram --capabilities` to inspect the version and accepted keywords as JSON.
 
 | Family | Keywords | ASCII layout engine |
 | --- | --- | --- |
@@ -153,6 +153,7 @@ ApollinaireASCII supports 29 Mermaid diagram families in pure Rust across the na
 | `wardley` | `wardley-beta`, `wardley` | 2D visibility-vs-evolution coordinate grid with stage columns, evolution arrows, pipelines and dependencies |
 | `c4` | `C4Context`, `C4Container`, `C4Component`, `C4Dynamic`, `C4Deployment` | C4 architecture elements, boundaries and labelled relationships (`Rel`, `BiRel`, `Rel_Back`, `RelIndex`) |
 | `usecase` | `usecase-beta`, `usecase` | UML actors, system boundaries, use cases and directed `<<include>>`/`<<extend>>` relationships |
+| `eventmodeling` | `eventmodeling` | Left-to-right Event Modeling time frames, namespace swimlanes, inline or referenced `data` blocks and `->>` relations |
 
 ## Use the library
 
