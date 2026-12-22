@@ -29,6 +29,8 @@ fn quoted_names_keep_distinct_identities_and_literal_punctuation() {
         assert_eq!(text.matches(label).count(), 1, "{text}");
     }
     let left = r#""a \" --> b""#;
+    assert_eq!(node_label(1, left).unwrap(), r#"a \" --> b"#);
+    assert_eq!(split_top_level(r#"A\--B"#, "--"), Some((r#"A\"#, "B")));
     assert_eq!(
         split_top_level(&format!("{left} --> C"), " --> "),
         Some((left, "C"))
@@ -148,6 +150,9 @@ fn rejects_invalid_usecase_statements_and_limits() {
         "usecase-beta\n  not a valid statement",
         "usecase\n  A ..> : bogus B",
         "usecase\n  A ..> : include B extra",
+        "usecase\n  A ..> : include \"Pay\" \"now\"",
+        "usecase\n  A --> B(\"Pay\") C(\"now\")",
+        "usecase\n  A --> \"unclosed",
         "usecase\n  A ..> : extend",
         "usecase\n  A --> B extra(label)",
         "usecase\n  A --> B extra",

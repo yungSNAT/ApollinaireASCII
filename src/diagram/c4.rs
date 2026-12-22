@@ -101,7 +101,7 @@ struct Reader {
     entries: usize,
 }
 
-fn split_args(raw: &str) -> Vec<String> {
+fn split_args(number: usize, raw: &str) -> Result<Vec<String>> {
     let mut args = Vec::new();
     let mut cur = String::new();
     let mut in_quote = false;
@@ -125,15 +125,18 @@ fn split_args(raw: &str) -> Vec<String> {
             _ => cur.push(ch),
         }
     }
+    if in_quote {
+        return Err(format!("Line {number}: unclosed quoted C4 argument"));
+    }
     if !cur.trim().is_empty() {
         args.push(cur.trim().to_string());
     }
-    args
+    Ok(args)
 }
 
 fn positional_args(number: usize, raw: &str) -> Result<Vec<String>> {
     let mut out = Vec::new();
-    for part in split_args(raw) {
+    for part in split_args(number, raw)? {
         if part.starts_with('$') {
             continue;
         }
@@ -444,6 +447,7 @@ C4Deployment
             "C4Context\n  Boundary(b)",
             "C4Context\n  Boundary(\"\", \"No alias\")",
             "C4Context\n  Person(p)",
+            "C4Context\n  Person(p, \"Pat)",
             "C4Context\n  Person(p, \"Pat\") {",
             "C4Context\n  Person(p, \"Pat\")\n  UpdateLayoutConfig(2) {",
             "C4Context\n  Person(\"\", \"Empty\")",

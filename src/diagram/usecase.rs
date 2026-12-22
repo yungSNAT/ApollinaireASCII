@@ -83,14 +83,28 @@ fn identifier(number: usize, raw: &str) -> Result<String> {
     Ok(id.to_owned())
 }
 
+fn node_label(number: usize, text: &str) -> Result<String> {
+    if let Some(body) = text.strip_prefix('"') {
+        let mut chars = body.chars();
+        while let Some(ch) = chars.next() {
+            match ch {
+                '\\' => {
+                    chars.next();
+                }
+                '"' if chars.as_str().is_empty() => return clean_quoted(number, text),
+                '"' => break,
+                _ => {}
+            }
+        }
+        return Err(format!("Line {number}: expected a single quoted label"));
+    }
+    clean_quoted(number, text)
+}
+
 fn parse_id_and_label(number: usize, text: &str) -> Result<(String, String)> {
     let trimmed = text.trim();
-    if trimmed
-        .strip_prefix('"')
-        .and_then(|s| s.strip_suffix('"'))
-        .is_some()
-    {
-        let label = clean_quoted(number, trimmed)?;
+    if trimmed.starts_with('"') {
+        let label = node_label(number, trimmed)?;
         return Ok((trimmed.to_owned(), label));
     }
     for (open, close) in [('(', ')'), ('[', ']')] {
@@ -99,7 +113,7 @@ fn parse_id_and_label(number: usize, text: &str) -> Result<(String, String)> {
         {
             let id = identifier(number, id_raw)?;
             let raw_lbl = inner.trim().trim_matches('`');
-            let label = clean_quoted(number, raw_lbl)?;
+            let label = node_label(number, raw_lbl)?;
             return Ok((id, label));
         }
     }
