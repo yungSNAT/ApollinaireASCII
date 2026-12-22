@@ -34,6 +34,7 @@ fn a_family_is_named_by_the_first_statement_after_front_matter_and_comments() {
     );
     assert_eq!(family("C4Context\n  System(s, \"S\")"), Some("c4"));
     assert_eq!(family("usecase-beta\n  actor A"), Some("usecase"));
+    assert_eq!(family("eventmodeling\n  tf 01 ui A"), Some("eventmodeling"));
     assert_eq!(family("unknownDiagram\n  Event"), None);
     // Mermaid trims the text first, so front matter may follow blank lines.
     assert_eq!(

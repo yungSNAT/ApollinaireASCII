@@ -168,7 +168,7 @@ const TOOLS: &[Tool] = &[
         require: &[],
         content: Some(Content {
             name: "text",
-            description: "A Mermaid flowchart, graph, sequence, state, class, ER, block, architecture, packet, tree view, Sankey, info, requirement, Ishikawa, Venn, Cynefin, C4 or use case diagram, Gantt, pie, quadrant, XY or radar chart, Wardley map, Git graph, timeline, user journey, mindmap, kanban board or treemap (optionally in one Markdown code block), or a Markdown document when markdown is true.",
+            description: "A Mermaid flowchart, graph, sequence, state, class, ER, block, architecture, packet, tree view, Sankey, info, requirement, Ishikawa, Venn, Cynefin, C4, use case or Event Modeling diagram, Gantt, pie, quadrant, XY or radar chart, Wardley map, Git graph, timeline, user journey, mindmap, kanban board or treemap (optionally in one Markdown code block), or a Markdown document when markdown is true.",
             base64: false,
             required: true,
             replaces: "input",
