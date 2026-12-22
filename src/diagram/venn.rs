@@ -344,14 +344,16 @@ venn-beta
 
         // Quotes (single or double), brackets, colons, commas and zero size parse cleanly.
         let tricky = venn(
-            "venn-beta\n  set \"A:1\"[x:2]:0\n    text \"#35;59;\"\n  set 'B, 1'['y[1]']\n  union \"A:1\", 'B, 1'[\"A:1 & B, 1\"]",
+            "venn-beta\n  set \"A:1\"[x:2]\n    text \"#35;59;\"\n  set 'B, 1'['y[1']:0\n  set C['x]':2]\n  union \"A:1\", 'B, 1'[\"A:1 & B, 1\"]",
         )
         .unwrap();
         let t = tricky.text();
-        assert!(t.contains("| x:2 (0)"));
+        assert!(t.contains("| x:2"));
         assert!(t.contains("  - #59;"));
-        assert!(t.contains("| y[1]"));
-        assert!(t.contains("| A:1 & B, 1"));
+        assert!(t.contains("| y[1 (0)"));
+        assert!(t.contains("| 'x]':2"));
+        assert!(t.contains("| A:1 & B, 1 |"));
+        assert!(!t.contains("[A:1 & B, 1]"));
         let conn = t.lines().find(|l| l.trim() == "|").unwrap();
         assert_eq!(conn.find('|').unwrap(), tricky.width() / 2);
 
