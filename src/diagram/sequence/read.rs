@@ -84,7 +84,7 @@ impl Reader {
         Ok(())
     }
 
-    fn statement(&mut self, number: usize, statement: &str) -> Result<()> {
+    pub(super) fn statement(&mut self, number: usize, statement: &str) -> Result<()> {
         let (word, rest) = statement.split_once(' ').unwrap_or((statement, ""));
         let rest = rest.trim();
         let word = word.to_ascii_lowercase();
@@ -103,32 +103,13 @@ impl Reader {
             }
             "note" => self.note(number, rest),
             "loop" | "opt" | "alt" | "par" | "critical" | "break" => {
-                self.blocks.push((word.clone(), true, number));
-                self.push(
-                    number,
-                    Event::Open(decode(number, format!("{word} {rest}").trim())?),
-                )
+                self.open_block(number, &word, rest)
             }
             "rect" => {
                 self.blocks.push((word, false, number));
                 Ok(())
             }
-            "else" | "and" | "option" => {
-                let parent = match word.as_str() {
-                    "else" => "alt",
-                    "and" => "par",
-                    _ => "critical",
-                };
-                if self.blocks.last().map(|block| block.0.as_str()) != Some(parent) {
-                    return Err(format!(
-                        "Line {number}: {word} is only read inside {parent}"
-                    ));
-                }
-                self.push(
-                    number,
-                    Event::Divide(decode(number, format!("{word} {rest}").trim())?),
-                )
-            }
+            "else" | "and" | "option" => self.divide_block(number, &word, rest),
             "end" if rest.is_empty() => match self.blocks.pop() {
                 Some((_, true, _)) => self.push(number, Event::End),
                 Some(_) => Ok(()),
@@ -143,6 +124,31 @@ impl Reader {
             | "properties" | "details" => Err(format!("Line {number}: {word} is not supported")),
             _ => self.message(number, statement),
         }
+    }
+
+    pub(super) fn open_block(&mut self, number: usize, word: &str, rest: &str) -> Result<()> {
+        self.blocks.push((word.to_owned(), true, number));
+        self.push(
+            number,
+            Event::Open(decode(number, format!("{word} {rest}").trim())?),
+        )
+    }
+
+    fn divide_block(&mut self, number: usize, word: &str, rest: &str) -> Result<()> {
+        let parent = match word {
+            "else" => "alt",
+            "and" => "par",
+            _ => "critical",
+        };
+        if self.blocks.last().map(|block| block.0.as_str()) != Some(parent) {
+            return Err(format!(
+                "Line {number}: {word} is only read inside {parent}"
+            ));
+        }
+        self.push(
+            number,
+            Event::Divide(decode(number, format!("{word} {rest}").trim())?),
+        )
     }
 
     fn push(&mut self, number: usize, event: Event) -> Result<()> {

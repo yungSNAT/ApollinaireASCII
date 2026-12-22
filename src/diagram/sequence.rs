@@ -204,6 +204,27 @@ pub(super) fn sequence_fitted(source: &str, max_width: Option<usize>) -> Result<
     }
     let mut reader = Reader::default();
     super::mermaid_lines(source, |number, line| reader.line(number, line))?;
+    render(reader, max_width)
+}
+
+/// Preserve the source line and literal semicolons in each translated ZenUML statement.
+pub(super) fn translated(
+    statements: &[(usize, String)],
+    max_width: Option<usize>,
+) -> Result<Frame> {
+    let mut reader = Reader::default();
+    reader.line(1, "sequenceDiagram")?;
+    for (number, statement) in statements {
+        if statement == "finally" {
+            reader.open_block(*number, "finally", "")?;
+        } else {
+            reader.statement(*number, statement)?;
+        }
+    }
+    render(reader, max_width)
+}
+
+fn render(reader: Reader, max_width: Option<usize>) -> Result<Frame> {
     let diagram = reader.finish()?;
     let Some(limit) = max_width else {
         return layout(&WrappedDiagram::from_diagram(&diagram, None), GAP);
