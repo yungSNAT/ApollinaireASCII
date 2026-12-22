@@ -2378,6 +2378,7 @@ fn diagram_capabilities_lists_the_dispatched_families_without_reading_input() {
             "railroad",
             &[
                 "railroad-beta",
+                "railroad-ebnf-beta",
                 "railroad",
             ],
             "  r = terminal(\"a\") ;",

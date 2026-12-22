@@ -50,6 +50,10 @@ fn a_family_is_named_by_the_first_statement_after_front_matter_and_comments() {
         family("railroad\n  a = terminal(\"x\") ;"),
         Some("railroad")
     );
+    assert_eq!(
+        family("railroad-ebnf-beta\n  a = \"x\" ;"),
+        Some("railroad")
+    );
     assert_eq!(family("zenuml\n  Alice->Bob: Hi"), Some("zenuml"));
     assert_eq!(family("unknownDiagram\n  Event"), None);
     // Mermaid trims the text first, so front matter may follow blank lines.

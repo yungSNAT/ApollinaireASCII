@@ -37,6 +37,7 @@ fn render_expr(expr: &Expr) -> Result<Track> {
         Expr::NonTerminal(s) => Ok(Track::single(format!("[{s}]"))),
         Expr::Special(s) => Ok(Track::single(format!("<{s}>"))),
         Expr::Seq(items) => render_seq(items),
+        Expr::Choice(alts) => render_choice(alts),
         Expr::Optional(inner) => render_wrap(inner, true, false),
         Expr::ZeroOrMore(inner) => render_wrap(inner, true, true),
         Expr::OneOrMore(inner) => render_wrap(inner, false, true),
@@ -76,6 +77,46 @@ fn render_seq(items: &[Expr]) -> Result<Track> {
         lines,
         entry: above,
     })
+}
+
+fn choice_caps(
+    idx: usize,
+    last: bool,
+    row: usize,
+    entry: usize,
+) -> (&'static str, char, &'static str) {
+    use std::cmp::Ordering::{Equal, Greater, Less};
+
+    match (row.cmp(&entry), idx, last) {
+        (Equal, 0, _) => ("+--", '-', "--+"),
+        (Equal, _, true) => ("`--", '-', "--'"),
+        (Equal, _, false) => ("|--", '-', "--|"),
+        (Less, 0, _) | (Greater, _, true) => ("   ", ' ', "   "),
+        _ => ("|  ", ' ', "  |"),
+    }
+}
+
+fn render_choice(alts: &[Expr]) -> Result<Track> {
+    let mut parts = Vec::with_capacity(alts.len());
+    let (mut inner_w, mut height) = (0, 0);
+    for alt in alts {
+        let part = render_expr(alt)?;
+        inner_w = inner_w.max(part.width());
+        height += part.lines.len();
+        check_area(inner_w + 6, height)?;
+        parts.push(part);
+    }
+    let mut lines = Vec::with_capacity(height);
+    let entry = parts.first().map_or(0, |t| t.entry);
+    for (idx, part) in parts.iter().enumerate() {
+        let last = idx + 1 == parts.len();
+        for (row, text) in part.lines.iter().enumerate() {
+            let (left, fill, right) = choice_caps(idx, last, row, part.entry);
+            let right_pad: String = std::iter::repeat_n(fill, inner_w - text.len()).collect();
+            lines.push(format!("{left}{text}{right_pad}{right}"));
+        }
+    }
+    Ok(Track { lines, entry })
 }
 
 fn render_wrap(inner: &Expr, bypass: bool, repeat: bool) -> Result<Track> {

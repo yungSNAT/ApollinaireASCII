@@ -156,7 +156,7 @@ ApollinaireASCII supports 34 Mermaid diagram families in pure Rust across the na
 | `eventmodeling` | `eventmodeling` | Left-to-right Event Modeling time frames, namespace swimlanes, inline or referenced `data` blocks and `->>` relations |
 | `swimlane` | `swimlane-beta`, `swimlane` | Lane-tagged process boxes (`subgraph ... end`), chained and fanned (`&`) edges and cross-lane handoffs |
 | `agentflow` | `agentflow`, `agentflow-beta` | Typed agent/task/tool/decision/refdoc/action boxes, nested `flow` and `global` blocks, connectors, `@{ ... }` metadata and sequence/reference/failure edges |
-| `railroad` | `railroad-beta`, `railroad` | ASCII syntax railroad tracks from explicit constructors with sequences, optional bypasses and repeat loops |
+| `railroad` | `railroad-beta`, `railroad-ebnf-beta`, `railroad` | ASCII syntax railroad tracks from explicit constructors and EBNF with choice branches, optional bypasses and repeat loops |
 | `zenuml` | `zenuml` | ZenUML sequence syntax with participant annotators, sync/async/creation messages, return values and control blocks (`if`/`else`, `while`, `opt`, `par`, `try`/`catch`) |
 
 ## Use the library

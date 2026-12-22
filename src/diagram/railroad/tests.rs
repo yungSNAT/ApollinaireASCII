@@ -31,6 +31,34 @@ fn draws_aligned_optional_and_repeated_tracks() {
 }
 
 #[test]
+fn stacks_unequal_alternatives_at_their_entry_rows() {
+    let ir = r#"railroad
+        sign = choice(optional(nonterminal("x")), special("or"), oneOrMore(terminal("0"))) ;
+        word = nonterminal("sign") ;
+    "#;
+    let text = railroad(ir).unwrap().text();
+    assert_eq!(
+        text.lines().map(str::trim_end).collect::<Vec<_>>(),
+        [
+            "sign:",
+            "        +-------+",
+            "  o--+--|--[x]--|----+--o",
+            "     |--<or>---------|",
+            r#"     `--|--("0")--|--'"#,
+            "        `<------<-'",
+            "",
+            "word:",
+            "  o--[sign]--o",
+        ]
+    );
+
+    let nested = "railroad\na = choice(oneOrMore(nonterminal('n')), optional(nonterminal('m')));";
+    let text = railroad(nested).unwrap().text();
+    assert!(text.contains("|  `<----<-'  |"));
+    assert!(text.contains("|  +-------+  |"));
+}
+
+#[test]
 fn preserves_quoted_delimiters_directives_and_escapes() {
     let src = r#"railroad-beta title "Grammar"
         %% statement
@@ -62,6 +90,7 @@ fn rejects_invalid_constructors_and_rules() {
         "railroad-beta\n  \"not_id\" = terminal('x');",
         "railroad-beta\n  a terminal('x');",
         "railroad-beta\n  a = terminal('x')",
+        "railroad-beta\n  a = choice();",
         "railroad-beta\n  a = sequence(terminal('x'),);",
         "railroad-beta\n  a = \"bad\" ;",
         "railroad-beta\n  a = terminal \"x\" ;",
@@ -76,8 +105,8 @@ fn rejects_invalid_constructors_and_rules() {
 #[test]
 fn bounds_constructors_before_layout() {
     let exact = ",".repeat(MAX_TOKENS);
-    assert_eq!(tokenize(&exact).unwrap().len(), MAX_TOKENS);
-    assert!(tokenize(&format!("{exact},")).is_err());
+    assert_eq!(tokenize(Dialect::Ir, &exact).unwrap().len(), MAX_TOKENS);
+    assert!(tokenize(Dialect::Ir, &format!("{exact},")).is_err());
 
     let rule = "a = terminal('x');\n";
     let mut src = format!("railroad\n{}", rule.repeat(MAX_RULES));
@@ -85,7 +114,7 @@ fn bounds_constructors_before_layout() {
     src.push_str(rule);
     assert!(railroad(&src).unwrap_err().contains("rules"));
 
-    for name in ["sequence", "optional", "zeroOrMore", "oneOrMore"] {
+    for name in ["sequence", "choice", "optional", "zeroOrMore", "oneOrMore"] {
         let nested = |depth| {
             format!(
                 "railroad\na = {}terminal('x'){};",
@@ -126,10 +155,12 @@ fn bounds_constructor_area_before_padding() {
         ))
         .is_ok()
     );
+    assert!(fitted(&format!("choice(terminal('{half}'),nonterminal('a'))")).is_ok());
     assert!(fitted(&format!("optional(terminal('{half}'))")).is_ok());
     for expr in [
         format!("sequence(terminal('{seq}x'),nonterminal('a'))"),
         format!("sequence(terminal('{three}x'),nonterminal('a'),nonterminal('b'))"),
+        format!("choice(terminal('{half}x'),nonterminal('a'))"),
         format!("optional(terminal('{half}x'))"),
         format!("oneOrMore(terminal('{half}x'))"),
         format!("zeroOrMore(terminal('{half}'))"),
@@ -138,6 +169,29 @@ fn bounds_constructor_area_before_padding() {
     ] {
         assert!(fitted(&expr).unwrap_err().contains("area"));
     }
+}
+
+#[test]
+fn clips_each_rule_and_limits_the_total_height() {
+    let wide = "x".repeat(crate::MAX_CELLS / 8 - 10);
+    let rule = format!(
+        "a = choice(terminal('{wide}'){});\n",
+        ",nonterminal('a')".repeat(7)
+    );
+    let mut input = format!("railroad\n{}", rule.repeat(25));
+    input.push_str(&format!(
+        "b = choice(terminal('b'){});",
+        ",terminal('b')".repeat(4)
+    ));
+    let exact = mermaid_with_max_width(&input, 40).unwrap();
+    assert_eq!(exact.height(), crate::MAX_HEIGHT);
+    assert_eq!(exact.width(), 40);
+    input.push_str("c = terminal('c');");
+    assert!(
+        mermaid_with_max_width(&input, 40)
+            .unwrap_err()
+            .contains("row limit")
+    );
 }
 
 #[test]
@@ -176,6 +230,217 @@ fn keeps_rules_named_after_directives() {
     assert!(railroad(src).unwrap().text().starts_with("title:"));
     let src = "railroad-beta %% comment\ntitle \"Grammar\"\na = terminal('x');";
     assert!(railroad(src).unwrap().text().starts_with("Grammar"));
+}
+
+#[test]
+fn renders_ebnf_comments_and_tracks() {
+    let ebnf = "\
+railroad-ebnf-beta
+  title \"Grammar\"
+  accTitle: EBNF
+  accDescr {
+Syntax rules.
+  }
+  (* iso comment *)
+  /* block comment */
+  expr ::= ( \"a\\\"/*\"? | \"mid\" | \"z\"+ ) , [ ? any char ? - \"x\" ] , { digit } ; %% note
+  digit = \"0\" | \"1\" ;
+  sp = \"a\" ? any after ? ;
+";
+    let frame = mermaid(ebnf).unwrap();
+    let text = frame.text();
+    assert!(text.contains("Grammar"));
+    assert!(text.contains("expr:"));
+    assert!(text.contains("(\"a\"/*\")"));
+    assert!(text.contains("<any char>"));
+    assert!(text.contains("<except>--(\"x\")"));
+    assert!(text.contains("<any after>"));
+    assert!(text.contains("[digit]"));
+    assert!(text.contains("`<-"));
+
+    let narrow = mermaid_with_max_width(ebnf, 28).unwrap();
+    assert!(narrow.width() <= 28);
+}
+
+#[test]
+fn comments_do_not_merge_tokens_or_consume_quoted_punctuation() {
+    let src = "railroad-ebnf-beta title \"Grammar\"\n\
+               title = a(* 50%% *)b | '/*'\t? test %%\ntext ? | 'z'+? ;\n\
+               item = \"a\" | [\"b\"] | \"c\" ;";
+    let text = mermaid(src).unwrap().text();
+    for label in [
+        "Grammar",
+        "title:",
+        "[a]--[b]",
+        "(\"/*\")",
+        "<test %% text>",
+        "(\"z\")",
+    ] {
+        assert!(text.contains(label), "missing {label} in {text}");
+    }
+    let title = railroad("railroad-ebnf-beta\ntitle (* info *) = 'x';").unwrap();
+    assert!(title.text().starts_with("title:"));
+}
+
+#[test]
+fn does_not_turn_an_ebnf_repetition_count_into_a_rule_name() {
+    for rhs in ["3 * \"x\"", "3*digit", "12 * (a | b)"] {
+        let src = format!("railroad-ebnf-beta\na = {rhs};");
+        assert!(railroad(&src).unwrap_err().contains("Counted EBNF"));
+    }
+    let text = railroad("railroad-ebnf-beta\na = \"3\"*;").unwrap().text();
+    assert!(text.contains("(\"3\")"));
+}
+
+#[test]
+fn comments_separate_special_sequences_from_postfix_operators() {
+    let expected = railroad("railroad-ebnf-beta\na = \"x\" ?any?;")
+        .unwrap()
+        .text();
+    assert!(expected.contains("<any>"));
+    for sep in [" (* note *)", "/* note */", " %% note\n"] {
+        let src = format!("railroad-ebnf-beta\na = \"x\"{sep}?any?;");
+        assert_eq!(railroad(&src).unwrap().text(), expected);
+    }
+}
+
+#[test]
+fn ignores_directives_inside_multiline_comments_and_preserves_literal_lines() {
+    let src = "railroad-ebnf-beta\n/*\ntitle Hidden\naccDescr {\n*/\na = 'first\ntitle Last';";
+    let text = railroad(src).unwrap().text();
+    assert!(!text.contains("Hidden"));
+    assert!(text.contains("first title Last"));
+}
+
+#[test]
+fn repeated_postfix_operators_count_towards_nesting() {
+    let prefix = "railroad-ebnf-beta\n  a = \"x\"";
+    let exact = format!("{prefix}{};", "?".repeat(MAX_DEPTH - 1));
+    assert!(railroad(&exact).is_ok());
+    let over = format!("{prefix}{};", "+".repeat(MAX_DEPTH));
+    assert!(railroad(&over).unwrap_err().contains("nesting"));
+    let half = "?".repeat(MAX_DEPTH / 2);
+    let nested = format!("railroad-ebnf-beta\na = (\"x\"{half}){half};");
+    assert!(railroad(&nested).unwrap_err().contains("nesting"));
+    let sequence = format!(
+        "railroad-ebnf-beta\na = b \"x\"{};",
+        "?".repeat(MAX_DEPTH - 1)
+    );
+    assert!(railroad(&sequence).unwrap_err().contains("nesting"));
+}
+
+#[test]
+fn rejects_invalid_railroad_inputs() {
+    for bad in [
+        "railroad-ebnf-beta\n",
+        "railroad-ebnf-beta\n  accDescr {\n  open",
+        "railroad-ebnf-beta\n  a = \"unterminated ;",
+        "railroad-ebnf-beta\n  a = \"unfinished\\",
+        "railroad-ebnf-beta\n  a = ? unclosed ;",
+        "railroad-ebnf-beta\n  \"not_id\" = \"a\" ;",
+        "railroad-ebnf-beta\n  a \"no_eq\" ;",
+        "railroad-ebnf-beta\n  a = \"x\"",
+        "railroad-ebnf-beta\n  a = ;",
+        "railroad-ebnf-beta\n  a = @ ;",
+        "railroad-ebnf-beta\n  a = , x;",
+        "railroad-ebnf-beta\n  a = x ,, y;",
+        "railroad-ebnf-beta\n  a = x , ;",
+        "railroad-ebnf-beta\n  a = .;",
+        "railroad-ebnf-beta\n  a = a / b;",
+        "railroad-ebnf-beta\n  a = b ; (* unfinished",
+        "railroad-ebnf-beta\n  a = b ; /* unfinished",
+        "railroad-ebnf-beta\n  a = - b ;",
+        "railroad-ebnf-beta\n  a = (\"x\" ;",
+        "railroad-ebnf-beta\n  a = [\"x\" ;",
+        "railroad-ebnf-beta\n  a = {\"x\" ;",
+        "railroad-ebnf-beta\n  a = ) ;",
+    ] {
+        assert!(railroad(bad).is_err(), "{bad:?}");
+    }
+}
+
+#[test]
+fn bounds_track_area_before_padding_or_wrapping() {
+    let seq = "x".repeat(crate::MAX_CELLS - 9);
+    assert!(mermaid_with_max_width(&format!("railroad-ebnf-beta\na = \"{seq}\" a ;"), 40).is_ok());
+    let exact = "x".repeat(crate::MAX_CELLS / 2 - 10);
+    let choice = format!("railroad-ebnf-beta\na = \"{exact}\" | a ;");
+    assert!(mermaid_with_max_width(&choice, 40).is_ok());
+    for expr in [
+        format!("\"{seq}x\" a"),
+        format!("\"{exact}x\" | a"),
+        format!("[\"{exact}x\"]"),
+        format!("\"{exact}x\"+"),
+        format!("{{ \"{exact}\" }}"),
+        format!("\"{exact}\" [a] [a] [a]"),
+    ] {
+        let src = format!("railroad-ebnf-beta\na = {expr} ;");
+        assert!(
+            mermaid_with_max_width(&src, 40)
+                .unwrap_err()
+                .contains("area")
+        );
+    }
+}
+
+#[test]
+fn fits_rules_individually_and_limits_total_rows() {
+    let wide = "x".repeat(crate::MAX_CELLS / 8 - 10);
+    let rule = format!("a = \"{wide}\" | a | a | a | a | a | a | a ;\n");
+    let mut input = format!("railroad-ebnf-beta\n{}", rule.repeat(25));
+    input.push_str("b = b | b | b | b | b ;");
+    let exact = mermaid_with_max_width(&input, 40).unwrap();
+    assert_eq!(exact.height(), crate::MAX_HEIGHT);
+    assert_eq!(exact.width(), 40);
+    input.pop();
+    input.push_str(" | b ;");
+    assert!(
+        mermaid_with_max_width(&input, 40)
+            .unwrap_err()
+            .contains("row limit")
+    );
+}
+
+#[test]
+fn bounds_grammar_rules_and_recursion() {
+    let mut many = String::from("railroad-ebnf-beta\n");
+    for i in 0..=MAX_RULES {
+        many.push_str(&format!("  r{i} = \"a\" ;\n"));
+    }
+    assert!(railroad(&many).unwrap_err().contains("rules"));
+
+    for open in ["(", "[", "{"] {
+        let src = format!("railroad-ebnf-beta\na = {}x;", open.repeat(MAX_DEPTH));
+        assert!(railroad(&src).unwrap_err().contains("nesting"), "{open}");
+    }
+    let deep = format!(
+        "railroad-ebnf-beta\n  a = {}\"x\"{} ;\n",
+        "(".repeat(MAX_DEPTH + 2),
+        ")".repeat(MAX_DEPTH + 2)
+    );
+    assert!(railroad(&deep).unwrap_err().contains("nesting"));
+
+    let mut wide = String::from("railroad-ebnf-beta\n  a =");
+    for _ in 0..=MAX_NODES {
+        wide.push_str(" \"x\"");
+    }
+    wide.push_str(" ;\n");
+    assert!(railroad(&wide).unwrap_err().contains("elements"));
+}
+
+#[test]
+fn draws_distinct_postfix_operators() {
+    let rule = |op| {
+        railroad(&format!("railroad-ebnf-beta\nx = a{op};"))
+            .unwrap()
+            .text()
+    };
+    assert!(rule('?').contains("+-------+"));
+    assert!(!rule('?').contains("<-"));
+    assert!(rule('*').contains("+-------+"));
+    assert!(rule('*').contains("<-"));
+    assert!(!rule('+').contains("+-------+"));
+    assert!(rule('+').contains("<-"));
 }
 
 #[test]
@@ -225,4 +490,33 @@ fn counts_rows_across_wrapped_rules() {
             .unwrap_err()
             .contains("row limit")
     );
+}
+
+#[test]
+fn reads_special_sequence_entities_without_changing_the_grammar() {
+    let src = "railroad-ebnf-beta\na = ? #59; ? , '#124;' ;";
+    assert!(railroad(src).unwrap().text().contains("<;>--(\"|\")"));
+    let bad = "railroad-ebnf-beta\na = ? #x3B; ? ;";
+    assert!(railroad(bad).unwrap_err().contains("#x3B;"));
+}
+
+#[test]
+fn preserves_titles_and_marks_exception_boundaries() {
+    let src = "railroad-beta\ntitle (*draft*) Grammar\na = terminal('x');";
+    assert!(
+        railroad(src)
+            .unwrap()
+            .text()
+            .starts_with("(*draft*) Grammar")
+    );
+
+    for (rhs, expected) in [
+        ("a - (b c)", "<match>--[a]--<except>--[b]--[c]--<end>"),
+        ("(a - b) c", "<match>--[a]--<except>--[b]--<end>--[c]"),
+        ("(a b) - c", "<match>--[a]--[b]--<except>--[c]--<end>"),
+        ("a (b - c)", "[a]--<match>--[b]--<except>--[c]--<end>"),
+    ] {
+        let src = format!("railroad-ebnf-beta\nr = {rhs};");
+        assert!(railroad(&src).unwrap().text().contains(expected), "{rhs}");
+    }
 }
