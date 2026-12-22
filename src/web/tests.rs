@@ -3514,3 +3514,126 @@ async fn element_ids_belong_to_their_project_and_an_old_file_keeps_its_version()
     click("undo");
     assert_eq!(live(add)["element"], "e3");
 }
+
+fn build_tdf_font(name: &str, glyphs: &[(u8, u8, u8, &[u8])]) -> Vec<u8> {
+    let mut offsets = [0xffffu16; 94];
+    let mut data = Vec::new();
+    for &(letter, width, height, cells) in glyphs {
+        offsets[usize::from(letter - b'!')] = data.len() as u16;
+        data.extend([width, height]);
+        data.extend(cells);
+        data.push(0);
+    }
+    let mut bytes = vec![0x55, 0xaa, 0x00, 0xff, name.len() as u8];
+    let mut padded = name.as_bytes().to_vec();
+    padded.resize(12, 0);
+    bytes.extend(padded);
+    bytes.extend([0; 4]);
+    bytes.extend([1, 1]);
+    bytes.extend((data.len() as u16).to_le_bytes());
+    bytes.extend(offsets.iter().flat_map(|o| o.to_le_bytes()));
+    bytes.extend(data);
+    bytes
+}
+
+fn build_tdf_file(fonts: &[Vec<u8>]) -> Vec<u8> {
+    let mut bytes = b"\x13TheDraw FONTS file\x1a".to_vec();
+    for font in fonts {
+        bytes.extend(font);
+    }
+    bytes.push(0);
+    bytes
+}
+
+async fn choose_font(name: &str, bytes: &[u8]) -> String {
+    choose("font-file", name, bytes);
+    element::<HtmlInputElement>("font-file")
+        .dispatch_event(&web_sys::Event::new("change").unwrap())
+        .unwrap();
+    for _ in 0..500 {
+        if enabled("generate") {
+            return status();
+        }
+        sleep(10).await;
+    }
+    panic!("{name} is still loading: {}", status());
+}
+
+fn sample_tdf_fonts() -> (Vec<u8>, Vec<u8>) {
+    let first = build_tdf_font(
+        "Blocky",
+        &[
+            (b'H', 3, 2, b"\xdb \xdb\r\xdb\xdc\xdb"),
+            (b'I', 1, 2, b"\xdb\r\xdb"),
+        ],
+    );
+    let second = build_tdf_font(
+        "Dots",
+        &[
+            (b'H', 3, 2, b"\xb0 \xb0\r\xb0\xb0\xb0"),
+            (b'I', 1, 2, b"\xb0\r\xb0"),
+        ],
+    );
+    (first, second)
+}
+
+fn enter_letters_mode(message: &str) {
+    blank(12, 4);
+    let mode = element::<HtmlSelectElement>("mode");
+    mode.set_value("letters");
+    mode.dispatch_event(&web_sys::Event::new("change").unwrap())
+        .unwrap();
+    element::<HtmlTextAreaElement>("message").set_value(message);
+}
+
+#[wasm_bindgen_test]
+async fn uploading_single_and_broken_thedraw_tdf_fonts() {
+    enter_letters_mode("HI");
+    let (first, _) = sample_tdf_fonts();
+    let single = build_tdf_file(&[first]);
+    let msg = choose_font("blocky.tdf", &single).await;
+    assert!(msg.contains("TheDraw font loaded"), "{msg}");
+    assert!(element::<Element>("tdf-fields").has_attribute("hidden"));
+    assert_eq!(element::<HtmlSelectElement>("font").value(), "custom");
+    click("generate");
+    let single_art = art();
+    assert!(single_art.contains("# #") && single_art.contains("#_#"));
+
+    let broken = b"\x13TheDraw FONTS file\x1a\x55\xaa\x00\xff";
+    let err = choose_font("broken.tdf", broken).await;
+    assert!(err.starts_with("Error:"), "{err}");
+    blank(4, 1);
+}
+
+#[wasm_bindgen_test]
+async fn uploading_multi_font_thedraw_tdf_bundle_and_clearing_on_flf() {
+    enter_letters_mode("HI");
+    let (first, second) = sample_tdf_fonts();
+    let single = build_tdf_file(std::slice::from_ref(&first));
+    let bundle = build_tdf_file(&[first, second]);
+    let msg = choose_font("bundle.tdf", &bundle).await;
+    assert!(msg.contains("2 fonts"), "{msg}");
+    assert!(!element::<Element>("tdf-fields").has_attribute("hidden"));
+    let picker = element::<HtmlSelectElement>("tdf-font");
+    assert_eq!(picker.length(), 2);
+    assert_eq!(picker.value(), "0");
+    assert_eq!(picker.text_content().as_deref(), Some("1: Blocky2: Dots"));
+    click("generate");
+    let first_art = art();
+    assert!(first_art.contains("# #") && first_art.contains("#_#"));
+
+    picker.set_value("1");
+    picker
+        .dispatch_event(&web_sys::Event::new("change").unwrap())
+        .unwrap();
+    click("generate");
+    let second_art = art();
+    assert!(second_art.contains(". .") && second_art.contains("..."));
+    assert_ne!(first_art, second_art);
+
+    let flf = crate::thedraw::parse(&single).unwrap()[0].to_flf();
+    let msg = choose_font("converted.flf", flf.as_bytes()).await;
+    assert!(msg.contains("Font loaded"), "{msg}");
+    assert!(element::<Element>("tdf-fields").has_attribute("hidden"));
+    blank(4, 1);
+}

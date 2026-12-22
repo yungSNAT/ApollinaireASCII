@@ -66,7 +66,8 @@
           <select id="font"><option value="custom" id="custom-option" disabled>Uploaded font</option></select>
           <div class="pair"><div><label for="horizontal">Letter spacing</label><select id="horizontal"><option value="default">Font default</option><option value="full">Full width</option><option value="fitted">Fitted</option><option value="smush">Smushed</option></select></div><div><label for="vertical">Line spacing</label><select id="vertical"><option value="default">Font default</option><option value="full">Full height</option><option value="fitted">Fitted</option><option value="smush">Smushed</option></select></div></div>
           <div class="pair"><div><label for="align">Alignment</label><select id="align"><option value="center">Centre</option><option value="left">Left</option><option value="right">Right</option></select></div><div><label for="wrap">Wrap at column</label><input id="wrap" type="number" min="1" max="512" placeholder="No wrap"></div></div>
-          <label for="font-file">Optional FIGlet or TOIlet font (.flf or .tlf, up to 1 MiB)</label><input id="font-file" type="file" accept=".flf,.tlf">
+          <label for="font-file">Optional FIGlet, TOIlet or TheDraw font (.flf, .tlf or .tdf, up to 1 MiB)</label><input id="font-file" type="file" accept=".flf,.tlf,.tdf">
+          <div id="tdf-fields" hidden><label for="tdf-font">TheDraw bundle font</label><select id="tdf-font"></select></div>
         </div>
         <div class="pair"><div><label for="width">Columns</label><input id="width" type="number" min="1" max="512" value="72"></div><div><label for="height">Rows</label><input id="height" type="number" min="1" max="256" value="24"></div></div>
         <label class="check"><input id="border" type="checkbox"> Add a text border</label>

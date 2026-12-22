@@ -4,7 +4,7 @@
 use crate::{
     Animation, BorderStyle, Canvas, EffectOptions, Frame, Glyphs, Layer, Layered, MAX_INPUT_BYTES,
     RenderOptions, Result, SceneOptions, TimedFrame, animation, ansi, art, boxes, decode_media_as,
-    effects, export, generator, image_renderer::RAMPS, lettering, model, rexpaint,
+    effects, export, generator, image_renderer::RAMPS, lettering, model, rexpaint, thedraw,
 };
 use js_sys::{Array, Uint8Array};
 use std::cell::RefCell;
@@ -42,6 +42,7 @@ struct App {
     loading: bool,
     ticket: u32,
     font: Option<String>,
+    tdf_fonts: Vec<thedraw::Font>,
     undo: Vec<Snapshot>,
     redo: Vec<Snapshot>,
     /// Per-session project generation, randomly seeded and never restored across undo/redo.
@@ -465,6 +466,7 @@ pub fn start() -> std::result::Result<(), JsValue> {
             loading: false,
             ticket: 0,
             font: None,
+            tdf_fonts: Vec::new(),
             undo: vec![],
             redo: vec![],
             project_generation,
@@ -560,6 +562,7 @@ pub fn start() -> std::result::Result<(), JsValue> {
     for id in ["open-file", "font-file"] {
         listen(id, "change", move |_| begin_file(id))?;
     }
+    listen("tdf-font", "change", move |_| report(select_tdf_font()))?;
     listen("preset", "change", move |_| report(apply_preset()))?;
     // Changing a setting by hand leaves the preset behind.
     for id in [
@@ -1236,15 +1239,8 @@ fn begin_file(id: &'static str) {
                 return Err("File exceeds 16 MiB".into());
             }
             if id == "font-file" {
-                let contents = String::from_utf8(bytes)
-                    .map_err(|_| "Font must be plain UTF-8 .flf or .tlf text")?;
-                lettering::validate_font(&contents)?;
-                app.font = Some(contents);
-                node::<Element>("custom-option")?
-                    .remove_attribute("disabled")
-                    .map_err(|_| "Cannot enable font")?;
-                node::<HtmlSelectElement>("font")?.set_value("custom");
-                status("Font loaded. Generate lettering to use it.", false);
+                let message = load_font_bytes(app, bytes)?;
+                status(&message, false);
             } else {
                 if let Some(options) = options {
                     let name = file.name();
@@ -1397,4 +1393,94 @@ fn download(content: &str, name: &str, mime: &str) -> Result<()> {
         .set_timeout_with_callback_and_timeout_and_arguments_0(revoke.unchecked_ref(), 1000)
         .map_err(|_| "Cannot schedule download cleanup")?;
     Ok(())
+}
+
+fn select_tdf_font() -> Result<()> {
+    state(|app| {
+        let index: usize = select("tdf-font")?
+            .parse()
+            .map_err(|_| "Invalid TheDraw font index")?;
+        let flf = app
+            .tdf_fonts
+            .get(index)
+            .ok_or("Selected TheDraw font is not loaded")?
+            .to_flf();
+        lettering::validate_font(&flf)?;
+        app.font = Some(flf);
+        node::<HtmlSelectElement>("font")?.set_value("custom");
+        status(
+            "TheDraw font selected. Generate lettering to use it.",
+            false,
+        );
+        Ok(())
+    })
+}
+
+fn populate_tdf_selector(fonts: &[thedraw::Font]) -> Result<()> {
+    let tdf_fields = node::<Element>("tdf-fields")?;
+    let tdf_select = node::<Element>("tdf-font")?;
+    tdf_select.set_text_content(None);
+    if fonts.len() > 1 {
+        for (index, font) in fonts.iter().enumerate() {
+            let label = if font.name.is_empty() {
+                format!("Font {}", index + 1)
+            } else {
+                format!("{}: {}", index + 1, font.name)
+            };
+            let option = element("option", &label)?;
+            option
+                .set_attribute("value", &index.to_string())
+                .map_err(|_| "Cannot set TheDraw font index")?;
+            tdf_select
+                .append_child(&option)
+                .map_err(|_| "Cannot add TheDraw font option")?;
+        }
+        tdf_fields
+            .remove_attribute("hidden")
+            .map_err(|_| "Cannot show TheDraw font list")?;
+    } else {
+        tdf_fields
+            .set_attribute("hidden", "")
+            .map_err(|_| "Cannot hide TheDraw font list")?;
+    }
+    Ok(())
+}
+
+fn load_font_bytes(app: &mut App, bytes: Vec<u8>) -> Result<String> {
+    let (flf, bundle, message) = if thedraw::is_tdf(&bytes) {
+        let fonts = thedraw::parse(&bytes)?;
+        let first = fonts[0].to_flf();
+        lettering::validate_font(&first)?;
+        populate_tdf_selector(&fonts)?;
+        if fonts.len() > 1 {
+            let msg = format!(
+                "TheDraw bundle loaded ({} fonts). Pick one and generate lettering.",
+                fonts.len()
+            );
+            (first, fonts, msg)
+        } else {
+            (
+                first,
+                Vec::new(),
+                "TheDraw font loaded. Generate lettering to use it.".to_string(),
+            )
+        }
+    } else {
+        let contents = String::from_utf8(bytes)
+            .map_err(|_| "Font must be plain UTF-8 .flf/.tlf text or a TheDraw .tdf file")?;
+        lettering::validate_font(&contents)?;
+        populate_tdf_selector(&[])?;
+        (
+            contents,
+            Vec::new(),
+            "Font loaded. Generate lettering to use it.".to_string(),
+        )
+    };
+    app.font = Some(flf);
+    app.tdf_fonts = bundle;
+    node::<Element>("custom-option")?
+        .remove_attribute("disabled")
+        .map_err(|_| "Cannot enable font")?;
+    node::<HtmlSelectElement>("font")?.set_value("custom");
+    Ok(message)
 }
