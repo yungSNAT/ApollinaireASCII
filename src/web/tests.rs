@@ -3515,35 +3515,8 @@ async fn element_ids_belong_to_their_project_and_an_old_file_keeps_its_version()
     assert_eq!(live(add)["element"], "e3");
 }
 
-fn build_tdf_font(name: &str, glyphs: &[(u8, u8, u8, &[u8])]) -> Vec<u8> {
-    let mut offsets = [0xffffu16; 94];
-    let mut data = Vec::new();
-    for &(letter, width, height, cells) in glyphs {
-        offsets[usize::from(letter - b'!')] = data.len() as u16;
-        data.extend([width, height]);
-        data.extend(cells);
-        data.push(0);
-    }
-    let mut bytes = vec![0x55, 0xaa, 0x00, 0xff, name.len() as u8];
-    let mut padded = name.as_bytes().to_vec();
-    padded.resize(12, 0);
-    bytes.extend(padded);
-    bytes.extend([0; 4]);
-    bytes.extend([1, 1]);
-    bytes.extend((data.len() as u16).to_le_bytes());
-    bytes.extend(offsets.iter().flat_map(|o| o.to_le_bytes()));
-    bytes.extend(data);
-    bytes
-}
-
-fn build_tdf_file(fonts: &[Vec<u8>]) -> Vec<u8> {
-    let mut bytes = b"\x13TheDraw FONTS file\x1a".to_vec();
-    for font in fonts {
-        bytes.extend(font);
-    }
-    bytes.push(0);
-    bytes
-}
+#[path = "../../tests/common/tdf.rs"]
+mod tdf_fixture;
 
 async fn choose_font(name: &str, bytes: &[u8]) -> String {
     choose("font-file", name, bytes);
@@ -3560,14 +3533,18 @@ async fn choose_font(name: &str, bytes: &[u8]) -> String {
 }
 
 fn sample_tdf_fonts() -> (Vec<u8>, Vec<u8>) {
-    let first = build_tdf_font(
+    let first = tdf_fixture::font(
+        1,
+        1,
         "Blocky",
         &[
             (b'H', 3, 2, b"\xdb \xdb\r\xdb\xdc\xdb"),
             (b'I', 1, 2, b"\xdb\r\xdb"),
         ],
     );
-    let second = build_tdf_font(
+    let second = tdf_fixture::font(
+        1,
+        1,
         "Dots",
         &[
             (b'H', 3, 2, b"\xb0 \xb0\r\xb0\xb0\xb0"),
@@ -3590,7 +3567,7 @@ fn enter_letters_mode(message: &str) {
 async fn uploading_single_and_broken_thedraw_tdf_fonts() {
     enter_letters_mode("HI");
     let (first, _) = sample_tdf_fonts();
-    let single = build_tdf_file(&[first]);
+    let single = tdf_fixture::file(&[first]);
     let msg = choose_font("blocky.tdf", &single).await;
     assert!(msg.contains("TheDraw font loaded"), "{msg}");
     assert!(element::<Element>("tdf-fields").has_attribute("hidden"));
@@ -3599,8 +3576,9 @@ async fn uploading_single_and_broken_thedraw_tdf_fonts() {
     let single_art = art();
     assert!(single_art.contains("# #") && single_art.contains("#_#"));
 
-    let broken = b"\x13TheDraw FONTS file\x1a\x55\xaa\x00\xff";
-    let err = choose_font("broken.tdf", broken).await;
+    let mut broken = tdf_fixture::MAGIC.to_vec();
+    broken.extend([0x55, 0xaa, 0x00, 0xff]);
+    let err = choose_font("broken.tdf", &broken).await;
     assert!(err.starts_with("Error:"), "{err}");
     blank(4, 1);
 }
@@ -3609,8 +3587,8 @@ async fn uploading_single_and_broken_thedraw_tdf_fonts() {
 async fn uploading_multi_font_thedraw_tdf_bundle_and_clearing_on_flf() {
     enter_letters_mode("HI");
     let (first, second) = sample_tdf_fonts();
-    let single = build_tdf_file(std::slice::from_ref(&first));
-    let bundle = build_tdf_file(&[first, second]);
+    let single = tdf_fixture::file(std::slice::from_ref(&first));
+    let bundle = tdf_fixture::file(&[first, second]);
     let msg = choose_font("bundle.tdf", &bundle).await;
     assert!(msg.contains("2 fonts"), "{msg}");
     assert!(!element::<Element>("tdf-fields").has_attribute("hidden"));
