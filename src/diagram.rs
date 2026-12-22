@@ -22,6 +22,7 @@
 
 use crate::{Canvas, Result, canvas::bounds, printable};
 
+mod agentflow;
 mod architecture;
 mod block;
 mod c4;
@@ -58,6 +59,7 @@ mod usecase;
 mod venn;
 mod wardley;
 mod xychart;
+pub use agentflow::agentflow;
 pub use architecture::architecture;
 pub use block::block;
 pub use c4::c4;
@@ -100,7 +102,7 @@ pub use xychart::xy_chart;
 /// [`kanban`] board, [`treemap`], [`packet`] diagram, [`tree_view`], [`sankey`] diagram,
 /// [`info`] box, [`radar`] chart, [`requirement_diagram`], [`ishikawa`] fishbone, [`venn`]
 /// diagram, [`cynefin`] framework, [`wardley`] map, [`c4`] architecture diagram, [`usecase`]
-/// diagram, [`eventmodeling`] timeline or [`swimlane`] process diagram,
+/// diagram, [`eventmodeling`] timeline, [`swimlane`] process diagram or [`agentflow`] workflow,
 /// chosen by its first statement:
 /// `flowchart` or `graph`, `sequenceDiagram`, `stateDiagram-v2` (or `stateDiagram`),
 /// `classDiagram`, `erDiagram`, `gantt`, `pie`, `gitGraph`, `timeline`, `journey`, `mindmap`,
@@ -109,7 +111,8 @@ pub use xychart::xy_chart;
 /// `treeView`), `sankey-beta` (or `sankey`), `info`, `radar-beta` (or `radar`),
 /// `requirementDiagram`, `ishikawa-beta` (or `ishikawa`), `venn-beta` (or `venn`),
 /// `cynefin-beta` (or `cynefin`), `wardley-beta` (or `wardley`), `C4Context` (`C4Container`,
-/// `C4Component`, `C4Dynamic`, `C4Deployment`), `usecase-beta` (or `usecase`), `eventmodeling` or `swimlane-beta` (or `swimlane`).
+/// `C4Component`, `C4Dynamic`, `C4Deployment`), `usecase-beta` (or `usecase`), `eventmodeling`,
+/// `swimlane-beta` (or `swimlane`) or `agentflow` (or `agentflow-beta`).
 ///
 /// ```
 /// use apollinaire_ascii::diagram::mermaid;
@@ -531,6 +534,7 @@ const FAMILIES: &[(&str, &[&str], Render)] = &[
     ("usecase", &["usecase-beta", "usecase"], usecase::usecase_fitted),
     ("eventmodeling", &["eventmodeling"], eventmodeling::eventmodeling_fitted),
     ("swimlane", &["swimlane-beta", "swimlane"], swimlane::swimlane_fitted),
+    ("agentflow", &["agentflow", "agentflow-beta"], agentflow::agentflow_fitted),
 ];
 
 /// The Mermaid diagram families [`mermaid`] reads, each with the first-statement keywords that
@@ -544,7 +548,7 @@ pub fn mermaid_families() -> impl Iterator<Item = (&'static str, &'static [&'sta
     FAMILIES.iter().map(|&(name, words, _)| (name, words))
 }
 
-const KINDS: &str = "a Mermaid diagram starts with flowchart, graph, sequenceDiagram, stateDiagram-v2, classDiagram, erDiagram, gantt, pie, gitGraph, timeline, journey, mindmap, block, architecture-beta, quadrantChart, xychart-beta, kanban, treemap-beta, packet-beta, treeView-beta, sankey-beta, info, radar-beta, requirementDiagram, ishikawa-beta, venn-beta, cynefin-beta, wardley-beta, C4Context, usecase-beta, eventmodeling or swimlane-beta";
+const KINDS: &str = "a Mermaid diagram starts with flowchart, graph, sequenceDiagram, stateDiagram-v2, classDiagram, erDiagram, gantt, pie, gitGraph, timeline, journey, mindmap, block, architecture-beta, quadrantChart, xychart-beta, kanban, treemap-beta, packet-beta, treeView-beta, sankey-beta, info, radar-beta, requirementDiagram, ishikawa-beta, venn-beta, cynefin-beta, wardley-beta, C4Context, usecase-beta, eventmodeling, swimlane-beta or agentflow";
 
 pub(crate) fn mermaid_fitted(source: &str, max_width: Option<usize>) -> Result<crate::Frame> {
     if let Some(limit) = max_width {
