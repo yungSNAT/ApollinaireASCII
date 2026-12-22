@@ -117,7 +117,7 @@ pub use zenuml::zenuml;
 /// `cynefin-beta` (or `cynefin`), `wardley-beta` (or `wardley`), `C4Context` (`C4Container`,
 /// `C4Component`, `C4Dynamic`, `C4Deployment`), `usecase-beta` (or `usecase`), `eventmodeling`,
 /// `swimlane-beta` (or `swimlane`), `agentflow` (or `agentflow-beta`), `railroad-beta`
-/// (`railroad-ebnf-beta`, `railroad`) or `zenuml`.
+/// (`railroad-ebnf-beta`, `railroad-abnf-beta`, `railroad-peg-beta`, `railroad`) or `zenuml`.
 ///
 /// ```
 /// use apollinaire_ascii::diagram::mermaid;
@@ -540,7 +540,7 @@ const FAMILIES: &[(&str, &[&str], Render)] = &[
     ("eventmodeling", &["eventmodeling"], eventmodeling::eventmodeling_fitted),
     ("swimlane", &["swimlane-beta", "swimlane"], swimlane::swimlane_fitted),
     ("agentflow", &["agentflow", "agentflow-beta"], agentflow::agentflow_fitted),
-    ("railroad", &["railroad-beta", "railroad-ebnf-beta", "railroad"], railroad::railroad_fitted),
+    ("railroad", &["railroad-beta", "railroad-ebnf-beta", "railroad-abnf-beta", "railroad-peg-beta", "railroad"], railroad::railroad_fitted),
     ("zenuml", &["zenuml"], zenuml::zenuml_fitted),
 ];
 

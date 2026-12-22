@@ -60,6 +60,8 @@ const FAMILIES: &[(&str, &str)] = &[
     ("agentflow-beta", "agentflow"),
     ("railroad-beta", "railroad"),
     ("railroad-ebnf-beta", "railroad"),
+    ("railroad-abnf-beta", "railroad"),
+    ("railroad-peg-beta", "railroad"),
     ("zenuml", "zenuml"),
 ];
 
