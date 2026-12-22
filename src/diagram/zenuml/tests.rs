@@ -226,6 +226,18 @@ fn replies_require_a_call_and_method_arguments_must_balance() {
 }
 
 #[test]
+fn only_the_outer_quotes_delimit_a_name_or_alias() {
+    let bad = "zenuml\n\"'A'\"->A: hi";
+    assert!(zenuml(bad).unwrap_err().contains("use an alias"));
+    let src = "zenuml\nA as \"James'\"\nB as '\"Bill\"'\nA->B: hi";
+    let text = zenuml(src).unwrap().text();
+    assert!(text.contains("James'"));
+    assert!(text.contains("\"Bill\""));
+    assert_eq!(clean_ident(1, " 'Ann' ").unwrap(), "Ann");
+    assert_eq!(clean_ident(1, " \"Ben\" ").unwrap(), "Ben");
+}
+
+#[test]
 fn unclosed_quotes_cannot_swallow_later_messages() {
     for text in [
         r#"A->B: "unfinished; B->A: ok"#,

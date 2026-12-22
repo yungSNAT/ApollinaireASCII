@@ -99,8 +99,16 @@ fn unquoted(text: &str) -> impl Iterator<Item = (usize, char)> {
     })
 }
 
+fn unquote(raw: &str) -> &str {
+    let text = raw.trim();
+    match text.as_bytes() {
+        [b'"', .., b'"'] | [b'\'', .., b'\''] => &text[1..text.len() - 1],
+        _ => text,
+    }
+}
+
 fn clean_ident(number: usize, raw: &str) -> Result<String> {
-    let name = raw.trim().trim_matches(['"', '\'']);
+    let name = unquote(raw);
     if name.len() > crate::MAX_WIDTH {
         return Err(format!(
             "Line {number}: participant name exceeds the canvas width"
@@ -442,10 +450,7 @@ impl Translator {
         let text = if alias.is_empty() {
             format!("participant {id}")
         } else {
-            format!(
-                "participant {id} as {}",
-                alias.trim().trim_matches(['"', '\''])
-            )
+            format!("participant {id} as {}", unquote(alias))
         };
         self.statements.push((number, text));
         Ok(())
