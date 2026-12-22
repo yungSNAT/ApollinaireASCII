@@ -143,11 +143,11 @@ impl Reader {
         if let Some(rest) = stmt.strip_prefix("pipeline ") {
             return self.open_pipe(number, rest);
         }
-        if is_ignored_directive(stmt.split_whitespace().next().unwrap_or("")) {
-            return Ok(());
-        }
         if let Some(link) = link {
             return self.add_link(number, link);
+        }
+        if is_ignored_directive(stmt.split_whitespace().next().unwrap_or("")) {
+            return Ok(());
         }
         Err(format!(
             "Line {number}: `{stmt}` is not a wardley map statement this reads"

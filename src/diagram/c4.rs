@@ -254,6 +254,7 @@ impl Reader {
                 "Line {number}: C4 boundary requires alias and label"
             ));
         }
+        super::graph::check_boundary(number, &args[1])?;
         self.ensure_node(
             number,
             &args[0],
@@ -438,6 +439,14 @@ C4Deployment
         reader.statement(3, r#"Rel(a, b, "request")"#).unwrap();
         assert!(matches!(reader.links[0].tail, Some(EndMark::Arrow)));
         assert!(reader.links[1].tail.is_none());
+    }
+
+    #[test]
+    fn checks_boundary_width_before_copying_it_into_child_boxes() {
+        let name = "x".repeat(crate::MAX_WIDTH);
+        assert!(super::super::graph::check_boundary(1, &name).is_ok());
+        let src = format!("C4Context\nBoundary(a, \"{name}x\") {{\nPerson(b, Bob)\n}}");
+        assert!(c4(&src).unwrap_err().contains("boundary label"));
     }
 
     #[test]

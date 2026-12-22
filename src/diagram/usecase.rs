@@ -169,6 +169,7 @@ impl Reader {
             if title.is_empty() {
                 return Err(format!("Line {number}: systemBoundary needs a name"));
             }
+            super::graph::check_boundary(number, &title)?;
             self.boundaries.push(title);
             return Ok(());
         }

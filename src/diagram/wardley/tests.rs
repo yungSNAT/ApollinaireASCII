@@ -81,6 +81,11 @@ fn quoted_dependencies_keep_embedded_operators_and_annotations() {
 
 #[test]
 fn declared_names_win_over_directives_and_forward_links_still_render() {
+    let early = wardley(
+        "wardley\nmarket data -> API\ncomponent market data [0.8,0.3]\ncomponent API [0.4,0.5]",
+    )
+    .unwrap();
+    assert!(early.text().contains("market data -> API"));
     let map = wardley("wardley\ncomponent market data [0.8,0.3]\ncomponent title index [0.4,0.5]\nmarket data -> title index\ntitle index -> API\nAPI -> cloud\ncomponent API [0,1]").unwrap();
     let text = map.text();
     for link in [

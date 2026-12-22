@@ -159,6 +159,9 @@ fn supports_usecase_alias_direction_dashes_reverse_and_max_width() {
 
 #[test]
 fn rejects_invalid_usecase_statements_and_limits() {
+    let name = "x".repeat(crate::MAX_WIDTH + 1);
+    let src = format!("usecase\nsystemBoundary \"{name}\"\nA\nend");
+    assert!(usecase(&src).unwrap_err().contains("boundary label"));
     for bad in [
         "flowchart LR\n  A-->B",
         "usecase-beta\n",
