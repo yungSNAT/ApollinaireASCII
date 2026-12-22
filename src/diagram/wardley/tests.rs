@@ -98,6 +98,7 @@ fn quoted_dependencies_keep_embedded_operators_and_annotations() {
         A +'net; gross'> B; monthly
         A +''> B; after
         A +'quoted'> B;
+        A +'sync'> "X'>Y"
     "#,
     )
     .unwrap()
@@ -109,6 +110,7 @@ fn quoted_dependencies_keep_embedded_operators_and_annotations() {
         "A -> B (net; gross / monthly)",
         "A -> B (after)",
         "A -> B (quoted)",
+        "A -> X'>Y (sync)",
     ] {
         assert!(text.contains(expected), "{text}");
     }

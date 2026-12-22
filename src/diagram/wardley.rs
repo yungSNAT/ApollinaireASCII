@@ -385,7 +385,7 @@ fn parse_link(number: usize, stmt: &str) -> Result<Option<Link>> {
         }
     }
     if let Some((a, rest)) = split_unquoted(body, "+'")
-        && let Some((lbl, b)) = rest.rsplit_once("'>")
+        && let Some((lbl, b)) = rest.split_once("'>")
     {
         let from = clean_quoted(number, a.trim())?;
         let to = clean_quoted(number, b.trim())?;
