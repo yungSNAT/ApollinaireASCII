@@ -452,10 +452,11 @@ C4Deployment
 
     #[test]
     fn bounds_empty_fields_during_scanning() {
-        let fields = ",".repeat(MAX_COMMAS);
-        assert_eq!(split_args(1, &fields).unwrap().len(), MAX_COMMAS);
-        let src = format!("C4Context\nSystem(s,S{fields})");
-        assert!(c4(&src).unwrap_err().contains("too many C4 arguments"));
+        let fields = ",".repeat(super::super::graph::MAX_COMPARTMENT_ENTRIES);
+        let full = format!("C4Context\nSystem(s,S{fields}last)");
+        assert!(c4(&full).unwrap().text().contains("last"));
+        let extra = format!("C4Context\nSystem(s,S{fields},last)");
+        assert!(c4(&extra).unwrap_err().contains("too many C4 arguments"));
     }
 
     #[test]
