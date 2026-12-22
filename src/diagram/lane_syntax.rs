@@ -244,6 +244,7 @@ pub(super) struct ParsedLink {
     pub(super) lhs: String,
     pub(super) rhs: String,
     pub(super) label: Option<String>,
+    pub(super) cross: bool,
     pub(super) spec: LinkSpec,
 }
 
@@ -336,6 +337,7 @@ pub(super) fn parse_edge_chain(number: usize, stmt: &str) -> Result<Option<Vec<P
             lhs,
             rhs: rhs.to_string(),
             label: label.filter(|s| !s.is_empty()),
+            cross: op == "--x",
             spec: LinkSpec {
                 dotted: op.starts_with("-."),
                 arrow,
