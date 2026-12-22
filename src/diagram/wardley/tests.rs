@@ -51,6 +51,35 @@ pipeline Missing {
 }
 
 #[test]
+fn quoted_dependencies_keep_embedded_operators_and_annotations() {
+    let text = wardley(
+        r#"wardley
+        component "A -> B" [0,0]
+        component "C; D [test]" [1,1]
+        "A -> B" -> "C; D [test]"
+        evolve "A -> B" 0.5
+        pipeline "C; D [test]" [0.3, 0.8]
+        A +'net +< gross'> B
+        A +'net; gross'> B; monthly
+        A +''> B; after
+        A +'quoted'> B;
+    "#,
+    )
+    .unwrap()
+    .text();
+    for expected in [
+        "A -> B -> C; D [test]",
+        "A -> B (0.00, 0.00) -> 0.50",
+        "A -> B (net +< gross)",
+        "A -> B (net; gross / monthly)",
+        "A -> B (after)",
+        "A -> B (quoted)",
+    ] {
+        assert!(text.contains(expected), "{text}");
+    }
+}
+
+#[test]
 fn declared_names_win_over_directives_and_forward_links_still_render() {
     let map = wardley("wardley\ncomponent market data [0.8,0.3]\ncomponent title index [0.4,0.5]\nmarket data -> title index\ntitle index -> API\nAPI -> cloud\ncomponent API [0,1]").unwrap();
     let text = map.text();

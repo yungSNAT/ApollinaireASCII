@@ -6,7 +6,7 @@
 
 use std::collections::HashMap;
 
-use super::{clean_quoted, parse_title, strip_inline_comment};
+use super::{clean_quoted, parse_title, split_unquoted, strip_inline_comment};
 use crate::{Frame, MAX_WIDTH, Result};
 
 const PLOT_W: usize = 48;
@@ -193,8 +193,7 @@ impl Reader {
                 .unwrap_or(0.5);
             self.pipelines.push(vis);
         } else {
-            let (name, range) = rest
-                .split_once('[')
+            let (name, range) = split_unquoted(rest, "[")
                 .and_then(|(name, tail)| tail.strip_suffix(']').map(|range| (name, range)))
                 .ok_or_else(|| format!("Line {number}: expected a pipeline block or range"))?;
             let parent = component_name(number, name)?;
@@ -214,8 +213,7 @@ impl Reader {
                 "Line {number}: wardley map exceeds {MAX_NODES} components"
             ));
         }
-        let (name_raw, bracket_rest) = rest
-            .split_once('[')
+        let (name_raw, bracket_rest) = split_unquoted(rest, "[")
             .ok_or_else(|| format!("Line {number}: expected `[visibility, evolution]`"))?;
         let (coords, suffix) = bracket_rest
             .split_once(']')
@@ -266,7 +264,7 @@ impl Reader {
             .rsplit_once(char::is_whitespace)
             .ok_or_else(|| format!("Line {number}: expected `evolve <name> <evolution>`"))?;
         let target = parse_unit(number, right)?;
-        let (name_part, rename) = match left.split_once("->") {
+        let (name_part, rename) = match split_unquoted(left, "->") {
             Some((from, to)) => (from, Some(component_name(number, to)?)),
             None => (left, None),
         };
@@ -342,7 +340,7 @@ fn parse_unit(number: usize, text: &str) -> Result<f64> {
 }
 
 fn parse_link(number: usize, stmt: &str) -> Result<Option<Link>> {
-    let (body, note) = match stmt.split_once(';') {
+    let (body, note) = match split_unquoted(stmt, ";") {
         Some((b, n)) => (b.trim(), Some(clean_quoted(number, n.trim())?)),
         None => (stmt, None),
     };
@@ -354,7 +352,7 @@ fn parse_link(number: usize, stmt: &str) -> Result<Option<Link>> {
         ("+<", "<-"),
         ("->", "->"),
     ] {
-        if let Some((a, b)) = body.split_once(op) {
+        if let Some((a, b)) = split_unquoted(body, op) {
             let from = clean_quoted(number, a.trim())?;
             let to = clean_quoted(number, b.trim())?;
             if !from.is_empty() && !to.is_empty() {
@@ -367,8 +365,8 @@ fn parse_link(number: usize, stmt: &str) -> Result<Option<Link>> {
             }
         }
     }
-    if let Some((a, rest)) = body.split_once("+'")
-        && let Some((lbl, b)) = rest.split_once("'>")
+    if let Some((a, rest)) = split_unquoted(body, "+'")
+        && let Some((lbl, b)) = rest.rsplit_once("'>")
     {
         let from = clean_quoted(number, a.trim())?;
         let to = clean_quoted(number, b.trim())?;
@@ -378,7 +376,11 @@ fn parse_link(number: usize, stmt: &str) -> Result<Option<Link>> {
                 from,
                 arrow: "->",
                 to,
-                label: if label.is_empty() { None } else { Some(label) },
+                label: match (label.is_empty(), note.filter(|s| !s.is_empty())) {
+                    (true, note) => note,
+                    (false, None) => Some(label),
+                    (false, Some(note)) => Some(format!("{label} / {note}")),
+                },
             }));
         }
     }

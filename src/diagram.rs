@@ -293,7 +293,14 @@ pub(super) fn clip_cell(text: &str, width: usize) -> String {
 
 /// Trim a statement and strip any trailing `%%` comment outside quotes.
 pub(super) fn strip_inline_comment(raw: &str) -> &str {
-    let mut chars = raw.char_indices().peekable();
+    split_unquoted(raw, "%%")
+        .map_or(raw, |(stmt, _)| stmt)
+        .trim()
+}
+
+/// Find a delimiter outside single or double quotes, skipping escaped quotes.
+pub(super) fn split_unquoted<'a>(raw: &'a str, sep: &str) -> Option<(&'a str, &'a str)> {
+    let mut chars = raw.char_indices();
     let mut quote = None;
     while let Some((i, ch)) = chars.next() {
         match (quote, ch) {
@@ -302,11 +309,15 @@ pub(super) fn strip_inline_comment(raw: &str) -> &str {
             }
             (None, '"' | '\'') => quote = Some(ch),
             (Some(end), c) if end == c => quote = None,
-            (None, '%') if matches!(chars.peek(), Some((_, '%'))) => return raw[..i].trim(),
+            (None, _) => {
+                if let Some(rest) = raw[i..].strip_prefix(sep) {
+                    return Some((&raw[..i], rest));
+                }
+            }
             _ => {}
         }
     }
-    raw.trim()
+    None
 }
 
 pub(super) fn parse_title(number: usize, kind: &str, rest: &str) -> Result<String> {
