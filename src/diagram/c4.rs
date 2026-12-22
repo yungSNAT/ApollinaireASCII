@@ -102,6 +102,9 @@ struct Reader {
     entries: usize,
 }
 
+// One alias, one label and at most a diagram's worth of detail fields.
+const MAX_COMMAS: usize = super::graph::MAX_COMPARTMENT_ENTRIES + 1;
+
 fn split_args(number: usize, raw: &str) -> Result<Vec<String>> {
     let mut args = Vec::new();
     let mut cur = String::new();
@@ -123,6 +126,9 @@ fn split_args(number: usize, raw: &str) -> Result<Vec<String>> {
                 cur.push(ch);
             }
             ',' if !in_quote => {
+                if args.len() == MAX_COMMAS {
+                    return Err(format!("Line {number}: too many C4 arguments"));
+                }
                 args.push(cur.trim().to_string());
                 cur.clear();
             }
@@ -442,6 +448,14 @@ C4Deployment
         reader.statement(3, r#"Rel(a, b, "request")"#).unwrap();
         assert!(matches!(reader.links[0].tail, Some(EndMark::Arrow)));
         assert!(reader.links[1].tail.is_none());
+    }
+
+    #[test]
+    fn bounds_empty_fields_during_scanning() {
+        let fields = ",".repeat(MAX_COMMAS);
+        assert_eq!(split_args(1, &fields).unwrap().len(), MAX_COMMAS);
+        let src = format!("C4Context\nSystem(s,S{fields})");
+        assert!(c4(&src).unwrap_err().contains("too many C4 arguments"));
     }
 
     #[test]
