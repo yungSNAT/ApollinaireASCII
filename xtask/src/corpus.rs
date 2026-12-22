@@ -55,6 +55,7 @@ const FAMILIES: &[(&str, &str)] = &[
     ("C4Deployment", "c4"),
     ("usecase-beta", "usecase"),
     ("eventmodeling", "eventmodeling"),
+    ("swimlane-beta", "swimlane"),
 ];
 
 /// How long one diagram may take before it counts as a hang.
@@ -88,7 +89,11 @@ pub enum Outcome {
 /// The family a diagram's first statement names, after front matter, blank lines and `%%`
 /// comments and directives, or `None` for one apollinaire does not draw.
 pub fn family(text: &str) -> Option<&'static str> {
-    let word = first_word(text)?;
+    // The short form is a local alias. Upstream examples use the beta header.
+    let word = match first_word(text)? {
+        "swimlane" => "swimlane-beta",
+        word => word,
+    };
     FAMILIES
         .iter()
         .find(|(first, _)| *first == word)
