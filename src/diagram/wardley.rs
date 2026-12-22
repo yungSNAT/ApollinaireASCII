@@ -20,6 +20,8 @@ const MARKERS: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
 /// Plots `anchor` and `component` items by `[visibility, evolution]` (each `0.0..=1.0`) across the
 /// 4 evolution stages (`Genesis`, `Custom`, `Product`, `Commodity` or custom `evolution` labels),
 /// along with value-chain links (`->`, `+>`, `+<`, `+<>`, `-.->`) and `evolve` movements.
+/// Declare a pipeline parent before its block so children inherit its visibility. Without a
+/// preceding parent declaration, single-coordinate children use the midpoint (0.50).
 ///
 /// ```
 /// use apollinaire_ascii::diagram::wardley;
@@ -44,6 +46,7 @@ pub(super) fn wardley_fitted(source: &str, max_width: Option<usize>) -> Result<F
         if let Some(rest) = stmt
             .strip_prefix("component ")
             .or_else(|| stmt.strip_prefix("anchor "))
+            && parse_link(number, stmt)?.is_none()
             && let Some((raw, _)) = split_unquoted(rest, "[")
         {
             if names.len() == MAX_NODES {
