@@ -109,6 +109,9 @@ fn split_args(number: usize, raw: &str) -> Result<Vec<String>> {
     let mut escaped = false;
     for ch in raw.chars() {
         if escaped {
+            if !matches!(ch, '"' | '\\') {
+                cur.push('\\');
+            }
             cur.push(ch);
             escaped = false;
             continue;
@@ -439,6 +442,17 @@ C4Deployment
         reader.statement(3, r#"Rel(a, b, "request")"#).unwrap();
         assert!(matches!(reader.links[0].tail, Some(EndMark::Arrow)));
         assert!(reader.links[1].tail.is_none());
+    }
+
+    #[test]
+    fn preserves_paths_alongside_escaped_quotes() {
+        let text = c4(r#"C4Context
+            System(s, "Core\DB", "One \\ and \"two\"")
+        "#)
+        .unwrap()
+        .text();
+        assert!(text.contains(r"Core\DB"));
+        assert!(text.contains(r#"One \ and "two""#));
     }
 
     #[test]

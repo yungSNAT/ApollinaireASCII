@@ -6,6 +6,22 @@ use crate::diagram::graph::MAX_LINKS;
 use crate::diagram::{mermaid, mermaid_with_max_width};
 
 #[test]
+fn class_and_metadata_suffixes_are_not_relationship_labels() {
+    let text = usecase(
+        r#"usecase
+        A:::team --> B("Pay"):::team
+        B --> C("Sign")@{ type: hollow }:::staff : confirm
+    "#,
+    )
+    .unwrap()
+    .text();
+    assert!(text.contains("Pay") && text.contains("Sign") && text.contains("confirm"));
+    for noise in ["team", "staff", "hollow", "::"] {
+        assert!(!text.contains(noise), "{text}");
+    }
+}
+
+#[test]
 fn inline_labels_update_forward_references_without_losing_actor_or_boundary() {
     let text = usecase(
         r#"usecase

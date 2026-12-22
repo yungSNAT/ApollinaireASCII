@@ -133,8 +133,8 @@ fn split_top_level<'a>(text: &'a str, needle: &str) -> Option<(&'a str, &'a str)
                 chars.next();
             }
             '"' => in_quote = !in_quote,
-            '(' | '[' if !in_quote => depth += 1,
-            ')' | ']' if !in_quote => depth = depth.saturating_sub(1),
+            '(' | '[' | '{' if !in_quote => depth += 1,
+            ')' | ']' | '}' if !in_quote => depth = depth.saturating_sub(1),
             _ if !in_quote && depth == 0 => {
                 if let Some(after) = text[i..].strip_prefix(needle) {
                     return Some((&text[..i], after));
@@ -229,6 +229,7 @@ impl Reader {
     }
 
     fn ensure_ref(&mut self, number: usize, raw: &str) -> Result<usize> {
+        let (raw, _) = strip_suffixes(raw);
         let (id, label) = parse_id_and_label(number, raw)?;
         if let Some(&(idx, row)) = self.ids.get(&id) {
             if label.is_empty() {
@@ -349,7 +350,16 @@ fn dotted_target(number: usize, rhs: &str) -> Result<(&str, Option<String>)> {
 
 fn split_colon_label(number: usize, rhs: &str) -> Result<(&str, Option<String>)> {
     match split_top_level(rhs, ":") {
-        Some((target, label)) => Ok((target.trim(), Some(clean_quoted(number, label.trim())?))),
+        Some((target, rest)) => {
+            let label = match rest.strip_prefix("::") {
+                Some(class) => class.split_once(':').map(|(_, label)| label),
+                None => Some(rest),
+            };
+            Ok((
+                target.trim(),
+                label.map(|s| clean_quoted(number, s)).transpose()?,
+            ))
+        }
         None => Ok((rhs, None)),
     }
 }

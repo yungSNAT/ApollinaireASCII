@@ -4,7 +4,7 @@
 //! Mermaid Wardley maps (`wardley-beta` / `wardley`) rendered as a 2D ASCII visibility-vs-evolution
 //! plot with value-chain dependencies and evolution targets; see [`wardley`].
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use super::{clean_quoted, parse_title, split_unquoted, strip_inline_comment};
 use crate::{Frame, MAX_WIDTH, Result};
@@ -36,13 +36,30 @@ pub fn wardley(source: &str) -> Result<Frame> {
 
 pub(super) fn wardley_fitted(source: &str, max_width: Option<usize>) -> Result<Frame> {
     let mut reader = Reader::new();
-    super::parse_kind_lines(
-        source,
-        "wardley map",
-        &["wardley-beta", "wardley"],
-        true,
-        |number, _, trimmed| reader.statement(number, trimmed),
-    )?;
+    let headers = &["wardley-beta", "wardley"];
+    // A component named "title index" can be linked before its declaration.
+    let mut names = HashSet::new();
+    super::parse_kind_lines(source, "wardley map", headers, true, |number, _, stmt| {
+        if let Some(rest) = stmt
+            .strip_prefix("component ")
+            .or_else(|| stmt.strip_prefix("anchor "))
+            && let Some((raw, _)) = split_unquoted(rest, "[")
+        {
+            if names.len() == MAX_NODES {
+                return Err(format!(
+                    "Line {number}: wardley map exceeds {MAX_NODES} components"
+                ));
+            }
+            let name = component_name(number, raw)?;
+            if !names.insert(name) {
+                return Err(format!("Line {number}: duplicate component name"));
+            }
+        }
+        Ok(())
+    })?;
+    super::parse_kind_lines(source, "wardley map", headers, true, |number, _, stmt| {
+        reader.statement(number, stmt, &names)
+    })?;
     if !reader.pipelines.is_empty() {
         return Err("Unclosed pipeline block in wardley map".into());
     }
@@ -109,7 +126,7 @@ impl Reader {
         }
     }
 
-    fn statement(&mut self, number: usize, raw: &str) -> Result<()> {
+    fn statement(&mut self, number: usize, raw: &str, names: &HashSet<String>) -> Result<()> {
         let stmt = strip_inline_comment(raw);
         if stmt == "}" {
             return self
@@ -119,7 +136,7 @@ impl Reader {
                 .ok_or_else(|| format!("Line {number}: `}}` closes no pipeline block"));
         }
         let link = match parse_link(number, stmt)? {
-            Some(link) if self.index.contains_key(&link.from) => {
+            Some(link) if names.contains(&link.from) => {
                 return self.add_link(number, link);
             }
             other => other,
@@ -208,11 +225,6 @@ impl Reader {
     }
 
     fn add_node(&mut self, number: usize, rest: &str, anchor: bool) -> Result<()> {
-        if self.nodes.len() == MAX_NODES {
-            return Err(format!(
-                "Line {number}: wardley map exceeds {MAX_NODES} components"
-            ));
-        }
         let (name_raw, bracket_rest) = split_unquoted(rest, "[")
             .ok_or_else(|| format!("Line {number}: expected `[visibility, evolution]`"))?;
         let (coords, suffix) = bracket_rest
