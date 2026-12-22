@@ -24,6 +24,7 @@ use crate::{Canvas, Result, canvas::bounds, printable};
 
 mod architecture;
 mod block;
+mod c4;
 mod class;
 mod cli_api;
 mod cynefin;
@@ -54,6 +55,7 @@ mod venn;
 mod xychart;
 pub use architecture::architecture;
 pub use block::block;
+pub use c4::c4;
 pub use class::class_diagram;
 pub use cli_api::{capabilities_json, render_diagram_json};
 pub use cynefin::cynefin;
@@ -88,14 +90,16 @@ pub use xychart::xy_chart;
 /// [`mindmap`], [`block`] diagram, [`architecture`] diagram, [`quadrant_chart`], [`xy_chart`],
 /// [`kanban`] board, [`treemap`], [`packet`] diagram, [`tree_view`], [`sankey`] diagram,
 /// [`info`] box, [`radar`] chart, [`requirement_diagram`], [`ishikawa`] fishbone, [`venn`]
-/// diagram or [`cynefin`] framework, chosen by its first statement:
+/// diagram, [`cynefin`] framework or [`c4`] architecture
+/// diagram, chosen by its first statement:
 /// `flowchart` or `graph`, `sequenceDiagram`, `stateDiagram-v2` (or `stateDiagram`),
 /// `classDiagram`, `erDiagram`, `gantt`, `pie`, `gitGraph`, `timeline`, `journey`, `mindmap`,
 /// `block` (or `block-beta`), `architecture-beta`, `quadrantChart`, `xychart-beta` (or `xychart`),
 /// `kanban`, `treemap-beta` (or `treemap`), `packet-beta` (or `packet`), `treeView-beta` (or
 /// `treeView`), `sankey-beta` (or `sankey`), `info`, `radar-beta` (or `radar`),
-/// `requirementDiagram`, `ishikawa-beta` (or `ishikawa`), `venn-beta` (or `venn`) or
-/// `cynefin-beta` (or `cynefin`).
+/// `requirementDiagram`, `ishikawa-beta` (or `ishikawa`), `venn-beta` (or `venn`),
+/// `cynefin-beta` (or `cynefin`), `C4Context` (`C4Container`,
+/// `C4Component`, `C4Dynamic`, `C4Deployment`).
 ///
 /// ```
 /// use apollinaire_ascii::diagram::mermaid;
@@ -283,6 +287,58 @@ pub(super) fn clip_cell(text: &str, width: usize) -> String {
     format!("{clipped:<width$}")
 }
 
+/// Trim a statement and strip any trailing `%%` comment outside quotes.
+pub(super) fn strip_inline_comment(raw: &str) -> &str {
+    split_unquoted(raw, "%%")
+        .map_or(raw, |(stmt, _)| stmt)
+        .trim()
+}
+
+/// Find a delimiter outside single or double quotes, skipping escaped quotes.
+pub(super) fn split_unquoted<'a>(raw: &'a str, sep: &str) -> Option<(&'a str, &'a str)> {
+    let mut chars = raw.char_indices();
+    let mut quote = None;
+    while let Some((i, ch)) = chars.next() {
+        match (quote, ch) {
+            (Some(_), '\\') => {
+                chars.next();
+            }
+            (None, '\'') if raw[..i].ends_with(char::is_alphanumeric) => {}
+            (None, '"' | '\'') => quote = Some(ch),
+            (Some(end), c) if end == c => quote = None,
+            (None, _) => {
+                if let Some(rest) = raw[i..].strip_prefix(sep) {
+                    return Some((&raw[..i], rest));
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+pub(super) fn parse_title(number: usize, kind: &str, rest: &str) -> Result<String> {
+    let text = clean_quoted(number, rest)?;
+    if text.is_empty() {
+        return Err(format!("Line {number}: empty {kind} title"));
+    }
+    Ok(text)
+}
+
+pub(super) fn prepend_title(
+    frame: crate::Frame,
+    title: Option<&str>,
+    max_width: Option<usize>,
+    kind: &str,
+) -> Result<crate::Frame> {
+    let Some(title) = title else {
+        return Ok(frame);
+    };
+    let mut lines = vec![title.to_string()];
+    lines.extend(frame.text().lines().map(str::to_string));
+    lines_to_frame(lines, max_width, kind)
+}
+
 pub(super) fn lines_to_frame(
     mut lines: Vec<String>,
     max_width: Option<usize>,
@@ -460,6 +516,7 @@ const FAMILIES: &[(&str, &[&str], Render)] = &[
     ("ishikawa", &["ishikawa-beta", "ishikawa"], ishikawa::ishikawa_fitted),
     ("venn", &["venn-beta", "venn"], venn::venn_fitted),
     ("cynefin", &["cynefin-beta", "cynefin"], cynefin::cynefin_fitted),
+    ("c4", &["C4Context", "C4Container", "C4Component", "C4Dynamic", "C4Deployment"], c4::c4_fitted),
 ];
 
 /// The Mermaid diagram families [`mermaid`] reads, each with the first-statement keywords that
@@ -473,7 +530,7 @@ pub fn mermaid_families() -> impl Iterator<Item = (&'static str, &'static [&'sta
     FAMILIES.iter().map(|&(name, words, _)| (name, words))
 }
 
-const KINDS: &str = "a Mermaid diagram starts with flowchart, graph, sequenceDiagram, stateDiagram-v2, classDiagram, erDiagram, gantt, pie, gitGraph, timeline, journey, mindmap, block, architecture-beta, quadrantChart, xychart-beta, kanban, treemap-beta, packet-beta, treeView-beta, sankey-beta, info, radar-beta, requirementDiagram, ishikawa-beta, venn-beta or cynefin-beta";
+const KINDS: &str = "a Mermaid diagram starts with flowchart, graph, sequenceDiagram, stateDiagram-v2, classDiagram, erDiagram, gantt, pie, gitGraph, timeline, journey, mindmap, block, architecture-beta, quadrantChart, xychart-beta, kanban, treemap-beta, packet-beta, treeView-beta, sankey-beta, info, radar-beta, requirementDiagram, ishikawa-beta, venn-beta, cynefin-beta or C4Context";
 
 pub(crate) fn mermaid_fitted(source: &str, max_width: Option<usize>) -> Result<crate::Frame> {
     if let Some(limit) = max_width {

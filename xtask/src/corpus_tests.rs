@@ -28,6 +28,7 @@ fn a_family_is_named_by_the_first_statement_after_front_matter_and_comments() {
     assert_eq!(family("ishikawa-beta\n  Event"), Some("ishikawa"));
     assert_eq!(family("venn-beta\n  set A"), Some("venn"));
     assert_eq!(family("cynefin-beta\n  complex"), Some("cynefin"));
+    assert_eq!(family("C4Context\n  System(s, \"S\")"), Some("c4"));
     assert_eq!(family("unknownDiagram\n  Event"), None);
     // Mermaid trims the text first, so front matter may follow blank lines.
     assert_eq!(

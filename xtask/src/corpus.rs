@@ -47,6 +47,11 @@ const FAMILIES: &[(&str, &str)] = &[
     ("ishikawa-beta", "ishikawa"),
     ("venn-beta", "venn"),
     ("cynefin-beta", "cynefin"),
+    ("C4Context", "c4"),
+    ("C4Container", "c4"),
+    ("C4Component", "c4"),
+    ("C4Dynamic", "c4"),
+    ("C4Deployment", "c4"),
 ];
 
 /// How long one diagram may take before it counts as a hang.
