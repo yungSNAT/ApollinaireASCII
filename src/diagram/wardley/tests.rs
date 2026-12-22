@@ -51,6 +51,22 @@ pipeline Missing {
 }
 
 #[test]
+fn checks_nodes_at_insertion_and_ignores_quoted_offsets() {
+    let text =
+        wardley("wardley\ncomponent \"Price label [USD]\" [0,0]\nevolve \"Price label [USD]\" 0.9")
+            .unwrap()
+            .text();
+    assert!(text.contains("Price label [USD] (0.00, 0.00) -> 0.90"));
+    let repeated = "wardley\ncomponent A -> B [0,0]\ncomponent A -> B [0,0]";
+    assert!(wardley(repeated).unwrap_err().contains("duplicate"));
+    let mut src = String::from("wardley\n");
+    for i in 0..=MAX_NODES {
+        src.push_str(&format!("component A{i} -> B [0,0]\n"));
+    }
+    assert!(wardley(&src).unwrap_err().contains("components"));
+}
+
+#[test]
 fn apostrophes_do_not_hide_coordinates_or_comments() {
     let text = wardley(
         r#"wardley
@@ -250,6 +266,7 @@ fn keeps_component_tags_and_checks_offsets_and_ranges() {
         "pipeline [0,1]",
         "pipeline {",
         "evolve A -> 0.4",
+        "evolve A 1 [1,2]",
         "evolve A 1 label [1,2] x",
     ] {
         let src = format!("wardley\ncomponent A [0,1]\n{bad}");

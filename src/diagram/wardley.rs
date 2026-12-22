@@ -54,10 +54,7 @@ pub(super) fn wardley_fitted(source: &str, max_width: Option<usize>) -> Result<F
                     "Line {number}: wardley map exceeds {MAX_NODES} components"
                 ));
             }
-            let name = component_name(number, raw)?;
-            if !names.insert(name) {
-                return Err(format!("Line {number}: duplicate component name"));
-            }
+            names.insert(component_name(number, raw)?);
         }
         Ok(())
     })?;
@@ -224,6 +221,11 @@ impl Reader {
     }
 
     fn add_node(&mut self, number: usize, rest: &str, anchor: bool) -> Result<()> {
+        if self.nodes.len() == MAX_NODES {
+            return Err(format!(
+                "Line {number}: wardley map exceeds {MAX_NODES} components"
+            ));
+        }
         let (name_raw, bracket_rest) = split_unquoted(rest, "[")
             .ok_or_else(|| format!("Line {number}: expected `[visibility, evolution]`"))?;
         let (coords, suffix) = bracket_rest
@@ -246,7 +248,9 @@ impl Reader {
         } else {
             format!("{name} {tags}")
         };
-        self.index.insert(name, idx);
+        if self.index.insert(name, idx).is_some() {
+            return Err(format!("Line {number}: duplicate component name"));
+        }
         self.nodes.push(Node {
             name: display,
             visibility,
@@ -259,15 +263,19 @@ impl Reader {
     }
 
     fn add_evolve(&mut self, number: usize, rest: &str) -> Result<()> {
-        let head = match rest.rsplit_once("label") {
-            Some((before, after)) if after.trim_start().starts_with('[') => {
-                let tail = after_offset(number, after)?;
+        let head = match split_unquoted(rest, "[") {
+            Some((before, _)) => {
+                let target = before
+                    .trim_end()
+                    .strip_suffix("label")
+                    .ok_or_else(|| format!("Line {number}: expected label before the offset"))?;
+                let tail = after_offset(number, &rest[before.len()..])?;
                 if !tail.is_empty() {
                     return Err(format!(
                         "Line {number}: unexpected text after an evolve label"
                     ));
                 }
-                before.trim()
+                target.trim()
             }
             _ => rest.trim(),
         };
