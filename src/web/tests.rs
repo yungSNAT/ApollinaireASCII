@@ -3580,6 +3580,10 @@ async fn uploading_single_and_broken_thedraw_tdf_fonts() {
     broken.extend([0x55, 0xaa, 0x00, 0xff]);
     let err = choose_font("broken.tdf", &broken).await;
     assert!(err.starts_with("Error:"), "{err}");
+    let err = choose_font("invalid.flf", &[0xff]).await;
+    assert!(err.contains("UTF-8"), "{err}");
+    click("generate");
+    assert_eq!(art(), single_art);
     blank(4, 1);
 }
 
@@ -3613,5 +3617,27 @@ async fn uploading_multi_font_thedraw_tdf_bundle_and_clearing_on_flf() {
     let msg = choose_font("converted.flf", flf.as_bytes()).await;
     assert!(msg.contains("Font loaded"), "{msg}");
     assert!(element::<Element>("tdf-fields").has_attribute("hidden"));
+    assert_eq!(picker.length(), 0);
+    click("generate");
+    assert_eq!(art(), first_art);
+    blank(4, 1);
+}
+
+#[wasm_bindgen_test]
+async fn unnamed_thedraw_font_has_a_number_and_can_be_selected() {
+    enter_letters_mode("H");
+    let (first, _) = sample_tdf_fonts();
+    let unnamed = tdf_fixture::font(1, 1, "", &[(b'H', 3, 1, b"HI!")]);
+    let bundle = tdf_fixture::file(&[first, unnamed]);
+    let msg = choose_font("unnamed.tdf", &bundle).await;
+    assert!(msg.contains("2 fonts"), "{msg}");
+    let picker = element::<HtmlSelectElement>("tdf-font");
+    assert_eq!(picker.text_content().as_deref(), Some("1: BlockyFont 2"));
+    picker.set_value("1");
+    picker
+        .dispatch_event(&web_sys::Event::new("change").unwrap())
+        .unwrap();
+    click("generate");
+    assert!(art().contains("HI!"));
     blank(4, 1);
 }
