@@ -9,12 +9,18 @@ mod render;
 use super::{handle_block_or_acc, parse_title};
 use crate::{Frame, MAX_INPUT_BYTES, Result};
 
-const HEADERS: &[&str] = &["railroad-beta", "railroad-ebnf-beta", "railroad"];
+const HEADERS: &[&str] = &[
+    "railroad-beta",
+    "railroad-ebnf-beta",
+    "railroad-abnf-beta",
+    "railroad-peg-beta",
+    "railroad",
+];
 const MAX_RULES: usize = 64;
 const MAX_DEPTH: usize = 32;
 const MAX_NODES: usize = 512;
 
-/// Draw a Mermaid railroad diagram from explicit constructors or EBNF.
+/// Draw a Mermaid railroad diagram from explicit constructors, EBNF, ABNF or PEG.
 ///
 /// ```
 /// use apollinaire_ascii::diagram::railroad;
@@ -43,12 +49,16 @@ pub(super) fn railroad_fitted(source: &str, max_width: Option<usize>) -> Result<
 enum Dialect {
     Ir,
     Ebnf,
+    Abnf,
+    Peg,
 }
 
 fn header_dialect(word: &str) -> Option<Dialect> {
     match word {
         "railroad-beta" | "railroad" => Some(Dialect::Ir),
         "railroad-ebnf-beta" => Some(Dialect::Ebnf),
+        "railroad-abnf-beta" => Some(Dialect::Abnf),
+        "railroad-peg-beta" => Some(Dialect::Peg),
         _ => None,
     }
 }
@@ -59,7 +69,8 @@ fn title_value(text: &str, dialect: Option<Dialect>) -> Option<&str> {
     (!value.is_empty()
         && !value.starts_with(['=', ':'])
         && !value.starts_with("/*")
-        && (dialect != Some(Dialect::Ebnf) || !value.starts_with("(*")))
+        && (dialect != Some(Dialect::Ebnf) || !value.starts_with("(*"))
+        && (dialect != Some(Dialect::Peg) || (!value.starts_with('#') && !value.starts_with("<-"))))
     .then_some(value)
 }
 
@@ -144,6 +155,7 @@ enum Tok {
     Ident(String),
     Str(String),
     Special(String),
+    Repeat(String),
     Sym(char),
     Assign,
 }
@@ -165,14 +177,53 @@ fn scan_token(dialect: Dialect, rest: &str, attached: bool) -> Result<(Tok, &str
     if let Some(tail) = rest.strip_prefix("::=").or_else(|| rest.strip_prefix('=')) {
         return Ok((Tok::Assign, tail));
     }
+    if dialect == Dialect::Peg
+        && let Some(tail) = rest.strip_prefix("<-")
+    {
+        return Ok((Tok::Assign, tail));
+    }
     if dialect == Dialect::Ebnf && b.is_ascii_digit() {
         return Err("Quote numeric terminals. Counted EBNF repetition is not supported".into());
     }
+    if dialect == Dialect::Abnf && (b.is_ascii_digit() || b == b'*') {
+        let digits = |c: char| c.is_ascii_digit();
+        let min = rest.trim_start_matches(digits);
+        let tail = min
+            .strip_prefix('*')
+            .map_or(min, |s| s.trim_start_matches(digits));
+        return Ok((Tok::Repeat(rest[..rest.len() - tail.len()].into()), tail));
+    }
+    if dialect == Dialect::Abnf && b == b'%' {
+        return abnf_code(rest);
+    }
     if b.is_ascii_alphanumeric() || b == b'_' {
-        let tail = rest[1..].trim_start_matches(|ch: char| ch.is_ascii_alphanumeric() || ch == '_');
+        let tail = rest[1..].trim_start_matches(|ch: char| {
+            ch.is_ascii_alphanumeric() || ch == '_' || (ch == '-' && dialect == Dialect::Abnf)
+        });
         return Ok((Tok::Ident(rest[..rest.len() - tail.len()].into()), tail));
     }
     Ok((Tok::Sym(char::from(b)), &rest[1..]))
+}
+
+fn abnf_code(rest: &str) -> Result<(Tok, &str)> {
+    let radix = match rest.as_bytes().get(1) {
+        Some(b'b' | b'B') => 2,
+        Some(b'd' | b'D') => 10,
+        Some(b'x' | b'X') => 16,
+        _ => return Err("Only numeric ABNF % values are supported".into()),
+    };
+    let tail =
+        rest[2..].trim_start_matches(|c: char| c.is_ascii_alphanumeric() || matches!(c, '.' | '-'));
+    let code = &rest[..rest.len() - tail.len()];
+    let digits = |s: &str| !s.is_empty() && s.chars().all(|c| c.is_digit(radix));
+    let valid = match code[2..].split_once('-') {
+        Some((a, b)) => digits(a) && digits(b),
+        None => code[2..].split('.').all(digits),
+    };
+    if !valid {
+        return Err("Invalid numeric ABNF value".into());
+    }
+    Ok((Tok::Str(code.into()), tail))
 }
 
 // Bound the token buffer even for malformed input made entirely of punctuation.
@@ -186,7 +237,7 @@ fn tokenize(dialect: Dialect, mut input: &str) -> Result<Vec<Tok>> {
         if rest.is_empty() {
             break;
         }
-        if rest.starts_with("%%") {
+        if rest.starts_with("%%") || (dialect == Dialect::Peg && rest.starts_with('#')) {
             input = rest.split_once('\n').map_or("", |(_, tail)| tail);
             after_comment = true;
         } else if rest.starts_with("/*") || (dialect == Dialect::Ebnf && rest.starts_with("(*")) {
@@ -265,7 +316,7 @@ fn parse_rules(dialect: Dialect, body: &str) -> Result<Vec<(String, Expr)>> {
         }
         let expr = match p.dialect {
             Dialect::Ir => p.parse_ir(0)?,
-            Dialect::Ebnf => p.parse_choice(0)?,
+            _ => p.parse_choice(0)?,
         };
         if !matches!(p.next_tok(), Some(Tok::Sym(';'))) {
             return Err(format!("Expected `;` after rule `{name}`"));
@@ -341,7 +392,11 @@ impl Parser {
     }
 
     fn parse_choice(&mut self, depth: usize) -> Result<Expr> {
-        let sep = '|';
+        let sep = if self.dialect == Dialect::Ebnf {
+            '|'
+        } else {
+            '/'
+        };
         let mut alts = vec![self.parse_seq(depth)?];
         while self.peek() == Some(&Tok::Sym(sep)) {
             self.next_tok();
@@ -360,7 +415,9 @@ impl Parser {
             self.peek(),
             None | Some(Tok::Sym(';' | '|' | '/' | ')' | ']' | '}'))
         ) {
-            if let Some(&Tok::Sym(op @ (',' | '-'))) = self.peek() {
+            if self.dialect == Dialect::Ebnf
+                && let Some(&Tok::Sym(op @ (',' | '-'))) = self.peek()
+            {
                 self.next_tok();
                 if op == '-' {
                     let left = items
@@ -394,6 +451,31 @@ impl Parser {
 
     fn parse_atom(&mut self, depth: usize) -> Result<Expr> {
         self.bump_node(depth)?;
+        if self.dialect == Dialect::Peg
+            && let Some(&Tok::Sym(op @ ('&' | '!'))) = self.peek()
+        {
+            self.next_tok();
+            let inner = self.parse_atom(depth + 1)?;
+            return Ok(Expr::Seq(vec![
+                Expr::Special(op.to_string()),
+                inner,
+                Expr::Special("end".into()),
+            ]));
+        }
+        if let Some(Tok::Repeat(spec)) = self.peek() {
+            let spec = spec.clone();
+            self.next_tok();
+            let inner = self.parse_primary(depth)?;
+            return Ok(match spec.as_str() {
+                "*" | "0*" => Expr::ZeroOrMore(Box::new(inner)),
+                "1*" => Expr::OneOrMore(Box::new(inner)),
+                _ => Expr::Seq(vec![
+                    Expr::Special(format!("repeat {spec}")),
+                    inner,
+                    Expr::Special("end".into()),
+                ]),
+            });
+        }
         let mut node = self.parse_primary(depth)?;
         while let Some(&Tok::Sym(op @ ('?' | '*' | '+'))) = self.peek() {
             self.bump_node(depth)?;
@@ -412,16 +494,17 @@ impl Parser {
             Some(Tok::Str(s)) => Ok(Expr::Terminal(s)),
             Some(Tok::Ident(s)) => Ok(Expr::NonTerminal(s)),
             Some(Tok::Special(s)) => Ok(Expr::Special(s)),
+            Some(Tok::Sym('.')) if self.dialect == Dialect::Peg => Ok(Expr::Special("any".into())),
             Some(Tok::Sym('(')) => {
                 let inner = self.parse_choice(depth + 1)?;
                 self.close_group(')', inner)
             }
-            Some(Tok::Sym('[')) => {
+            Some(Tok::Sym('[')) if self.dialect != Dialect::Peg => {
                 let inner = self.parse_choice(depth + 1)?;
                 self.close_group(']', inner)
                     .map(|e| Expr::Optional(Box::new(e)))
             }
-            Some(Tok::Sym('{')) => {
+            Some(Tok::Sym('{')) if self.dialect == Dialect::Ebnf => {
                 let inner = self.parse_choice(depth + 1)?;
                 self.close_group('}', inner)
                     .map(|e| Expr::ZeroOrMore(Box::new(e)))
@@ -438,5 +521,7 @@ impl Parser {
     }
 }
 
+#[cfg(test)]
+mod dialect_tests;
 #[cfg(test)]
 mod tests;

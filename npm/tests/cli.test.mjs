@@ -282,6 +282,8 @@ test('bin/apollinaire.mjs matches native apollinaire diagram output and errors b
     { name: 'railroad-ir', args: ['diagram', '-'], input: 'railroad-beta\n  number = sequence(optional(terminal("+")), nonterminal("digit")) ;\n' },
     { name: 'railroad-choice', args: ['diagram', '-'], input: 'railroad-beta\n  sign = choice(terminal("+"), terminal("-")) ;\n' },
     { name: 'railroad', args: ['diagram', '-'], input: 'railroad-ebnf-beta\n  sign = "+" | "-" ;\n' },
+    { name: 'railroad-abnf', args: ['diagram', '-'], input: 'railroad-abnf-beta\n  digit = %x30-39 ;\n' },
+    { name: 'railroad-peg', args: ['diagram', '-'], input: 'railroad-peg-beta\n  end <- !. ;\n' },
     { name: 'zenuml', args: ['diagram', '-'], input: 'zenuml\n  Alice->Bob: Hello\n' },
     { name: 'max-width', args: ['diagram', '-', '--max-width', '20'], input: 'graph LR\n  A[Alpha] --> B[Beta] --> C[Gamma]\n' },
     { name: 'markdown', args: ['diagram', '-', '--markdown'], input: '# Doc\n\n```mermaid\ngraph LR\n  A --> B\n```\n' },
