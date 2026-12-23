@@ -187,7 +187,7 @@ fn main() -> Result<(), String> {
 
 `Frame` is an immutable rectangular ASCII grid. `palette::Palette` reads and writes character palette files; `Canvas` provides validated, clipped drawing, including Bezier curves, flood fill, character gradient fill and diagram boxes and arrows that join with `+`; `Animation` owns equal-size frames, durations and loop behaviour. See [the format and limits](docs/FORMAT.md) and the [API documentation](https://docs.rs/apollinaire-ascii).
 
-For a terminal interface built with ratatui, [apollinaire-ratatui](apollinaire-ratatui/README.md) draws lettering, catalogue pieces or any frame as a widget. Until it is on crates.io, depend on it as `apollinaire-ratatui = { git = "https://github.com/yungSNAT/ApollinaireASCII" }`.
+For a terminal interface built with ratatui, [apollinaire-ratatui](apollinaire-ratatui/README.md) draws lettering, catalogue pieces or any frame as a widget. Add it with `cargo add apollinaire-ratatui`.
 
 ## Use it in Neovim or Emacs
 

@@ -2,6 +2,10 @@
 
 [ApollinaireASCII](https://github.com/yungSNAT/ApollinaireASCII) lettering and art as a [ratatui](https://ratatui.rs) widget. `Ascii` draws lettering in any of the 24 bundled FIGlet and TOIlet fonts, a catalogue piece or any frame you build with the library, aligned left, centred or right, in a style you choose. Every cell it writes is printable ASCII.
 
+```sh
+cargo add apollinaire-ratatui
+```
+
 ```rust
 use apollinaire_ratatui::Ascii;
 use ratatui::{layout::Alignment, style::Stylize};
