@@ -26,11 +26,9 @@ fn binary(path: &str) -> Result<String, String> {
     }
     let absolute = std::path::absolute(path).map_err(|error| format!("{path}: {error}"))?;
     let absolute = text(&absolute);
-    Ok(if cfg!(windows) {
-        absolute.replace('\\', "/")
-    } else {
-        absolute
-    })
+    #[cfg(windows)]
+    let absolute = absolute.replace('\\', "/");
+    Ok(absolute)
 }
 
 fn text(path: &Path) -> String {

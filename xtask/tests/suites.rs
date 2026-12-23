@@ -27,13 +27,16 @@ case "$name $1" in
   "gofmt -l") if [ -n "${STUB_GOFMT:-}" ]; then echo main.go; fi ;;
   "apollinaire import") : > "${@: -1}" ;;
   "apollinaire claude-hook")
-    if [ "$2" = "--markdown" ]; then
+    if [ "$2" = "${STUB_SILENT_HOOK-unset}" ]; then
+      :
+    elif [ "$2" = "--markdown" ]; then
       printf '```text\n```\n'
     else
       printf '{"hookSpecificOutput":{"hookEventName":"PostToolUse","additionalContext":"ok"}}\n'
     fi
     ;;
 esac
+if [ "$(wc -l < "$TRACE")" -eq "${STUB_FAIL_AT:-0}" ]; then exit 9; fi
 "#;
 
 const TOOLS: [&str; 10] = [
@@ -49,6 +52,7 @@ fn fake_root(name: &str) -> PathBuf {
         "editors/emacs",
         "editors/nvim",
         "tests/code_exports/go",
+        "tests/code_exports/out",
         "bin",
         "stubs",
         "tmp",
@@ -58,9 +62,11 @@ fn fake_root(name: &str) -> PathBuf {
     for file in [
         "editors/emacs/apollinaire.el",
         "editors/emacs/apollinaire-tests.el",
+        "editors/emacs/README.md",
         "editors/nvim/test.lua",
         "tests/code_exports/once.json",
         "tests/code_exports/loop.json",
+        "tests/code_exports/out/stale.js",
     ] {
         fs::write(root.join(file), "").unwrap();
     }
@@ -87,9 +93,6 @@ fn suite(
         root.join("stubs").display(),
         std::env::var("PATH").unwrap()
     );
-    let gofmt_complains = extra
-        .iter()
-        .any(|&(k, v)| k == "STUB_GOFMT" && !v.is_empty());
     let out = Command::new(env!("CARGO_BIN_EXE_xtask"))
         .args([command, "bin/apollinaire"])
         .current_dir(&root)
@@ -106,7 +109,7 @@ fn suite(
         .unwrap();
     let traced = fs::read_to_string(&trace).unwrap_or_default();
     assert!(
-        !root.join("tests/code_exports/go/main.go").exists() || gofmt_complains,
+        !out.status.success() || !root.join("tests/code_exports/go/main.go").exists(),
         "main.go left"
     );
     fs::remove_dir_all(&root).unwrap();
@@ -183,4 +186,44 @@ fn a_failing_tool_s_stderr_reaches_the_terminal() {
         last.starts_with("nvim ") && last.ends_with(" failed: exit status: 3"),
         "{stderr}"
     );
+}
+
+/// Every tool but `gofmt -l`, whose listing alone counts, ends its suite when it fails.
+#[test]
+fn each_suite_stops_at_the_first_tool_that_fails() {
+    for command in ["editors", "code-exports"] {
+        let trace = golden(&format!("{command}.trace"));
+        let tools: Vec<_> = trace.split_inclusive('\n').collect();
+        for (index, tool) in tools.iter().enumerate() {
+            if tool.starts_with("gofmt ") {
+                continue;
+            }
+            let step = (index + 1).to_string();
+            let name = format!("{command}-{step}");
+            let (code, _, stderr, ran) = suite(&name, command, &[("STUB_FAIL_AT", &step)]);
+            assert_eq!(code, Some(1), "{tool}");
+            assert_eq!(ran, tools[..=index].concat());
+            assert!(stderr.ends_with(" failed: exit status: 9\n"), "{stderr}");
+        }
+    }
+}
+
+#[test]
+fn editors_fails_when_the_claude_hook_writes_no_drawing() {
+    for (name, silent, error) in [
+        (
+            "markdown",
+            "--markdown",
+            "claude-hook --markdown did not emit a text block: \n",
+        ),
+        (
+            "event",
+            "",
+            "claude-hook PostToolUse did not emit expected JSON: \n",
+        ),
+    ] {
+        let (code, _, stderr, _) = suite(name, "editors", &[("STUB_SILENT_HOOK", silent)]);
+        assert_eq!(code, Some(1));
+        assert_eq!(stderr, error);
+    }
 }

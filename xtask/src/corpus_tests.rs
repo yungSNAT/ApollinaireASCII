@@ -373,3 +373,60 @@ fn a_check_stops_early_after_10_failures() {
     assert_eq!(runs, 10);
     assert_eq!(String::from_utf8(out).unwrap().lines().count(), 10);
 }
+
+#[cfg(unix)]
+const STUB: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/apollinaire.sh");
+
+#[cfg(unix)]
+#[test]
+fn a_run_draws_the_whole_corpus_and_an_error_names_the_checkout() {
+    let temp = checkout("xtask-corpus-run", "");
+    let root = &temp.0;
+    let pages = root.join("packages/mermaid/src/docs/syntax");
+    fs::create_dir_all(root.join("e2e/rendering")).unwrap();
+    fs::create_dir_all(&pages).unwrap();
+    fs::write(root.join("e2e/rendering/a.spec.js"), "t(`pie\n  a`);\n").unwrap();
+    fs::write(pages.join("p.md"), "```mermaid\npie\n```\n").unwrap();
+    assert_eq!(run(STUB, root), Ok(()));
+    let checkout = format!("Mermaid corpus at {}: ", commit(root));
+    // The last diagram of the corpus, so a run that stopped short would pass.
+    fs::write(pages.join("p.md"), "```mermaid\npie fail\n```\n").unwrap();
+    let failed = format!("{checkout}apollinaire failed on the diagrams above");
+    assert_eq!(run(STUB, root), Err(failed));
+    let error = run("absent/apollinaire", root).unwrap_err();
+    let reason = error.strip_prefix(&checkout).unwrap();
+    assert!(reason.starts_with("Cannot run absent/apollinaire: "));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_diagram_past_the_limit_is_stopped_and_counts_as_a_hang() {
+    let start = Instant::now();
+    let (outcome, _) = draw(STUB, "hang\n", Duration::from_millis(50)).unwrap();
+    assert_eq!(outcome, Outcome::Hung);
+    assert!(start.elapsed() < Duration::from_secs(30));
+}
+
+/// Git's own variables, which a hook exports, would send these commands to another repository.
+#[cfg(unix)]
+#[test]
+fn a_checkout_is_named_by_its_commit() {
+    let temp = crate::shared::TempDir::new("xtask-corpus-commit").unwrap();
+    let git = |args: &str| {
+        let mut git = Command::new("git");
+        for name in ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"] {
+            git.env_remove(name);
+        }
+        let status = git.arg("-C").arg(&temp.0).args(args.split(' ')).status();
+        assert!(status.unwrap().success(), "{args}");
+    };
+    git("init -q");
+    assert_eq!(commit(&temp.0), "unknown");
+    let set = "-c user.name=t -c user.email=t@example.com -c commit.gpgsign=false";
+    git(&format!(
+        "{set} -c core.hooksPath=/dev/null commit -q --allow-empty -m t"
+    ));
+    let head = commit(&temp.0);
+    assert!(head.len() >= 40, "{head}");
+    assert!(head.bytes().all(|b| b.is_ascii_hexdigit()), "{head}");
+}

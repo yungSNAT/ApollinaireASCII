@@ -188,7 +188,11 @@ jobs:
         run: cargo test --locked
       - name: Run the tests with line coverage
         if: runner.os == 'Linux'
-        run: cargo llvm-cov --locked --lcov --output-path coverage-rust.lcov
+        run: |
+          cargo llvm-cov --locked --lcov --output-path coverage-rust.lcov
+          cargo llvm-cov --locked --manifest-path xtask/Cargo.toml --lcov --output-path xtask.lcov
+          printf '\n' >> coverage-rust.lcov
+          cat xtask.lcov >> coverage-rust.lcov
       # The shared coverage reader imports one artifact, coverage-rust. Include
       # the formula's Ruby line counts in it so formula-only changes are measured.
       - name: Get the tap's formula coverage helpers
@@ -255,13 +259,13 @@ jobs:
         env:
           CARGO_PROFILE_RELEASE_LTO: ${{ github.event_name == 'pull_request' && 'thin' || 'true' }}
         run: cargo test --locked --release --test conpty -- --ignored --nocapture the_editor_works
-      # The release packaging and benchmark tools, a separate crate with its own lockfile.
+      # The release packaging and benchmark tools, a separate crate with its own lockfile. The
+      # coverage step runs its tests.
       - name: xtask
         if: runner.os == 'Linux'
         run: |
           cargo fmt --check --manifest-path xtask/Cargo.toml
           cargo clippy --locked --manifest-path xtask/Cargo.toml --all-targets -- -D warnings
-          cargo test --locked --manifest-path xtask/Cargo.toml
       # The ratatui widget, a separate crate with its own lockfile.
       - name: apollinaire-ratatui
         run: |

@@ -264,13 +264,7 @@ mod tests {
         };
         let notices = read("web/THIRD_PARTY_NOTICES.txt");
         let lock = read("Cargo.lock");
-        let dated = rebuild(
-            &notices,
-            &locked(&lock),
-            "1 May 2026",
-            |p| Err(p.to_owned()),
-        )
-        .unwrap();
+        let dated = rebuild(&notices, &locked(&lock), "1 May 2026", |_| unreachable!()).unwrap();
         let (old, new) = (notices.lines(), dated.lines());
         let changed: Vec<_> = old
             .zip(new)
