@@ -115,12 +115,21 @@ fn bounds_constructors_before_layout() {
 #[test]
 fn bounds_constructor_area_before_padding() {
     let seq = "x".repeat(crate::MAX_CELLS - 9);
+    // Three labels add 10 cells for brackets and quotes, plus 2 gaps of 2 cells.
+    let three = "x".repeat(crate::MAX_CELLS - 14);
     let half = "x".repeat(crate::MAX_CELLS / 2 - 10);
     let fitted = |expr: &str| mermaid_with_max_width(&format!("railroad\na = {expr};"), 40);
     assert!(fitted(&format!("sequence(terminal('{seq}'),nonterminal('a'))")).is_ok());
+    assert!(
+        fitted(&format!(
+            "sequence(terminal('{three}'),nonterminal('a'),nonterminal('b'))"
+        ))
+        .is_ok()
+    );
     assert!(fitted(&format!("optional(terminal('{half}'))")).is_ok());
     for expr in [
         format!("sequence(terminal('{seq}x'),nonterminal('a'))"),
+        format!("sequence(terminal('{three}x'),nonterminal('a'),nonterminal('b'))"),
         format!("optional(terminal('{half}x'))"),
         format!("oneOrMore(terminal('{half}x'))"),
         format!("zeroOrMore(terminal('{half}'))"),
