@@ -887,7 +887,7 @@ fn outline_stamp() -> Result<()> {
         app.clean()?;
         app.keep_stamp(frame)?;
         app.drawing_cancel();
-        Ok(())
+        app.render()
     })?;
     // The tool's own change listener runs here, outside the editor state.
     document()
