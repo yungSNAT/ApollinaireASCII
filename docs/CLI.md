@@ -158,6 +158,17 @@ Text starting with `stateDiagram-v2` (or `stateDiagram`) draws state boxes and t
 
 `diagram --budget NAME` refuses text over a budget before laying it out, with the usual error and exit status 1. A budget limits the text's size and its statements, each a line with text that is not a `%%` comment. `default` takes 16 MiB, the limit every input already has, and 65,536 statements. `strict` takes 64 KiB and 1,024 statements and suits untrusted text, such as a model's output as it streams in. The size is checked before any line is parsed, and statements are counted only up to the first one over, which the error names by line. With `--best-effort`, text over the budget is refused, not trimmed to a prefix. With `--markdown`, the budget applies to the whole document. The MCP server's `diagram` tool takes the same `budget` argument.
 
+For a railroad diagram, put the header on its own line. End each grammar rule with a semicolon.
+
+| Header | Example rule | What the track shows |
+| --- | --- | --- |
+| `railroad-beta` or `railroad` | `sign = choice(terminal("+"), terminal("-"));` | Separate paths for the 2 signs |
+| `railroad-ebnf-beta` | `number = sign?, digit+;` | An optional sign followed by one or more digits |
+| `railroad-abnf-beta` | `pin = 4DIGIT;` | The labels `<repeat 4>` and `<end>` enclose the repeated digit |
+| `railroad-peg-beta` | `item <- !"end" .;` | The labels `<!>` and `<end>` enclose the negative lookahead before the wildcard |
+
+In EBNF, `x?` makes `x` optional. The space in `x ?label?` starts a separate special sequence after `x`. The renderer refuses counted EBNF repetitions such as `3 * digit`.
+
 The browser editor's Tables, trees and diagrams panel draws the same output from typed or pasted text and keeps it as an art stamp to place.
 
 `play` requires a terminal and refuses redirected stdout. It uses ANSI clear/cursor commands solely to update terminal text. It does not put those codes in the project or any text export. It plays the requested number of cycles; the project's loop setting controls the browser and standalone player. Unsupported media and malformed input fail visibly.
