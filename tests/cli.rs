@@ -1617,7 +1617,7 @@ fn diagram_lays_out_a_mermaid_flowchart_from_a_file_or_stdin() {
     );
     refused(
         &cli_stdin(&["diagram", "-"], b"unknownDiagram\n"),
-        "Line 1: a Mermaid diagram starts with flowchart, graph, sequenceDiagram, stateDiagram-v2, classDiagram, erDiagram, gantt, pie, gitGraph, timeline, journey, mindmap, block, architecture-beta, quadrantChart, xychart-beta, kanban, treemap-beta, packet-beta, treeView-beta, sankey-beta, info, radar-beta, requirementDiagram, ishikawa-beta, venn-beta, cynefin-beta, wardley-beta, C4Context, usecase-beta, eventmodeling, swimlane-beta or agentflow",
+        "Line 1: a Mermaid diagram starts with flowchart, graph, sequenceDiagram, stateDiagram-v2, classDiagram, erDiagram, gantt, pie, gitGraph, timeline, journey, mindmap, block, architecture-beta, quadrantChart, xychart-beta, kanban, treemap-beta, packet-beta, treeView-beta, sankey-beta, info, radar-beta, requirementDiagram, ishikawa-beta, venn-beta, cynefin-beta, wardley-beta, C4Context, usecase-beta, eventmodeling, swimlane-beta, agentflow or zenuml",
     );
     let quadrant = cli_stdin(
         &["diagram", "-"],
@@ -2374,6 +2374,7 @@ fn diagram_capabilities_lists_the_dispatched_families_without_reading_input() {
         ("eventmodeling", &["eventmodeling"], "  tf 01 ui CartUI\n  tf 02 cmd AddItem"),
         ("swimlane", &["swimlane-beta", "swimlane"], "  subgraph A\n    N1[Step]\n  end"),
         ("agentflow", &["agentflow", "agentflow-beta"], "  a[\"Step\"]@{ shape: task }"),
+        ("zenuml", &["zenuml"], "  Alice->Bob: Hi"),
     ];
     let families = json["families"].as_array().unwrap();
     assert_eq!(families.len(), EXPECTED.len());

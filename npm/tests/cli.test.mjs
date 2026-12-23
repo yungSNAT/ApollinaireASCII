@@ -33,7 +33,7 @@ test('loadWasm loads built bundle, caches it and fails clearly if missing', asyn
   const second = await loadWasm();
   assert.equal(first, second);
   const caps = JSON.parse(first.diagram_capabilities());
-  assert.equal(caps.families.length, 32);
+  assert.equal(caps.families.length, 33);
 
   const emptyDir = fs.mkdtempSync(path.join(os.tmpdir(), 'apollinaire-no-wasm-'));
   try {
@@ -153,7 +153,7 @@ test('runCli covers help, version, capabilities and CLI validation errors', asyn
 
   const capsIo = capture();
   assert.equal(await runCli(['diagram', '--capabilities'], capsIo), 0);
-  assert.equal(JSON.parse(capsIo.out).families.length, 32);
+  assert.equal(JSON.parse(capsIo.out).families.length, 33);
 
   const badCaps = capture();
   assert.equal(await runCli(['diagram', '--capabilities', '-o', 'x.txt'], badCaps), 1);
@@ -279,6 +279,7 @@ test('bin/apollinaire.mjs matches native apollinaire diagram output and errors b
     { name: 'eventmodeling', args: ['diagram', '-'], input: 'eventmodeling\n  tf 01 ui CartUI\n  tf 02 cmd AddItem\n  tf 03 evt ItemAdded\n' },
     { name: 'swimlane', args: ['diagram', '-'], input: 'swimlane-beta LR\n  subgraph Customer\n    Browse[Browse]\n  end\n  subgraph Store\n    Ship[Ship]\n  end\n  Browse --> Ship\n' },
     { name: 'agentflow', args: ['diagram', '-'], input: 'agentflow TB\n  flow review["Review"]\n    diff["Diff"]@{ shape: task }\n    lint["Lint"]@{ shape: tool }\n    diff --> lint\n  end\n' },
+    { name: 'zenuml', args: ['diagram', '-'], input: 'zenuml\n  Alice->Bob: Hello\n' },
     { name: 'max-width', args: ['diagram', '-', '--max-width', '20'], input: 'graph LR\n  A[Alpha] --> B[Beta] --> C[Gamma]\n' },
     { name: 'markdown', args: ['diagram', '-', '--markdown'], input: '# Doc\n\n```mermaid\ngraph LR\n  A --> B\n```\n' },
     { name: 'best-effort', args: ['diagram', '-', '--best-effort'], input: 'graph LR\n  A[Start] --> B[Next]\n  B --> C[unterminated\n' },

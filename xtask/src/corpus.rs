@@ -58,6 +58,7 @@ const FAMILIES: &[(&str, &str)] = &[
     ("swimlane-beta", "swimlane"),
     ("agentflow", "agentflow"),
     ("agentflow-beta", "agentflow"),
+    ("zenuml", "zenuml"),
 ];
 
 /// How long one diagram may take before it counts as a hang.
