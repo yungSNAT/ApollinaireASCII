@@ -413,6 +413,21 @@ fn mermaid_help_and_stamps_follow_the_renderer() {
 }
 
 #[wasm_bindgen_test]
+fn making_a_stamp_with_stamp_art_chosen_enables_the_stamp_controls() {
+    blank(4, 2);
+    while enabled("delete-stamp") {
+        click("delete-stamp");
+    }
+    // Stamp art is not chosen the first time and already chosen the second.
+    for _ in 0..2 {
+        make_outline("tree", "|", "Reef");
+        assert!(enabled("art-stamp") && enabled("delete-stamp"));
+        click("delete-stamp");
+        assert!(!enabled("art-stamp") && !enabled("delete-stamp"));
+    }
+}
+
+#[wasm_bindgen_test]
 fn tables_and_trees_become_stamps_placed_by_keyboard() {
     blank(18, 7);
     make_outline("header", "|", "Item|Qty\nLobster|28");
