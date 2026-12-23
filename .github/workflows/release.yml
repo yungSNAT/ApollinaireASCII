@@ -22,6 +22,12 @@ on:
 permissions:
   contents: read
 
+# A newer commit on a pull request replaces its dry run. Tag and manual runs each get a group of
+# their own, so nothing cancels or queues a release.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   # A v* tag releases only a commit whose 'Checks and browser' run on a push to master passed, so a
   # stray or early tag publishes nothing to GitHub Releases or crates.io. Every other job needs it.
