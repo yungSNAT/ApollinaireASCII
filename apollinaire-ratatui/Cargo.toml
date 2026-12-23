@@ -1,6 +1,6 @@
 [package]
 name = "apollinaire-ratatui"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.99"
 license = "MIT"
@@ -11,7 +11,7 @@ categories = ["command-line-interface", "text-processing"]
 keywords = ["ascii", "figlet", "ratatui", "tui", "widget"]
 
 [dependencies]
-apollinaire-ascii = { path = "..", version = "0.11.0", default-features = false }
+apollinaire-ascii = { path = "..", version = "0.12.0", default-features = false }
 # Widget libraries depend on ratatui-core, the stable part of ratatui.
 ratatui-core = "0.1.2"
 
