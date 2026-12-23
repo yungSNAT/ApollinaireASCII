@@ -191,6 +191,7 @@ jobs:
         run: |
           cargo llvm-cov --locked --lcov --output-path coverage-rust.lcov
           cargo llvm-cov --locked --manifest-path xtask/Cargo.toml --lcov --output-path xtask.lcov
+          printf '\n' >> coverage-rust.lcov
           cat xtask.lcov >> coverage-rust.lcov
       # The shared coverage reader imports one artifact, coverage-rust. Include
       # the formula's Ruby line counts in it so formula-only changes are measured.
