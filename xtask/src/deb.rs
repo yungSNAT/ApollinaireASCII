@@ -151,17 +151,20 @@ pub(crate) mod unix {
         ] {
             install(&src.join(name), &doc.join(name), 0o644)?;
         }
-        install(&src.join("LICENSE.md"), &share.join(layout.licence), 0o644)?;
         // The dependency licence texts also sit with the licences, which an install that skips
         // documentation keeps; for the .deb this is the same file again.
         let licence_folder = Path::new(layout.licence)
             .parent()
             .expect("A file in a folder");
-        install(
-            &src.join("DEPENDENCY_NOTICES.txt"),
-            &share.join(licence_folder).join("DEPENDENCY_NOTICES.txt"),
-            0o644,
-        )?;
+        for (name, to) in [
+            ("LICENSE.md", Path::new(layout.licence)),
+            (
+                "DEPENDENCY_NOTICES.txt",
+                &licence_folder.join("DEPENDENCY_NOTICES.txt"),
+            ),
+        ] {
+            install(&src.join(name), &share.join(to), 0o644)?;
+        }
         copy_tree(&src.join("LICENSES"), &share.join(layout.licences))?;
         normalise(root)
     }
@@ -255,11 +258,7 @@ pub(crate) mod tests {
 
     pub(crate) fn output(command: &mut Command) -> String {
         let out = command.output().unwrap();
-        assert!(
-            out.status.success(),
-            "{}",
-            String::from_utf8_lossy(&out.stderr)
-        );
+        assert!(out.status.success(), "{out:?}");
         String::from_utf8(out.stdout).unwrap()
     }
 

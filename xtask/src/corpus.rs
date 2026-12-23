@@ -352,8 +352,8 @@ fn read_all(pipe: Option<impl Read + Send + 'static>) -> JoinHandle<Vec<u8>> {
     })
 }
 
-/// What `apollinaire diagram -` did with one diagram, stopping it at the hang limit.
-fn draw(apollinaire: &str, text: &str) -> Result<(Outcome, String), String> {
+/// What `apollinaire diagram -` did with one diagram, stopping it after `limit`.
+fn draw(apollinaire: &str, text: &str, limit: Duration) -> Result<(Outcome, String), String> {
     let mut child = Command::new(apollinaire)
         .args(["diagram", "-"])
         .stdin(Stdio::piped())
@@ -372,9 +372,9 @@ fn draw(apollinaire: &str, text: &str) -> Result<(Outcome, String), String> {
     let status = loop {
         if let Some(status) = child.try_wait().map_err(|error| error.to_string())? {
             // One that finished between the last poll and now, past the limit, still hung.
-            break (start.elapsed() <= HANG).then_some(status);
+            break (start.elapsed() <= limit).then_some(status);
         }
-        if start.elapsed() > HANG {
+        if start.elapsed() > limit {
             let _ = child.kill();
             let _ = child.wait();
             break None;
@@ -444,8 +444,8 @@ pub fn check(
 pub fn run(apollinaire: &str, mermaid: &Path) -> Result<(), String> {
     let diagrams = corpus(mermaid)?;
     let head = format!("Mermaid corpus at {}", commit(mermaid));
-    check(&diagrams, |text| draw(apollinaire, text), &mut io::stdout())
-        .map_err(|error| format!("{head}: {error}"))?;
+    let draw = |text: &str| draw(apollinaire, text, HANG);
+    check(&diagrams, draw, &mut io::stdout()).map_err(|error| format!("{head}: {error}"))?;
     println!("{head}: passed");
     Ok(())
 }
