@@ -280,6 +280,8 @@ test('bin/apollinaire.mjs matches native apollinaire diagram output and errors b
     { name: 'swimlane', args: ['diagram', '-'], input: 'swimlane-beta LR\n  subgraph Customer\n    Browse[Browse]\n  end\n  subgraph Store\n    Ship[Ship]\n  end\n  Browse --> Ship\n' },
     { name: 'agentflow', args: ['diagram', '-'], input: 'agentflow TB\n  flow review["Review"]\n    diff["Diff"]@{ shape: task }\n    lint["Lint"]@{ shape: tool }\n    diff --> lint\n  end\n' },
     { name: 'railroad-ir', args: ['diagram', '-'], input: 'railroad-beta\n  number = sequence(optional(terminal("+")), nonterminal("digit")) ;\n' },
+    { name: 'railroad-choice', args: ['diagram', '-'], input: 'railroad-beta\n  sign = choice(terminal("+"), terminal("-")) ;\n' },
+    { name: 'railroad', args: ['diagram', '-'], input: 'railroad-ebnf-beta\n  sign = "+" | "-" ;\n' },
     { name: 'zenuml', args: ['diagram', '-'], input: 'zenuml\n  Alice->Bob: Hello\n' },
     { name: 'max-width', args: ['diagram', '-', '--max-width', '20'], input: 'graph LR\n  A[Alpha] --> B[Beta] --> C[Gamma]\n' },
     { name: 'markdown', args: ['diagram', '-', '--markdown'], input: '# Doc\n\n```mermaid\ngraph LR\n  A --> B\n```\n' },
