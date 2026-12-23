@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: MIT
 
 //! Integration tests for `apollinaire claude-hook` manifests, formatting, containment and I/O limits.
-#![cfg(feature = "cli")]
 
 mod harness;
 mod io;

@@ -52,7 +52,7 @@ is_safe_path() {
   return 0
 }
 
-# README.md is verified by tests/readme.rs, web/THIRD_PARTY_NOTICES.txt by
+# README.md is verified by tests/integration/readme.rs, web/THIRD_PARTY_NOTICES.txt by
 # tests/notices.rs, Formula/ by the homebrew job, and .github/scripts/ by CI,
 # so they all stay out of this allowlist.
 is_allowed_doc() {
@@ -99,6 +99,25 @@ classify_stream() {
   echo "false"
 }
 
+classify_formula() {
+  local list_file="$1"
+  local files=0
+  local path
+  local LC_ALL=C
+  while IFS= read -r -d '' path; do
+    files=$((files + 1))
+    if ! is_safe_path "$path" || [[ "$path" == Formula/* || "$path" == ".github/workflows/checks.yml" ]]; then
+      echo "true"
+      return 0
+    fi
+  done < "$list_file"
+  if [[ "$files" -eq 0 ]]; then
+    echo "true"
+    return 0
+  fi
+  echo "false"
+}
+
 TMP_DIFF=""
 cleanup_tmp() {
   if [[ -n "$TMP_DIFF" ]]; then
@@ -110,16 +129,25 @@ cleanup_tmp() {
 main() {
   local out="${GITHUB_OUTPUT:?GITHUB_OUTPUT must be set}"
   if [[ "${EVENT_NAME:-}" != "pull_request" || "${CHECKOUT_OUTCOME:-}" != "success" ]]; then
-    echo "code=true" >> "$out"
+    {
+      echo "code=true"
+      echo "formula=true"
+    } >> "$out"
     return 0
   fi
   TMP_DIFF="$(mktemp)"
   trap cleanup_tmp RETURN
   if ! collect_diff "$TMP_DIFF"; then
-    echo "code=true" >> "$out"
+    {
+      echo "code=true"
+      echo "formula=true"
+    } >> "$out"
     return 0
   fi
-  echo "code=$(classify_stream "$TMP_DIFF")" >> "$out"
+  {
+    echo "code=$(classify_stream "$TMP_DIFF")"
+    echo "formula=$(classify_formula "$TMP_DIFF")"
+  } >> "$out"
 }
 
 if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then

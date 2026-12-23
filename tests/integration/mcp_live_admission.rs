@@ -2,9 +2,8 @@
 // SPDX-License-Identifier: MIT
 
 //! `apollinaire mcp --live`: the bridge's admission of editors, and of connections that are not.
-#![cfg(feature = "cli")]
 
-mod live;
+use crate::live;
 
 use live::{EDITOR, Session, answer, closed, editor, open};
 use serde_json::json;

@@ -3,7 +3,7 @@
 
 //! Named elements in project files: version 4, its limits and the documented example.
 
-mod element_support;
+use crate::element_support;
 
 use element_support::*;
 

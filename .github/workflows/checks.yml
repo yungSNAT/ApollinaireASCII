@@ -34,6 +34,7 @@ jobs:
         shell: bash
     outputs:
       code: ${{ steps.detect.outputs.code }}
+      formula: ${{ steps.detect.outputs.formula }}
     steps:
       - name: Check out repository for pull request diff
         id: checkout
@@ -53,7 +54,10 @@ jobs:
         run: |
           set -euo pipefail
           if [ "$EVENT_NAME" != "pull_request" ] || [ "$CHECKOUT_OUTCOME" != "success" ]; then
-            echo "code=true" >> "$GITHUB_OUTPUT"
+            {
+              echo "code=true"
+              echo "formula=true"
+            } >> "$GITHUB_OUTPUT"
             exit 0
           fi
           # Execute only the trusted base-branch classifier; if the base lacks it
@@ -63,23 +67,35 @@ jobs:
             base_ref="HEAD^1"
             if ! git diff --quiet HEAD^1 HEAD -- "$script_path" 2>/dev/null ||
                ! git diff --quiet HEAD^1...HEAD^2 -- "$script_path" 2>/dev/null; then
-              echo "code=true" >> "$GITHUB_OUTPUT"
+              {
+                echo "code=true"
+                echo "formula=true"
+              } >> "$GITHUB_OUTPUT"
               exit 0
             fi
           elif [ -n "$BASE_SHA" ] && [ -n "$HEAD_SHA" ]; then
             base_ref="$BASE_SHA"
             if ! git diff --quiet "${BASE_SHA}...${HEAD_SHA}" -- "$script_path" 2>/dev/null; then
-              echo "code=true" >> "$GITHUB_OUTPUT"
+              {
+                echo "code=true"
+                echo "formula=true"
+              } >> "$GITHUB_OUTPUT"
               exit 0
             fi
           else
-            echo "code=true" >> "$GITHUB_OUTPUT"
+            {
+              echo "code=true"
+              echo "formula=true"
+            } >> "$GITHUB_OUTPUT"
             exit 0
           fi
           base_script="$(mktemp)"
           trap 'rm -f "$base_script"' EXIT
           if ! git show "${base_ref}:${script_path}" > "$base_script" 2>/dev/null || [ ! -s "$base_script" ]; then
-            echo "code=true" >> "$GITHUB_OUTPUT"
+            {
+              echo "code=true"
+              echo "formula=true"
+            } >> "$GITHUB_OUTPUT"
             exit 0
           fi
           bash "$base_script"
@@ -141,11 +157,26 @@ jobs:
         with:
           tool: cargo-llvm-cov@0.9.4
           fallback: none
-      # The CLI tests parse the completions in each shell, render the manual page with man and
-      # convert videos with ffmpeg.
-      - name: Install zsh, fish, man and ffmpeg
+      # The CLI tests parse the completions in each shell, render the manual page with man,
+      # convert videos with ffmpeg, and xtask tests .rpm packaging with rpmbuild.
+      - name: Install zsh, fish, man, ffmpeg and rpm
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends zsh fish man-db ffmpeg
+        run: |
+          set -euo pipefail
+          install_pkgs() {
+            timeout -k 15s 180s sudo apt-get update &&
+              timeout -k 15s 180s sudo apt-get install -y --no-install-recommends zsh fish man-db ffmpeg rpm
+          }
+          if ! install_pkgs; then
+            echo "::warning::apt-get failed or timed out; recovering dpkg and switching Azure mirror to archive.ubuntu.com"
+            sudo dpkg --configure -a || true
+            for f in /etc/apt/sources.list /etc/apt/sources.list.d/* /etc/apt/apt-mirrors.txt; do
+              if [ -f "$f" ]; then
+                sudo sed -i -E 's|https?://azure\.archive\.ubuntu\.com/ubuntu|http://archive.ubuntu.com/ubuntu|g' "$f"
+              fi
+            done
+            install_pkgs
+          fi
       - name: Lint and test the docs-only CI classifier
         if: runner.os == 'Linux'
         run: |
@@ -213,18 +244,23 @@ jobs:
           awk -F'[:,]' '/^SF:/ { file = substr($0, 4) }
             /^DA:/ { lines++; if ($3 == 0) { print file ":" $2; missed = 1 } }
             END { exit missed || !lines }' coverage-rust.lcov
-      - run: cargo build --locked --release
+      # Scope release profile overrides to release-build steps so rust-cache keys stay aligned with master.
+      - env:
+          CARGO_PROFILE_RELEASE_LTO: ${{ github.event_name == 'pull_request' && 'thin' || 'true' }}
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: ${{ github.event_name == 'pull_request' && '16' || '1' }}
+        run: cargo build --locked --release
       # `apollinaire edit` in a real Windows pseudo console: typing, function keys, mouse
       # drawing, frames, playback, save and quit, with the release build.
       - name: Terminal editor in a Windows pseudo console
         if: runner.os == 'Windows'
+        env:
+          CARGO_PROFILE_RELEASE_LTO: ${{ github.event_name == 'pull_request' && 'thin' || 'true' }}
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: ${{ github.event_name == 'pull_request' && '16' || '1' }}
         run: cargo test --locked --release --test conpty -- --ignored --nocapture the_editor_works
       # The release packaging and benchmark tools, a separate crate with its own lockfile.
       - name: xtask
         if: runner.os == 'Linux'
         run: |
-          # rpmbuild and rpm, for the .rpm packaging test.
-          sudo apt-get update && sudo apt-get install -y rpm
           cargo fmt --check --manifest-path xtask/Cargo.toml
           cargo clippy --locked --manifest-path xtask/Cargo.toml --all-targets -- -D warnings
           cargo test --locked --manifest-path xtask/Cargo.toml
@@ -395,17 +431,18 @@ jobs:
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
-          package-manager-cache: false
+          cache: npm
+          cache-dependency-path: tests/code_exports/package-lock.json
       - if: matrix.os == 'ubuntu-latest'
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: 1.4.4
-          no-cache: true
       - if: matrix.os == 'ubuntu-latest'
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: tests/code_exports/go/go.mod
-          cache: false
+          cache: true
+          cache-dependency-path: tests/code_exports/go/go.sum
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: 10.0.x
@@ -560,7 +597,7 @@ jobs:
   # release's formula, install the release it names and run the formula's test.
   homebrew:
     needs: [changes]
-    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.code != 'false') }}
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.formula != 'false') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -623,7 +660,10 @@ jobs:
       # covers the whole suite, which now includes timed video conversions.
       - name: Editor tests in headless Chrome
         run: CHROMEDRIVER="$CHROMEWEBDRIVER/chromedriver" WASM_BINDGEN_TEST_TIMEOUT=180 cargo test-editor
-      - run: cargo build --locked --release --target wasm32-unknown-unknown --no-default-features --features web
+      - env:
+          CARGO_PROFILE_RELEASE_LTO: ${{ github.event_name == 'pull_request' && 'thin' || 'true' }}
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: ${{ github.event_name == 'pull_request' && '16' || '1' }}
+        run: cargo build --locked --release --target wasm32-unknown-unknown --no-default-features --features web
       - run: wasm-bindgen target/wasm32-unknown-unknown/release/apollinaire_ascii.wasm --target web --out-dir web/pkg --out-name apollinaire_ascii
       # -O3 rather than -Os or -Oz: it favours conversion speed over a few more kilobytes.
       - run: wasm-opt -O3 web/pkg/apollinaire_ascii_bg.wasm -o web/pkg/apollinaire_ascii_bg.wasm
@@ -633,10 +673,16 @@ jobs:
         run: CHROMEDRIVER="$CHROMEWEBDRIVER/chromedriver" cargo test --locked --test editor_keyboard -- --ignored
       # Every effect through the release CLI; a failed run or a byte outside 32 to 126 stops the deploy.
       - name: Render the effect showroom
+        env:
+          CARGO_PROFILE_RELEASE_LTO: ${{ github.event_name == 'pull_request' && 'thin' || 'true' }}
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: ${{ github.event_name == 'pull_request' && '16' || '1' }}
         run: |
           APOLLINAIRE_SHOWROOM=web/showroom cargo test --locked --release --test showroom
           test -s web/showroom/index.html
       - name: Build and verify the local npm WASM diagram CLI
+        env:
+          CARGO_PROFILE_RELEASE_LTO: ${{ github.event_name == 'pull_request' && 'thin' || 'true' }}
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: ${{ github.event_name == 'pull_request' && '16' || '1' }}
         run: |
           set -euo pipefail
           cargo build --locked --release --target wasm32-unknown-unknown --no-default-features --features wasm-cli

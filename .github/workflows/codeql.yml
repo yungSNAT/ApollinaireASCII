@@ -5,6 +5,17 @@ on:
     branches: [master]
   pull_request:
     branches: [master]
+    paths-ignore:
+      - llms.txt
+      - SECURITY.md
+      - CONTRIBUTING.md
+      - AGENTS.md
+      - CITATION.cff
+      - NOTICE
+      - LICENSE.md
+      - THIRD_PARTY_NOTICES.md
+      - 'docs/**/*.md'
+      - '.github/assets/**/*.svg'
   schedule:
     - cron: "23 3 * * 1"
   workflow_dispatch:

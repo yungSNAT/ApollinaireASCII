@@ -63,7 +63,7 @@ fn flat(project: &Layered) -> String {
 
 #[test]
 fn a_real_image_keeps_its_layers_bottom_first_and_shows_the_bottom_through_transparent_cells() {
-    let project = read(include_bytes!("fixtures/rexpaint/mltest.xp")).unwrap();
+    let project = read(include_bytes!("../fixtures/rexpaint/mltest.xp")).unwrap();
     let names: Vec<_> = project.layers().iter().map(|l| l.name.as_str()).collect();
     assert_eq!(names, ["Layer 1", "Layer 2"]);
     assert!(project.layers().iter().all(|layer| layer.visible));

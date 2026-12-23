@@ -352,7 +352,7 @@ fn typed_punctuation_is_drawn_as_its_ascii() {
 
 #[test]
 fn a_font_saved_with_a_byte_order_mark_loads() {
-    let marked = format!("\u{feff}{}", include_str!("../src/fonts/big.flf"));
+    let marked = format!("\u{feff}{}", include_str!("../../src/fonts/big.flf"));
     lettering::validate_font(&marked).unwrap();
     let drawn = lettering::render_with("Hi", "big", Some(&marked), &Options::default());
     assert_eq!(
