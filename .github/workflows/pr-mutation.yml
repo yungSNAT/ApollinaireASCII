@@ -8,7 +8,7 @@ name: Pull request mutation
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
+    types: [opened, synchronize, reopened]
     paths:
       - '**/*.rs'
       - Cargo.toml
@@ -72,11 +72,26 @@ jobs:
       # with man and convert videos with ffmpeg.
       - name: Install zsh, fish, man and ffmpeg
         if: steps.diff.outputs.run == 'true'
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends zsh fish man-db ffmpeg
+        run: |
+          set -euo pipefail
+          install_pkgs() {
+            timeout -k 15s 180s sudo apt-get update &&
+              timeout -k 15s 180s sudo apt-get install -y --no-install-recommends zsh fish man-db ffmpeg
+          }
+          if ! install_pkgs; then
+            echo "::warning::apt-get failed or timed out; recovering dpkg and switching Azure mirror to archive.ubuntu.com"
+            sudo dpkg --configure -a || true
+            for f in /etc/apt/sources.list /etc/apt/sources.list.d/* /etc/apt/apt-mirrors.txt; do
+              if [ -f "$f" ]; then
+                sudo sed -i 's|azure\.archive\.ubuntu\.com/ubuntu|archive.ubuntu.com/ubuntu|g' "$f"
+              fi
+            done
+            install_pkgs
+          fi
       - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
         if: steps.diff.outputs.run == 'true'
         with:
-          tool: cargo-mutants@27.1.0
+          tool: cargo-mutants@27.1.0, cargo-nextest@0.9.154
           fallback: none
       # --in-place reuses one target directory for every mutant in this
       # disposable checkout. Exit codes: 0 every viable mutant caught, 2 missed,
@@ -86,6 +101,7 @@ jobs:
         run: |
           set -euo pipefail
           [[ $(cargo mutants --version) == "cargo-mutants 27.1.0" ]] || exit 1
+          [[ $(cargo nextest --version) == cargo-nextest\ 0.9.154* ]] || exit 1
           # Code inside #[cfg(windows)] items never compiles on Linux, so its
           # mutants would all be reported as missed. Only exclude whole modules
           # or unambiguous names. Line numbers move when a pull request edits
@@ -95,7 +111,9 @@ jobs:
             -E '^src/claude_hook/safe_io\.rs:.*(replace | in )strip_prefix_win_ci( |$)'
           )
           code=0
-          timeout -k 30s 38m cargo mutants --no-config --no-shuffle --in-place \
+          # nextest runs test binaries in parallel without doctests; any mutant
+          # caught only by a doctest is conservatively reported as missed.
+          timeout -k 30s 38m cargo mutants --no-config --no-shuffle --in-place --test-tool nextest \
             --in-diff "$RUNNER_TEMP/pr.diff" --cargo-arg=--locked --timeout 90 "${skip[@]}" || code=$?
           {
             echo "## Mutation testing of changed lines"

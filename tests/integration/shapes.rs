@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 //! Shape-matched characters from pictures and GIFs.
-mod common;
+use crate::common;
 
 use apollinaire_ascii::{
     Glyphs, RenderOptions, decode_media_as, image_renderer::RAMPS, render_image, render_image_as,

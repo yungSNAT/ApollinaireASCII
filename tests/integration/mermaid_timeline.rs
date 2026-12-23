@@ -1,7 +1,7 @@
 // Copyright 2026 Ryan Duguid
 // SPDX-License-Identifier: MIT
 
-mod mermaid_support;
+use crate::mermaid_support;
 
 use apollinaire_ascii::diagram::{mermaid, mermaid_with_max_width, timeline};
 

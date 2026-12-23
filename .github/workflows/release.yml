@@ -6,10 +6,17 @@ on:
   # A dry run: a pull request that changes this workflow or its packaging scripts, or a manual run,
   # builds every archive, Debian and RPM package, manifest and the crate as a tag would, named for the
   # Cargo.toml version. Only a tag publishes, attests or asks crates.io for a token.
+  # Restrict xtask PR dry-runs to packaging modules; checks.yml compiles and tests all of xtask.
   pull_request:
     paths:
       - .github/workflows/release.yml
-      - xtask/**
+      - xtask/Cargo.toml
+      - xtask/Cargo.lock
+      - xtask/src/main.rs
+      - xtask/src/deb.rs
+      - xtask/src/rpm.rs
+      - xtask/src/manifests.rs
+      - xtask/src/shared.rs
   workflow_dispatch:
 
 permissions:

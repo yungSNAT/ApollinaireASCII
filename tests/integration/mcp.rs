@@ -2,9 +2,8 @@
 // SPDX-License-Identifier: MIT
 
 //! `apollinaire mcp`, driven over stdio as an agent's client would.
-#![cfg(feature = "cli")]
 
-mod cli_support;
+use crate::cli_support;
 
 use base64::Engine;
 use cli_support::cli_stdin as cli;

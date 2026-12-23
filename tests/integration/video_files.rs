@@ -4,8 +4,7 @@
 //! Video files in `apollinaire image`, decoded by ffmpeg. The tests that run ffmpeg need it on
 //! PATH: CI installs it on Linux and fails without it; elsewhere they are skipped.
 
-#![cfg(feature = "cli")]
-mod cli_support;
+use crate::cli_support;
 use cli_support::cli;
 use std::process::{Command, Output};
 
