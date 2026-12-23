@@ -169,7 +169,7 @@ For a railroad diagram, put the header on its own line. End each grammar rule wi
 
 In EBNF, `x?` makes `x` optional. The space in `x ?label?` starts a separate special sequence after `x`. The renderer refuses counted EBNF repetitions such as `3 * digit`.
 
-The browser editor's Tables, trees and diagrams panel draws the same output from typed or pasted text and keeps it as an art stamp to place.
+In the browser editor, open **Tables, trees and diagrams** and type or paste your text. For a diagram, choose **Mermaid diagram** under **Draw as**. Open **Supported Mermaid headers** to check the first line. Select **Make stamp**, then place the drawing on the canvas with the pointer or keyboard.
 
 `play` requires a terminal and refuses redirected stdout. It uses ANSI clear/cursor commands solely to update terminal text. It does not put those codes in the project or any text export. It plays the requested number of cycles; the project's loop setting controls the browser and standalone player. Unsupported media and malformed input fail visibly.
 

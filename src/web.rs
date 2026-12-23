@@ -523,8 +523,7 @@ pub fn start() -> std::result::Result<(), JsValue> {
         })?;
     }
     draw::listen_all()?;
-    fill_effects().map_err(|e| JsValue::from_str(&e))?;
-    fill_art("").map_err(|e| JsValue::from_str(&e))?;
+    fill_catalogues().map_err(|e| JsValue::from_str(&e))?;
     listen("art-search", "input", move |_| {
         report(input("art-search").and_then(|search| fill_art(&search.value())))
     })?;
@@ -1117,14 +1116,24 @@ fn element(tag: &str, text: &str) -> Result<Element> {
     element.set_text_content(Some(text));
     Ok(element)
 }
-fn fill_effects() -> Result<()> {
+fn fill_catalogues() -> Result<()> {
     let list = node::<Element>("effect")?;
     for name in effects::EFFECTS {
         let option = element("option", name)?;
         list.append_child(&option)
             .map_err(|_| "Cannot list effects")?;
     }
-    Ok(())
+    let headers = node::<Element>("mermaid-headers")?;
+    let names = crate::diagram::mermaid_families().flat_map(|(_, names)| names);
+    for name in names {
+        let separator = if headers.has_child_nodes() { ", " } else { "" };
+        let code = element("code", name)?;
+        headers
+            .append_with_str_1(separator)
+            .and_then(|()| headers.append_with_node_1(&code))
+            .map_err(|_| "Cannot list Mermaid headers")?;
+    }
+    fill_art("")
 }
 /// Rebuild the artwork list, grouped by category, from the pieces matching `query`.
 fn fill_art(query: &str) -> Result<()> {
