@@ -93,6 +93,24 @@ fn respects_dialect_specific_tokens() {
 }
 
 #[test]
+fn peg_lookahead_and_groups_share_the_parser_depth_limit() {
+    // Parentheses count during parsing but disappear from the finished expression.
+    let rule = |n| {
+        format!(
+            "railroad-peg-beta\na <- &{}x{};",
+            "(".repeat(n),
+            ")".repeat(n)
+        )
+    };
+    assert!(railroad(&rule(MAX_DEPTH - 2)).is_ok());
+    assert!(
+        railroad(&rule(MAX_DEPTH - 1))
+            .unwrap_err()
+            .contains("nesting")
+    );
+}
+
+#[test]
 fn abnf_percent_values_only_support_numeric_codes() {
     for code in [
         "%s\"GET\"",
