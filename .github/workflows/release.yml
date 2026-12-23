@@ -22,9 +22,10 @@ on:
 permissions:
   contents: read
 
-# A newer commit on a pull request replaces its dry run. A tag's release is never cancelled.
+# A newer commit on a pull request replaces its dry run. Tag and manual runs each get a group of
+# their own, so nothing cancels or queues a release.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
