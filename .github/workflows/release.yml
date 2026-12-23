@@ -299,9 +299,9 @@ jobs:
         id: ratatui
         run: |
           read -r version library < <(cargo metadata --locked --no-deps --format-version 1 --manifest-path apollinaire-ratatui/Cargo.toml |
-            jq -r '.packages[0] | "\(.version) \(.dependencies[] | select(.name == "apollinaire-ascii") | .req)"')
+            jq -r '.packages[0] | "\(.version) \(.dependencies[] | select(.name == "apollinaire-ascii" and .kind == null) | .req)"')
           published=$(curl --fail --silent --show-error --retry 3 https://index.crates.io/ap/ol/apollinaire-ratatui |
-            jq -r --arg version "$version" 'select(.vers == $version) | .deps[] | select(.name == "apollinaire-ascii") | .req')
+            jq -r --arg version "$version" 'select(.vers == $version) | .deps[] | select((.package // .name) == "apollinaire-ascii" and .kind == "normal") | .req')
           if [ -z "$published" ]; then
             echo "publish=true" >> "$GITHUB_OUTPUT"
           elif [ "$published" != "$library" ]; then
