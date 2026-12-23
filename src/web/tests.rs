@@ -362,6 +362,30 @@ fn mermaid_help_and_stamps_follow_the_renderer() {
             .copied()),
         "the help lists other headers than the renderer: {headers}"
     );
+    // However narrow the panel, each name stays on one line.
+    let list = element::<HtmlElement>("mermaid-headers");
+    let panels = [
+        element::<Element>("outline-panel"),
+        list.parent_element().unwrap(),
+    ];
+    for panel in &panels {
+        panel.set_attribute("open", "").unwrap();
+    }
+    list.set_attribute("style", "width:1px").unwrap();
+    let names = list.children();
+    for index in 0..names.length() {
+        let name = names.item(index).unwrap();
+        assert_eq!(
+            name.get_client_rects().length(),
+            1,
+            "{} is split or hidden",
+            name.text_content().unwrap()
+        );
+    }
+    list.remove_attribute("style").unwrap();
+    for panel in &panels {
+        panel.remove_attribute("open").unwrap();
+    }
     for (source, label) in [
         ("C4Context\nSystem(s, \"Shop\")", "Shop"),
         ("usecase-beta\nPay(\"Checkout\")", "Checkout"),

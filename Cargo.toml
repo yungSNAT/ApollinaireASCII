@@ -79,7 +79,7 @@ portable-pty = "0.9.0"
 
 [target.'cfg(target_arch = "wasm32")'.dev-dependencies]
 wasm-bindgen-test = "0.3.80"
-web-sys = { version = "0.3.107", features = ["PointerEventInit", "KeyboardEventInit", "ClipboardEventInit", "Selection", "DataTransferItemList", "DataTransferItem", "EventInit", "Response", "CssStyleDeclaration", "HtmlCollection"] }
+web-sys = { version = "0.3.107", features = ["PointerEventInit", "KeyboardEventInit", "ClipboardEventInit", "Selection", "DataTransferItemList", "DataTransferItem", "DomRectList", "EventInit", "Response", "CssStyleDeclaration", "HtmlCollection"] }
 
 [lints.rust]
 unsafe_code = "forbid"
