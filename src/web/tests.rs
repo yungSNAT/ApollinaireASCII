@@ -343,16 +343,94 @@ fn saved_art_stamps_preview_cancel_clip_and_commit_as_one_undo_step() {
     click("delete-stamp");
 }
 
+fn make_outline(kind: &str, separator: &str, text: &str) {
+    element::<HtmlTextAreaElement>("outline-text").set_value(text);
+    element::<HtmlSelectElement>("outline-kind").set_value(kind);
+    element::<HtmlSelectElement>("outline-separator").set_value(separator);
+    click("outline-stamp");
+}
+
+#[wasm_bindgen_test]
+fn mermaid_help_and_stamps_follow_the_renderer() {
+    blank(64, 24);
+    let headers = element::<Element>("mermaid-headers")
+        .text_content()
+        .unwrap();
+    assert!(
+        headers.split(", ").eq(crate::diagram::mermaid_families()
+            .flat_map(|(_, names)| names)
+            .copied()),
+        "the help lists other headers than the renderer: {headers}"
+    );
+    // However narrow the panel, each name stays on one line.
+    let list = element::<HtmlElement>("mermaid-headers");
+    let panels = [
+        element::<Element>("outline-panel"),
+        list.parent_element().unwrap(),
+    ];
+    for panel in &panels {
+        panel.set_attribute("open", "").unwrap();
+    }
+    list.set_attribute("style", "width:1px").unwrap();
+    let names = list.children();
+    for index in 0..names.length() {
+        let name = names.item(index).unwrap();
+        assert_eq!(
+            name.get_client_rects().length(),
+            1,
+            "{} is split or hidden",
+            name.text_content().unwrap()
+        );
+    }
+    list.remove_attribute("style").unwrap();
+    for panel in &panels {
+        panel.remove_attribute("open").unwrap();
+    }
+    for (source, label) in [
+        ("C4Context\nSystem(s, \"Shop\")", "Shop"),
+        ("usecase-beta\nPay(\"Checkout\")", "Checkout"),
+        ("wardley-beta\ncomponent Kettle [0.45, 0.35]", "Kettle"),
+        ("eventmodeling\ntf 01 ui Cart", "Cart"),
+        ("swimlane-beta LR\nsubgraph Store\nShip[Ship]\nend", "Ship"),
+        (
+            "agentflow TB\nflow review[\"Review\"]\na[\"Check\"]@{ shape: task }\nend",
+            "Check",
+        ),
+        ("zenuml\nAlice->Bob: Hello", "Hello"),
+        ("railroad-ebnf-beta\nsign = \"+\" | \"-\" ;", "sign:"),
+    ] {
+        make_outline("flowchart", "|", source);
+        assert!(
+            status().starts_with("Diagram saved as a stamp"),
+            "{source}: {}",
+            status()
+        );
+        drag(&[(0, 0)]);
+        assert!(art().contains(label), "{source}: {}", art());
+        click("undo");
+        click("delete-stamp");
+    }
+}
+
+#[wasm_bindgen_test]
+fn making_a_stamp_with_stamp_art_chosen_enables_the_stamp_controls() {
+    blank(4, 2);
+    while enabled("delete-stamp") {
+        click("delete-stamp");
+    }
+    // Stamp art is not chosen the first time and already chosen the second.
+    for _ in 0..2 {
+        make_outline("tree", "|", "Reef");
+        assert!(enabled("art-stamp") && enabled("delete-stamp"));
+        click("delete-stamp");
+        assert!(!enabled("art-stamp") && !enabled("delete-stamp"));
+    }
+}
+
 #[wasm_bindgen_test]
 fn tables_and_trees_become_stamps_placed_by_keyboard() {
     blank(18, 7);
-    let make = |kind: &str, separator: &str, text: &str| {
-        element::<HtmlTextAreaElement>("outline-text").set_value(text);
-        element::<HtmlSelectElement>("outline-kind").set_value(kind);
-        element::<HtmlSelectElement>("outline-separator").set_value(separator);
-        click("outline-stamp");
-    };
-    make("header", "|", "Item|Qty\nLobster|28");
+    make_outline("header", "|", "Item|Qty\nLobster|28");
     assert!(
         status().starts_with("Table saved as a stamp"),
         "{}",
@@ -377,7 +455,7 @@ fn tables_and_trees_become_stamps_placed_by_keyboard() {
     let blank_row = " ".repeat(18);
     let blank_row = blank_row.as_str();
     assert_eq!(art(), rows(&[&table[..], &[blank_row; 2]].concat()));
-    make("tree", "|", "Varrock\n  Palace");
+    make_outline("tree", "|", "Varrock\n  Palace");
     assert!(
         status().starts_with("Tree saved as a stamp"),
         "{}",
@@ -391,7 +469,7 @@ fn tables_and_trees_become_stamps_placed_by_keyboard() {
     click("undo");
     assert_eq!(art(), rows(&[&table[..], &[blank_row; 2]].concat()));
     let saved = element::<HtmlSelectElement>("art-stamp").child_element_count();
-    make("tree", "|", "a\n    b\n  c");
+    make_outline("tree", "|", "a\n    b\n  c");
     assert_eq!(
         status(),
         "Error: Line 3: its indentation matches no outer line"
@@ -401,7 +479,7 @@ fn tables_and_trees_become_stamps_placed_by_keyboard() {
         saved
     );
     blank(18, 7);
-    make(
+    make_outline(
         "flowchart",
         "|",
         "graph LR
@@ -422,7 +500,7 @@ fn tables_and_trees_become_stamps_placed_by_keyboard() {
     assert_eq!(art(), rows(&[&chart[..], &[blank_row; 4]].concat()));
     // The same choice reads a Mermaid sequence diagram.
     blank(12, 8);
-    make("flowchart", "|", "sequenceDiagram\n  A->>B: hi");
+    make_outline("flowchart", "|", "sequenceDiagram\n  A->>B: hi");
     assert!(
         status().starts_with("Diagram saved as a stamp"),
         "{}",

@@ -157,11 +157,17 @@
           <label for="outline-text">Table rows, tree outline or Mermaid diagram</label>
           <textarea id="outline-text" rows="5" wrap="off" spellcheck="false" autocomplete="off"></textarea>
           <div class="tool-options">
-            <div><label for="outline-kind">Draw as</label><select id="outline-kind"><option value="header">Table, header row ruled</option><option value="every">Table, every row ruled</option><option value="none">Table, no inner rules</option><option value="tree">Tree from indented lines</option><option value="flowchart">Mermaid diagram (flowchart, sequence, state, class or ER)</option></select></div>
+            <div><label for="outline-kind">Draw as</label><select id="outline-kind"><option value="header">Table, header row ruled</option><option value="every">Table, every row ruled</option><option value="none">Table, no inner rules</option><option value="tree">Tree from indented lines</option><option value="flowchart">Mermaid diagram</option></select></div>
             <div><label for="outline-separator">Table cell separator</label><select id="outline-separator"><option value="|">Vertical bar |</option><option value=",">Comma ,</option><option value="tab">Tab (pasted from a spreadsheet)</option></select></div>
           </div>
           <div class="actions"><button id="outline-stamp" type="button">Make stamp</button></div>
-          <p class="hint">A table takes one row per line, split into cells at the separator; quotes are not special. A tree takes one item per line, indented with spaces under its parent. A diagram takes Mermaid <code>flowchart</code>, <code>graph</code>, <code>sequenceDiagram</code>, <code>stateDiagram-v2</code>, <code>classDiagram</code>, <code>erDiagram</code>, <code>gantt</code>, <code>pie</code>, <code>gitGraph</code>, <code>timeline</code>, <code>journey</code>, <code>mindmap</code>, <code>block</code>, <code>block-beta</code> or <code>architecture-beta</code> text. Make stamp saves the drawing as an art stamp and chooses Stamp art, ready to place.</p>
+          <p class="hint">For a table, enter one row per line and separate cells with the chosen separator. Quotes are literal. For a tree, indent each child with spaces. For a diagram, paste Mermaid text starting with its header.</p>
+          <p class="hint">Make stamp saves the drawing and selects Stamp art so you can place it.</p>
+          <details>
+            <summary>Supported Mermaid headers</summary>
+            <p class="hint">Each diagram type supports a subset of Mermaid syntax.</p>
+            <p id="mermaid-headers" class="hint"></p>
+          </details>
         </details>
         <details id="layers-panel">
           <summary>Layers</summary>
