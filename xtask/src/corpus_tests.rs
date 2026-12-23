@@ -388,8 +388,12 @@ fn a_run_draws_the_whole_corpus_and_an_error_names_the_checkout() {
     fs::write(root.join("e2e/rendering/a.spec.js"), "t(`pie\n  a`);\n").unwrap();
     fs::write(pages.join("p.md"), "```mermaid\npie\n```\n").unwrap();
     assert_eq!(run(STUB, root), Ok(()));
-    let error = run("absent/apollinaire", root).unwrap_err();
     let checkout = format!("Mermaid corpus at {}: ", commit(root));
+    // The last diagram of the corpus, so a run that stopped short would pass.
+    fs::write(pages.join("p.md"), "```mermaid\npie fail\n```\n").unwrap();
+    let failed = format!("{checkout}apollinaire failed on the diagrams above");
+    assert_eq!(run(STUB, root), Err(failed));
+    let error = run("absent/apollinaire", root).unwrap_err();
     let reason = error.strip_prefix(&checkout).unwrap();
     assert!(reason.starts_with("Cannot run absent/apollinaire: "));
 }
