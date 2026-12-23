@@ -83,7 +83,7 @@ jobs:
             sudo dpkg --configure -a || true
             for f in /etc/apt/sources.list /etc/apt/sources.list.d/* /etc/apt/apt-mirrors.txt; do
               if [ -f "$f" ]; then
-                sudo sed -i -E 's|https?://azure\.archive\.ubuntu\.com/ubuntu|http://archive.ubuntu.com/ubuntu|g' "$f"
+                sudo sed -i 's|azure\.archive\.ubuntu\.com/ubuntu|archive.ubuntu.com/ubuntu|g' "$f"
               fi
             done
             install_pkgs
