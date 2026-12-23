@@ -35,6 +35,9 @@ const FAMILIES: &[(&str, &str)] = &[
     ("block-beta", "block"),
     ("block", "block"),
     ("architecture-beta", "architecture"),
+    ("quadrantChart", "quadrant"),
+    ("xychart-beta", "xychart"),
+    ("xychart", "xychart"),
     ("kanban", "kanban"),
     ("treemap-beta", "treemap"),
     ("treemap", "treemap"),
@@ -42,6 +45,7 @@ const FAMILIES: &[(&str, &str)] = &[
     ("packet", "packet"),
     ("treeView-beta", "treeView"),
     ("sankey-beta", "sankey"),
+    ("info", "info"),
     ("radar-beta", "radar"),
     ("requirementDiagram", "requirement"),
     ("ishikawa-beta", "ishikawa"),
@@ -96,8 +100,16 @@ pub enum Outcome {
 /// The family a diagram's first statement names, after front matter, blank lines and `%%`
 /// comments and directives, or `None` for one apollinaire does not draw.
 pub fn family(text: &str) -> Option<&'static str> {
-    // Short forms are local aliases. Upstream examples use the beta headers.
+    // Local aliases count when present. Only require headers used in the pinned corpus.
     let word = match first_word(text)? {
+        "treeView" => "treeView-beta",
+        "sankey" => "sankey-beta",
+        "radar" => "radar-beta",
+        "ishikawa" => "ishikawa-beta",
+        "venn" => "venn-beta",
+        "cynefin" => "cynefin-beta",
+        "wardley" => "wardley-beta",
+        "usecase" => "usecase-beta",
         "railroad" => "railroad-beta",
         "swimlane" => "swimlane-beta",
         word => word,
@@ -165,7 +177,7 @@ pub fn template_literals(source: &str) -> Vec<(usize, String)> {
             (None, '\'' | '"') => quote = Some(c),
             (Some(q), _) if c == q => quote = None,
             (Some(_), '\\') => {
-                chars.next();
+                line += usize::from(chars.next() == Some('\n'));
             }
             (None, '`') => {
                 let (start, mut text, mut substituted) = (line, String::new(), false);
@@ -177,6 +189,7 @@ pub fn template_literals(source: &str) -> Vec<(usize, String)> {
                             Some('t') => text.push('\t'),
                             Some('r') => text.push('\r'),
                             Some('\n') => line += 1,
+                            Some('\r') if chars.next_if_eq(&'\n').is_some() => line += 1,
                             escaped => text.extend(escaped),
                         },
                         '$' if chars.peek() == Some(&'{') => {
