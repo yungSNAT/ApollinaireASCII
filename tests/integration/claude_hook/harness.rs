@@ -7,6 +7,7 @@ use std::{
     io::Write,
     path::{Path, PathBuf},
     process::{Command, Output, Stdio},
+    sync::atomic::{AtomicUsize, Ordering},
 };
 
 pub(super) const BIN: &str = env!("CARGO_BIN_EXE_apollinaire");
@@ -15,8 +16,14 @@ pub(super) struct Scratch(pub(super) PathBuf);
 
 impl Scratch {
     pub(super) fn new(name: &str) -> Self {
-        let dir =
-            std::env::temp_dir().join(format!("apollinaire-claude-{name}-{}", std::process::id()));
+        let dir = {
+            static NEXT: AtomicUsize = AtomicUsize::new(0);
+            std::env::temp_dir().join(format!(
+                "apollinaire-claude-{name}-{}-{}",
+                std::process::id(),
+                NEXT.fetch_add(1, Ordering::Relaxed)
+            ))
+        };
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         Self(dir)

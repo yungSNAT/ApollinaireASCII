@@ -3,7 +3,7 @@
 
 //! Named elements through the editor's side of `mcp --live`.
 
-mod element_support;
+use crate::element_support;
 
 use element_support::*;
 

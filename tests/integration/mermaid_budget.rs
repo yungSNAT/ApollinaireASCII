@@ -1,7 +1,7 @@
 // Copyright 2026 Ryan Duguid
 // SPDX-License-Identifier: MIT
 
-mod cli_support;
+use crate::cli_support;
 
 use apollinaire_ascii::diagram::{Budget, architecture, block};
 use cli_support::cli_stdin;

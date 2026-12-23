@@ -8,7 +8,7 @@ use apollinaire_ascii::{
 use image::{DynamicImage, Rgba, RgbaImage};
 use lettering::Alignment;
 
-mod common;
+use crate::common;
 
 fn ascii(frame: &Frame) {
     assert_eq!(frame.cells().len(), frame.width() * frame.height());
@@ -1188,7 +1188,7 @@ fn speech_bubbles_bound_the_message_before_wrapping_it() {
 fn served_pages_name_an_icon() {
     let icon = r#"<link rel="icon" href="data:,">"#;
     assert!(
-        include_str!("../web/index.html").contains(icon),
+        include_str!("../../web/index.html").contains(icon),
         "web/index.html"
     );
     let player = export::html(&Animation::still(Frame::from_text("a").unwrap()));

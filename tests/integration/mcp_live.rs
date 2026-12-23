@@ -3,9 +3,8 @@
 
 //! `apollinaire mcp --live`: an agent's client on stdio and a stand-in for the browser editor
 //! on the loopback WebSocket.
-#![cfg(feature = "cli")]
 
-mod live;
+use crate::live;
 
 use apollinaire_ascii::live_edit::SignIn;
 use live::{EDITOR, Session, answer, capable_editor, closed, current_editor, editor, open};

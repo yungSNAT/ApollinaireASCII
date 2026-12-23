@@ -8,8 +8,7 @@ use apollinaire_ascii::{
     thedraw::{self, Kind},
 };
 
-#[path = "common/tdf.rs"]
-mod tdf_fixture;
+use crate::tdf_fixture;
 
 use tdf_fixture::{MAGIC, file, font};
 
@@ -314,6 +313,7 @@ fn malformed_files_are_refused_with_a_reason_and_never_panic() {
 }
 
 #[test]
+#[cfg(feature = "cli")]
 fn the_cli_letters_with_a_tdf_font_and_picks_one_of_several() {
     use std::process::Command;
     let dir = std::env::temp_dir().join(format!("apollinaire-tdf-{}", std::process::id()));

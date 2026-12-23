@@ -1,9 +1,8 @@
 // Copyright 2026 Ryan Duguid
 // SPDX-License-Identifier: MIT
 
-#![cfg(feature = "cli")]
-mod cli_support;
-mod common;
+use crate::cli_support;
+use crate::common;
 #[cfg(target_os = "linux")]
 #[path = "cli/terminal_edit.rs"]
 mod terminal_edit;
@@ -2256,7 +2255,7 @@ fn binary_text_art_loads_by_name_and_bin_only_with_its_flag() {
 #[test]
 fn rexpaint_images_load_flattened_by_their_extension() {
     let dir = scratch("rexpaint");
-    let fixture = include_bytes!("fixtures/rexpaint/mltest.xp");
+    let fixture = include_bytes!("../fixtures/rexpaint/mltest.xp");
     for name in ["mltest.xp", "MLTEST.XP"] {
         let path = dir.join(name);
         std::fs::write(&path, fixture).unwrap();

@@ -5,7 +5,7 @@
 //! labels, edge labels, special characters and HTML entities, multi-line `<br>` labels, and
 //! whitespace handling.
 
-mod mermaid_support;
+use crate::mermaid_support;
 
 use apollinaire_ascii::diagram::{
     architecture, block, class_diagram, er_diagram, flowchart, mermaid, mermaid_with_max_width,
