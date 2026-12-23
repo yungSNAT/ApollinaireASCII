@@ -88,6 +88,25 @@ fn an_unknown_command_prints_the_usage_and_fails() {
 }
 
 #[test]
+fn a_missing_input_is_named() {
+    let fixture = Fixture::new("missing", &[]);
+    for (args, what) in [
+        (
+            ["manifests", "v0.5.0", "SUMS.txt", "out"].as_slice(),
+            "Cannot read SUMS.txt",
+        ),
+        (
+            &["mermaid-corpus", "bin/apo", "mermaid"],
+            "mermaid/e2e/diagrams",
+        ),
+    ] {
+        let (code, _, stderr) = fixture.xtask(args);
+        let error = format!("{what}: No such file or directory (os error 2)\n");
+        assert_eq!((code, stderr), (Some(1), error));
+    }
+}
+
+#[test]
 fn a_package_that_cannot_be_staged_names_what_failed() {
     let fixture = Fixture::new(
         "staging",

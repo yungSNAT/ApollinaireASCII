@@ -27,7 +27,7 @@ case "$name $1" in
   "gofmt -l") if [ -n "${STUB_GOFMT:-}" ]; then echo main.go; fi ;;
   "apollinaire import") : > "${@: -1}" ;;
   "apollinaire claude-hook")
-    if [ "$2" = "${STUB_SILENT_HOOK:-}" ]; then
+    if [ "$2" = "${STUB_SILENT_HOOK-unset}" ]; then
       :
     elif [ "$2" = "--markdown" ]; then
       printf '```text\n```\n'

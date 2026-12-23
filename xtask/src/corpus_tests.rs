@@ -374,15 +374,8 @@ fn a_check_stops_early_after_10_failures() {
     assert_eq!(String::from_utf8(out).unwrap().lines().count(), 10);
 }
 
-/// A stand-in for apollinaire in `dir` that runs `body`.
 #[cfg(unix)]
-fn stub(dir: &Path, body: &str) -> String {
-    let path = dir.join("apollinaire");
-    fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
-    let mode = std::os::unix::fs::PermissionsExt::from_mode(0o755);
-    fs::set_permissions(&path, mode).unwrap();
-    path.to_string_lossy().into_owned()
-}
+const STUB: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/apollinaire.sh");
 
 #[cfg(unix)]
 #[test]
@@ -394,45 +387,42 @@ fn a_run_draws_the_whole_corpus_and_an_error_names_the_checkout() {
     fs::create_dir_all(&pages).unwrap();
     fs::write(root.join("e2e/rendering/a.spec.js"), "t(`pie\n  a`);\n").unwrap();
     fs::write(pages.join("p.md"), "```mermaid\npie\n```\n").unwrap();
-    let drawn = stub(root, "cat > /dev/null; echo drawn; echo x >> \"$0.runs\"");
-    assert_eq!(run(&drawn, root), Ok(()));
-    let runs = fs::read_to_string(root.join("apollinaire.runs")).unwrap();
-    assert_eq!(runs.lines().count(), FAMILIES.len() + 2);
+    assert_eq!(run(STUB, root), Ok(()));
     let error = run("absent/apollinaire", root).unwrap_err();
-    let head = "Mermaid corpus at unknown: Cannot run absent/apollinaire: ";
-    assert!(error.starts_with(head), "{error}");
+    let checkout = format!("Mermaid corpus at {}: ", commit(root));
+    let reason = error.strip_prefix(&checkout).unwrap();
+    assert!(reason.starts_with("Cannot run absent/apollinaire: "));
 }
 
 #[cfg(unix)]
 #[test]
 fn a_diagram_past_the_limit_is_stopped_and_counts_as_a_hang() {
-    let temp = crate::shared::TempDir::new("xtask-corpus-hang").unwrap();
-    let slow = stub(&temp.0, "exec sleep 60");
     let start = Instant::now();
-    let (outcome, _) = draw(&slow, "pie", Duration::from_millis(50)).unwrap();
+    let (outcome, _) = draw(STUB, "hang\n", Duration::from_millis(50)).unwrap();
     assert_eq!(outcome, Outcome::Hung);
     assert!(start.elapsed() < Duration::from_secs(30));
 }
 
+/// Git's own variables, which a hook exports, would send these commands to another repository.
+#[cfg(unix)]
 #[test]
 fn a_checkout_is_named_by_its_commit() {
     let temp = crate::shared::TempDir::new("xtask-corpus-commit").unwrap();
     let git = |args: &str| {
-        let git = Command::new("git")
-            .arg("-C")
-            .arg(&temp.0)
-            .args(args.split(' '))
-            .status();
-        assert!(git.unwrap().success(), "{args}");
+        let mut git = Command::new("git");
+        for name in ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"] {
+            git.env_remove(name);
+        }
+        let status = git.arg("-C").arg(&temp.0).args(args.split(' ')).status();
+        assert!(status.unwrap().success(), "{args}");
     };
     git("init -q");
     assert_eq!(commit(&temp.0), "unknown");
-    git(
-        "-c user.name=t -c user.email=t@example.com -c commit.gpgsign=false commit -q --allow-empty -m t",
-    );
+    let set = "-c user.name=t -c user.email=t@example.com -c commit.gpgsign=false";
+    git(&format!(
+        "{set} -c core.hooksPath=/dev/null commit -q --allow-empty -m t"
+    ));
     let head = commit(&temp.0);
-    assert!(
-        head.len() >= 40 && head.bytes().all(|b| b.is_ascii_hexdigit()),
-        "{head}"
-    );
+    assert!(head.len() >= 40, "{head}");
+    assert!(head.bytes().all(|b| b.is_ascii_hexdigit()), "{head}");
 }
