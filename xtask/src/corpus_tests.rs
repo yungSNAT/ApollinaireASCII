@@ -13,12 +13,9 @@ fn a_family_is_named_by_the_first_statement_after_front_matter_and_comments() {
     assert_eq!(family("---\ntitle: x\n---\npie title Pets"), Some("pie"));
     assert_eq!(family("stateDiagram-v2\n[*] --> A"), Some("state"));
     assert_eq!(family("timeline\n  title T"), Some("timeline"));
+    assert_eq!(family("quadrantChart\n  title Priority"), Some("quadrant"));
+    assert_eq!(family("info showInfo"), Some("info"));
     assert_eq!(family("kanban\n  todo[To do]"), Some("kanban"));
-    assert_eq!(family("treeView-beta"), Some("treeView"));
-    for name in ["treemap", "packet"] {
-        assert_eq!(family(name), Some(name));
-        assert_eq!(family(&format!("{name}-beta")), Some(name));
-    }
     assert_eq!(family("sankey-beta\na,b,1"), Some("sankey"));
     assert_eq!(family("radar-beta\naxis A"), Some("radar"));
     assert_eq!(
@@ -42,6 +39,41 @@ fn a_family_is_named_by_the_first_statement_after_front_matter_and_comments() {
     );
     assert_eq!(family("agentflow TB\n  a[\"A\"]"), Some("agentflow"));
     assert_eq!(family("agentflow-beta TB\n  a[\"A\"]"), Some("agentflow"));
+    assert_eq!(family("zenuml\n  Alice->Bob: Hi"), Some("zenuml"));
+    assert_eq!(family("unknownDiagram\n  Event"), None);
+    // Mermaid trims the text first, so front matter may follow blank lines.
+    assert_eq!(family("\n  ---\ntitle: x\n---\npie"), Some("pie"));
+    assert_eq!(family("graphic"), None);
+    assert_eq!(family(""), None);
+}
+
+#[test]
+fn short_and_beta_headers_identify_the_same_family() {
+    for name in [
+        "block",
+        "xychart",
+        "treemap",
+        "packet",
+        "treeView",
+        "sankey",
+        "radar",
+        "ishikawa",
+        "venn",
+        "cynefin",
+        "wardley",
+        "usecase",
+        "railroad",
+        "swimlane",
+        "agentflow",
+    ] {
+        assert_eq!(family(name), Some(name));
+        assert_eq!(family(&format!("{name}-beta")), Some(name));
+    }
+    assert_eq!(family("architecture"), None);
+}
+
+#[test]
+fn railroad_dialects_share_one_family() {
     assert_eq!(
         family("railroad-beta\n  a = terminal(\"x\") ;"),
         Some("railroad")
@@ -62,21 +94,6 @@ fn a_family_is_named_by_the_first_statement_after_front_matter_and_comments() {
         family("railroad-peg-beta\n  a <- \"x\" ;"),
         Some("railroad")
     );
-    assert_eq!(family("zenuml\n  Alice->Bob: Hi"), Some("zenuml"));
-    assert_eq!(family("unknownDiagram\n  Event"), None);
-    // Mermaid trims the text first, so front matter may follow blank lines.
-    assert_eq!(
-        family(
-            "
-  ---
-title: x
----
-pie"
-        ),
-        Some("pie")
-    );
-    assert_eq!(family("graphic"), None);
-    assert_eq!(family(""), None);
 }
 
 #[test]
@@ -92,6 +109,17 @@ fn template_literals_skip_strings_comments_and_substitutions() {
             (9, "flowchart TB\n\tA${x}".to_owned())
         ]
     );
+}
+
+#[test]
+fn continued_strings_keep_diagram_text_and_source_lines() {
+    for eol in ["\n", "\r\n"] {
+        let source = format!("'a\\{eol}b';{eol}render(`graph TD\\{eol}\\rA`);{eol}render(`pie`);");
+        assert_eq!(
+            template_literals(&source),
+            [(3, "graph TD\rA".to_owned()), (5, "pie".to_owned())]
+        );
+    }
 }
 
 #[test]
