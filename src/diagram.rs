@@ -47,6 +47,7 @@ mod packet;
 mod pie;
 mod quadrant;
 mod radar;
+mod railroad;
 mod requirement;
 mod sankey;
 mod sequence;
@@ -84,6 +85,7 @@ pub use packet::packet;
 pub use pie::pie;
 pub use quadrant::quadrant_chart;
 pub use radar::radar;
+pub use railroad::railroad;
 pub use requirement::requirement_diagram;
 pub use sankey::sankey;
 pub use sequence::sequence;
@@ -104,8 +106,8 @@ pub use zenuml::zenuml;
 /// [`kanban`] board, [`treemap`], [`packet`] diagram, [`tree_view`], [`sankey`] diagram,
 /// [`info`] box, [`radar`] chart, [`requirement_diagram`], [`ishikawa`] fishbone, [`venn`]
 /// diagram, [`cynefin`] framework, [`wardley`] map, [`c4`] architecture diagram, [`usecase`]
-/// diagram, [`eventmodeling`] timeline, [`swimlane`] process diagram, [`agentflow`] workflow or
-/// [`zenuml`] sequence diagram, chosen by its first statement:
+/// diagram, [`eventmodeling`] timeline, [`swimlane`] process diagram, [`agentflow`] workflow,
+/// [`railroad`] syntax diagram or [`zenuml`] sequence diagram, chosen by its first statement:
 /// `flowchart` or `graph`, `sequenceDiagram`, `stateDiagram-v2` (or `stateDiagram`),
 /// `classDiagram`, `erDiagram`, `gantt`, `pie`, `gitGraph`, `timeline`, `journey`, `mindmap`,
 /// `block` (or `block-beta`), `architecture-beta`, `quadrantChart`, `xychart-beta` (or `xychart`),
@@ -114,7 +116,8 @@ pub use zenuml::zenuml;
 /// `requirementDiagram`, `ishikawa-beta` (or `ishikawa`), `venn-beta` (or `venn`),
 /// `cynefin-beta` (or `cynefin`), `wardley-beta` (or `wardley`), `C4Context` (`C4Container`,
 /// `C4Component`, `C4Dynamic`, `C4Deployment`), `usecase-beta` (or `usecase`), `eventmodeling`,
-/// `swimlane-beta` (or `swimlane`), `agentflow` (or `agentflow-beta`) or `zenuml`.
+/// `swimlane-beta` (or `swimlane`), `agentflow` (or `agentflow-beta`), `railroad-beta`
+/// (or `railroad`) or `zenuml`.
 ///
 /// ```
 /// use apollinaire_ascii::diagram::mermaid;
@@ -537,6 +540,7 @@ const FAMILIES: &[(&str, &[&str], Render)] = &[
     ("eventmodeling", &["eventmodeling"], eventmodeling::eventmodeling_fitted),
     ("swimlane", &["swimlane-beta", "swimlane"], swimlane::swimlane_fitted),
     ("agentflow", &["agentflow", "agentflow-beta"], agentflow::agentflow_fitted),
+    ("railroad", &["railroad-beta", "railroad"], railroad::railroad_fitted),
     ("zenuml", &["zenuml"], zenuml::zenuml_fitted),
 ];
 
@@ -551,7 +555,7 @@ pub fn mermaid_families() -> impl Iterator<Item = (&'static str, &'static [&'sta
     FAMILIES.iter().map(|&(name, words, _)| (name, words))
 }
 
-const KINDS: &str = "a Mermaid diagram starts with flowchart, graph, sequenceDiagram, stateDiagram-v2, classDiagram, erDiagram, gantt, pie, gitGraph, timeline, journey, mindmap, block, architecture-beta, quadrantChart, xychart-beta, kanban, treemap-beta, packet-beta, treeView-beta, sankey-beta, info, radar-beta, requirementDiagram, ishikawa-beta, venn-beta, cynefin-beta, wardley-beta, C4Context, usecase-beta, eventmodeling, swimlane-beta, agentflow or zenuml";
+const KINDS: &str = "a Mermaid diagram starts with flowchart, graph, sequenceDiagram, stateDiagram-v2, classDiagram, erDiagram, gantt, pie, gitGraph, timeline, journey, mindmap, block, architecture-beta, quadrantChart, xychart-beta, kanban, treemap-beta, packet-beta, treeView-beta, sankey-beta, info, radar-beta, requirementDiagram, ishikawa-beta, venn-beta, cynefin-beta, wardley-beta, C4Context, usecase-beta, eventmodeling, swimlane-beta, agentflow, railroad-beta or zenuml";
 
 pub(crate) fn mermaid_fitted(source: &str, max_width: Option<usize>) -> Result<crate::Frame> {
     if let Some(limit) = max_width {
@@ -729,6 +733,10 @@ pub(super) fn clean_quoted(number: usize, raw: &str) -> Result<String> {
 }
 
 fn decode(number: usize, text: &str) -> Result<String> {
+    decode_entities(text).map_err(|error| format!("Line {number}: {error}"))
+}
+
+fn decode_entities(text: &str) -> Result<String> {
     let mut decoded = String::with_capacity(text.len());
     let mut rest = text;
     while let Some(at) = rest.find('#') {
@@ -744,14 +752,12 @@ fn decode(number: usize, text: &str) -> Result<String> {
             None
         } else if hexadecimal {
             return Err(format!(
-                "Line {number}: write {code} in decimal; Mermaid draws no hexadecimal code as its character"
+                "write {code} in decimal; Mermaid draws no hexadecimal code as its character"
             ));
         } else if name.bytes().all(|b| b.is_ascii_digit()) {
             let character = name.parse::<u32>().ok().and_then(char::from_u32);
             Some(character.ok_or_else(|| {
-                format!(
-                    "Line {number}: remove {code}, which names no character (Mermaid draws U+FFFD)"
-                )
+                format!("remove {code}, which names no character (Mermaid draws U+FFFD)")
             })?)
         } else {
             let known = ENTITIES.iter().find(|e| e.0 == name);
@@ -762,7 +768,7 @@ fn decode(number: usize, text: &str) -> Result<String> {
             Some(character @ ' '..='~') => decoded.push(character),
             Some(_) => {
                 return Err(format!(
-                    "Line {number}: {code} is not an entity for a printable ASCII character"
+                    "{code} is not an entity for a printable ASCII character"
                 ));
             }
         }

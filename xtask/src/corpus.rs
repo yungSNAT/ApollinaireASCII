@@ -58,6 +58,7 @@ const FAMILIES: &[(&str, &str)] = &[
     ("swimlane-beta", "swimlane"),
     ("agentflow", "agentflow"),
     ("agentflow-beta", "agentflow"),
+    ("railroad-beta", "railroad"),
     ("zenuml", "zenuml"),
 ];
 
@@ -92,8 +93,9 @@ pub enum Outcome {
 /// The family a diagram's first statement names, after front matter, blank lines and `%%`
 /// comments and directives, or `None` for one apollinaire does not draw.
 pub fn family(text: &str) -> Option<&'static str> {
-    // The short form is a local alias. Upstream examples use the beta header.
+    // Short forms are local aliases. Upstream examples use the beta headers.
     let word = match first_word(text)? {
+        "railroad" => "railroad-beta",
         "swimlane" => "swimlane-beta",
         word => word,
     };
