@@ -346,13 +346,42 @@ fn covers_narrow_wrapping_fallbacks_and_exact_width_boundaries() {
     );
 
     let nested = mermaid_with_max_width(
-        "railroad\nr = optional(sequence(nonterminal('aa'), nonterminal('bb'), nonterminal('cc'))) ;",
-        22,
+        "railroad\nr = optional(sequence(choice(nonterminal('a'), nonterminal('b')), nonterminal('cc'), nonterminal('dd'))) ;",
+        26,
     )
     .unwrap();
     let nt = nested.text();
     assert!(
-        nested.width() <= 22 && nt.contains("->") && nt.contains(">-"),
+        nested.width() <= 26 && nt.contains("->") && nt.contains(">-"),
         "{nt}"
     );
+
+    // Ishikawa spine width boundary (`effect.len() + 6` vs `*`).
+    let bug = mermaid_with_max_width("ishikawa-beta\n  Bug", 20).unwrap();
+    assert!(
+        bug.text().contains("===========> [ Bug ]"),
+        "{}",
+        bug.text()
+    );
+
+    // Packet ruler marks and BITS_PER_ROW (`32`) width boundaries.
+    let pkt_src = "packet\n  0-15: \"Src\"\n  16-31: \"Dst\"";
+    let pkt_full = mermaid_with_max_width(pkt_src, 80).unwrap();
+    let full_ruler = pkt_full.text().lines().next().unwrap().to_owned();
+    assert!(
+        full_ruler.starts_with('0') && full_ruler.contains("31"),
+        "{full_ruler}"
+    );
+
+    let pkt_32 = mermaid_with_max_width(pkt_src, 32).unwrap();
+    let ruler_32 = pkt_32.text().lines().next().unwrap().to_owned();
+    assert!(
+        pkt_32.width() <= 32 && ruler_32.contains("30") && !ruler_32.contains("31"),
+        "{ruler_32}"
+    );
+
+    let pkt_40 = mermaid_with_max_width(pkt_src, 40).unwrap();
+    let ruler_40 = pkt_40.text().lines().next().unwrap().to_owned();
+    assert_eq!(pkt_40.width(), 33, "{}", pkt_40.text());
+    assert!(ruler_40.contains("31"), "{ruler_40}");
 }

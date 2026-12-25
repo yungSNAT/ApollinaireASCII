@@ -220,25 +220,21 @@ fn push_xy_row(lines: &mut Vec<String>, series: &[Series], idx: usize, lbl: &str
         wrapped_lbl[0],
         w = lay.label_w
     );
-    if inline.chars().count() <= lay.cap {
-        lines.push(inline);
-        for cont in &wrapped_lbl[1..] {
-            lines.push(format!("{cont:>w$} |", w = lay.label_w));
-        }
-        return;
-    }
-    lines.push(format!(
-        "{:>w$} | {bar_str}",
-        wrapped_lbl[0],
-        w = lay.label_w
-    ));
+    let inline_fits = inline.chars().count() <= lay.cap;
+    lines.push(if inline_fits {
+        inline
+    } else {
+        format!("{:>w$} | {bar_str}", wrapped_lbl[0], w = lay.label_w)
+    });
     for cont in &wrapped_lbl[1..] {
         lines.push(format!("{cont:>w$} |", w = lay.label_w));
     }
-    let indent = lay.label_w + 3;
-    let room = lay.cap - indent;
-    for part in super::graph::wrap_lines(&val_str, room) {
-        lines.push(format!("{:indent$}{part}", ""));
+    if !inline_fits {
+        let indent = lay.label_w + 3;
+        let room = lay.cap - indent;
+        for part in super::graph::wrap_lines(&val_str, room) {
+            lines.push(format!("{:indent$}{part}", ""));
+        }
     }
 }
 

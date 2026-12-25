@@ -139,9 +139,7 @@ fn draw(title: Option<&str>, fields: &[Field], max_width: Option<usize>) -> Resu
     };
     let row_w = bits_per_row * cols_per_bit + 1;
     let total_rows = (fields.iter().map(|f| f.end).max().unwrap_or(0) / bits_per_row) + 1;
-    let estimated = total_rows
-        .saturating_mul(2)
-        .saturating_add(usize::from(title.is_some()) + 2);
+    let estimated = total_rows.saturating_mul(2).saturating_add(2);
     if estimated > MAX_HEIGHT {
         return Err(format!(
             "The packet diagram exceeds the {MAX_HEIGHT}-row limit"
