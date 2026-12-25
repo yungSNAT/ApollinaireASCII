@@ -66,17 +66,38 @@ struct CauseNode {
     children: Vec<CauseNode>,
 }
 
-fn push_subcauses(children: &[CauseNode], prefix: &str, slash: char, out: &mut Vec<String>) {
+fn push_subcauses(
+    children: &[CauseNode],
+    prefix: &str,
+    slash: char,
+    cap: usize,
+    out: &mut Vec<String>,
+) {
     let last_idx = children.len().saturating_sub(1);
     for (idx, child) in children.iter().enumerate() {
-        out.push(format!("{prefix}{slash}-- {}", child.label));
+        let lead = format!("{prefix}{slash}-- ");
         let step = if idx == last_idx { "    " } else { "|   " };
         let next = format!("{prefix}{step}");
-        push_subcauses(&child.children, &next, slash, out);
+        if let Some(room) = cap
+            .checked_sub(lead.len())
+            .and_then(std::num::NonZeroUsize::new)
+        {
+            for (i, part) in super::graph::wrap_lines(&child.label, room.get())
+                .into_iter()
+                .enumerate()
+            {
+                let p = if i == 0 { &lead } else { &next };
+                out.push(format!("{p}{part}"));
+            }
+        } else {
+            super::push_wrapped(out, &format!("{lead}{}", child.label), cap);
+        }
+        push_subcauses(&child.children, &next, slash, cap, out);
     }
 }
 
 fn draw(effect: &str, causes: &[CauseNode], max_width: Option<usize>) -> Result<Frame> {
+    let cap = super::check_min_width(max_width, 5, "ishikawa diagram")?;
     let mut upper = Vec::new();
     let mut lower = Vec::new();
     for (idx, cause) in causes.iter().enumerate() {
@@ -88,19 +109,26 @@ fn draw(effect: &str, causes: &[CauseNode], max_width: Option<usize>) -> Result<
     }
     let mut lines = Vec::new();
     for cause in &upper {
-        lines.push(format!("[ {} ]", cause.label));
-        push_subcauses(&cause.children, "  ", '\\', &mut lines);
+        super::push_wrapped(&mut lines, &format!("[ {} ]", cause.label), cap);
+        push_subcauses(&cause.children, "  ", '\\', cap, &mut lines);
     }
     if !upper.is_empty() {
         lines.push("\\".into());
     }
-    lines.push(format!("{}> [ {effect} ]", "=".repeat(SPINE_WIDTH)));
+    let spine_w = SPINE_WIDTH
+        .min(cap.saturating_sub(effect.chars().count() + 6))
+        .max(1);
+    super::push_wrapped(
+        &mut lines,
+        &format!("{}> [ {effect} ]", "=".repeat(spine_w)),
+        cap,
+    );
     if !lower.is_empty() {
         lines.push("/".into());
     }
     for cause in &lower {
-        lines.push(format!("[ {} ]", cause.label));
-        push_subcauses(&cause.children, "  ", '/', &mut lines);
+        super::push_wrapped(&mut lines, &format!("[ {} ]", cause.label), cap);
+        push_subcauses(&cause.children, "  ", '/', cap, &mut lines);
     }
     super::lines_to_frame(lines, max_width, "ishikawa diagram")
 }

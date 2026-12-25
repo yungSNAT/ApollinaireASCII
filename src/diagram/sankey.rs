@@ -198,25 +198,40 @@ fn compute_stages<'a>(links: &'a [Link]) -> Result<(Vec<String>, Vec<usize>, Vec
     Ok((names, stages, totals))
 }
 
-fn draw(links: &[Link], max_width: Option<usize>) -> Result<Frame> {
-    let (names, stages, totals) = compute_stages(links)?;
-    let node_id: BTreeMap<&str, usize> = names
+struct StageData {
+    names: Vec<String>,
+    stages: Vec<usize>,
+    totals: Vec<f64>,
+}
+
+struct SankeyLayout<'a> {
+    node_id: BTreeMap<&'a str, usize>,
+    by_stage: Vec<Vec<&'a Link>>,
+    src_labels: Vec<String>,
+    fmt: LinkFmt,
+}
+
+fn prepare_sankey_layout<'a>(
+    links: &'a [Link],
+    data: &'a StageData,
+    width: usize,
+) -> SankeyLayout<'a> {
+    let node_id: BTreeMap<&str, usize> = data
+        .names
         .iter()
         .enumerate()
         .map(|(i, name)| (name.as_str(), i))
         .collect();
     let max_val = links.iter().map(|l| l.value).fold(0.0f64, f64::max);
-    let max_stage = stages.iter().copied().max().unwrap_or(0);
-    let width = max_width
-        .unwrap_or(DEFAULT_WIDTH)
-        .clamp(12, crate::MAX_WIDTH);
+    let max_stage = data.stages.iter().copied().max().unwrap_or(0);
     let mut by_stage: Vec<Vec<&Link>> = vec![Vec::new(); max_stage];
     for link in links {
-        by_stage[stages[node_id[link.src.as_str()]]].push(link);
+        by_stage[data.stages[node_id[link.src.as_str()]]].push(link);
     }
-    let src_labels: Vec<String> = names
+    let src_labels: Vec<String> = data
+        .names
         .iter()
-        .zip(&totals)
+        .zip(&data.totals)
         .map(|(name, &total)| format!("{name} ({})", format_num(total)))
         .collect();
     let src_col = links
@@ -233,32 +248,89 @@ fn draw(links: &[Link], max_width: Option<usize>) -> Result<Frame> {
     let bar_w = width
         .saturating_sub(src_col + val_col + 22)
         .min(MAX_BAR_WIDTH);
+    let fmt = LinkFmt {
+        max_val,
+        src_col,
+        val_col,
+        bar_w,
+        width,
+    };
+    SankeyLayout {
+        node_id,
+        by_stage,
+        src_labels,
+        fmt,
+    }
+}
+
+fn draw(links: &[Link], max_width: Option<usize>) -> Result<Frame> {
+    let cap = super::check_min_width(max_width, 12, "sankey diagram")?;
+    let (names, stages, totals) = compute_stages(links)?;
+    let data = StageData {
+        names,
+        stages,
+        totals,
+    };
+    let width = max_width.map_or(DEFAULT_WIDTH, |_| cap);
+    let layout = prepare_sankey_layout(links, &data, width);
     let mut lines = Vec::new();
-    for (stage, stage_links) in by_stage.into_iter().enumerate() {
+    for (stage, stage_links) in layout.by_stage.into_iter().enumerate() {
         if !lines.is_empty() {
             lines.push(String::new());
         }
-        lines.push(format!("[Stage {} -> {}]", stage + 1, stage + 2));
+        super::push_wrapped(
+            &mut lines,
+            &format!("[Stage {} -> {}]", stage + 1, stage + 2),
+            width,
+        );
         for link in stage_links {
-            let label = &src_labels[node_id[link.src.as_str()]];
-            let shown_src: String = label.chars().take(src_col).collect();
-            let val_str = format_num(link.value);
-            let flow = if bar_w >= 4 {
-                let filled = ((link.value / max_val) * bar_w as f64)
-                    .round()
-                    .clamp(1.0, bar_w as f64) as usize;
-                format!(
-                    "==[{}{} {val_str:>val_col$}]==>",
-                    "#".repeat(filled),
-                    ".".repeat(bar_w - filled),
-                )
-            } else {
-                format!("--({val_str})-->")
-            };
-            lines.push(format!("{shown_src:<src_col$} {flow} {}", link.dst));
+            let label = &layout.src_labels[layout.node_id[link.src.as_str()]];
+            push_sankey_link(&mut lines, label, link, layout.fmt);
         }
     }
     super::lines_to_frame(lines, max_width, "sankey diagram")
+}
+
+#[derive(Clone, Copy)]
+struct LinkFmt {
+    max_val: f64,
+    src_col: usize,
+    val_col: usize,
+    bar_w: usize,
+    width: usize,
+}
+
+fn push_sankey_link(lines: &mut Vec<String>, label: &str, link: &Link, fmt: LinkFmt) {
+    let src_parts = super::graph::wrap_lines(label, fmt.src_col);
+    for part in &src_parts[..src_parts.len() - 1] {
+        lines.push(part.clone());
+    }
+    let last_src = &src_parts[src_parts.len() - 1];
+    let val_str = format_num(link.value);
+    let flow = if fmt.bar_w >= 4 {
+        let filled = ((link.value / fmt.max_val) * fmt.bar_w as f64)
+            .round()
+            .clamp(1.0, fmt.bar_w as f64) as usize;
+        format!(
+            "==[{}{} {val_str:>w$}]==>",
+            "#".repeat(filled),
+            ".".repeat(fmt.bar_w - filled),
+            w = fmt.val_col,
+        )
+    } else {
+        format!("--({val_str})-->")
+    };
+    let full = format!("{last_src:<w$} {flow} {}", link.dst, w = fmt.src_col);
+    if full.chars().count() <= fmt.width {
+        lines.push(full);
+    } else {
+        let prefix = format!("{last_src:<w$} {flow}", w = fmt.src_col);
+        super::push_wrapped(lines, &prefix, fmt.width);
+        let room = fmt.width - 2;
+        for part in super::graph::wrap_lines(&link.dst, room) {
+            lines.push(format!("  {part}"));
+        }
+    }
 }
 
 #[cfg(test)]
@@ -322,10 +394,12 @@ Wind,\"Grid, \"\"North\"\"\",40.5
             .unwrap()
             .text();
         assert!(exact_text.contains("==[#### 10]==> Beta"), "{exact_text}");
-        let trunc_text = mermaid_with_max_width("sankey\nVeryLongSourceName,Dst,10", 36)
-            .unwrap()
-            .text();
-        assert!(trunc_text.contains("\nVeryLongSour --(10)--> Dst"));
+        let wrapped = mermaid_with_max_width("sankey\nVeryLongSourceName,Dst,10", 36).unwrap();
+        let wrapped_text = wrapped.text();
+        assert!(wrapped.width() <= 36);
+        assert!(wrapped_text.contains("VeryLongSour"), "{wrapped_text}");
+        assert!(wrapped_text.contains("ceName (10)"), "{wrapped_text}");
+        assert!(wrapped_text.contains("--(10)--> Dst"), "{wrapped_text}");
         let narrow = mermaid_with_max_width(src, 24).unwrap();
         let narrow_text = narrow.text();
         assert!(narrow.width() <= 24);

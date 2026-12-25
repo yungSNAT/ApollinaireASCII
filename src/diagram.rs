@@ -291,18 +291,22 @@ fn error_line_number(err: &str) -> Option<usize> {
     digits.trim().parse().ok()
 }
 
-pub(super) fn clip_lines(lines: &mut [String], max_width: Option<usize>) {
-    let cap = max_width.unwrap_or(crate::MAX_WIDTH).min(crate::MAX_WIDTH);
-    for line in lines {
-        if line.chars().count() > cap {
-            *line = line.chars().take(cap).collect();
-        }
-    }
+pub(super) fn push_wrapped(lines: &mut Vec<String>, text: &str, width: usize) {
+    lines.extend(graph::wrap_lines(text, width.max(1)));
 }
 
-pub(super) fn clip_cell(text: &str, width: usize) -> String {
-    let clipped: String = text.chars().take(width).collect();
-    format!("{clipped:<width$}")
+pub(super) fn check_min_width(
+    max_width: Option<usize>,
+    min_width: usize,
+    kind: &str,
+) -> Result<usize> {
+    let cap = max_width.unwrap_or(crate::MAX_WIDTH).min(crate::MAX_WIDTH);
+    if cap < min_width {
+        return Err(format!(
+            "The {kind} needs a --max-width of at least {min_width} columns"
+        ));
+    }
+    Ok(cap)
 }
 
 /// Trim a statement and strip any trailing `%%` comment outside quotes.
@@ -352,24 +356,37 @@ pub(super) fn prepend_title(
     let Some(title) = title else {
         return Ok(frame);
     };
-    let mut lines = vec![title.to_string()];
+    let cap = max_width.unwrap_or(crate::MAX_WIDTH).min(crate::MAX_WIDTH);
+    let mut lines = Vec::new();
+    push_wrapped(&mut lines, title, cap);
     lines.extend(frame.text().lines().map(str::to_string));
     lines_to_frame(lines, max_width, kind)
 }
 
 pub(super) fn lines_to_frame(
-    mut lines: Vec<String>,
+    lines: Vec<String>,
     max_width: Option<usize>,
     kind: &str,
 ) -> Result<crate::Frame> {
-    clip_lines(&mut lines, max_width);
+    let cap = max_width.unwrap_or(crate::MAX_WIDTH).min(crate::MAX_WIDTH);
+    let width = lines.iter().map(|l| l.chars().count()).max().unwrap_or(0);
+    if width > cap {
+        if width > crate::MAX_WIDTH {
+            return Err(format!(
+                "The {kind} exceeds the {}-column limit",
+                crate::MAX_WIDTH
+            ));
+        }
+        return Err(format!(
+            "The {kind} needs a --max-width of at least {width} columns"
+        ));
+    }
     if lines.len() > crate::MAX_HEIGHT {
         return Err(format!(
             "The {kind} exceeds the {}-row limit",
             crate::MAX_HEIGHT
         ));
     }
-    let width = lines.iter().map(|l| l.chars().count()).max().unwrap_or(0);
     let mut canvas = Canvas::new(width, lines.len())?;
     for (y, line) in lines.iter().enumerate() {
         let row = i32::try_from(y).map_err(|_| format!("{kind} row index overflow"))?;

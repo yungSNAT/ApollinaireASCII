@@ -27,7 +27,14 @@ fn draws_aligned_optional_and_repeated_tracks() {
             "                `<------<-'  `<-----<-'",
         ]
     );
-    assert_eq!(mermaid_with_max_width(ir, 28).unwrap().width(), 28);
+    let narrow = mermaid_with_max_width(ir, 28).unwrap();
+    let nt = narrow.text();
+    assert!(
+        narrow.width() <= 28
+            && nt.contains("[n]")
+            && nt.contains(r#"("0")"#)
+            && nt.contains("<sp>")
+    );
 }
 
 #[test]
@@ -148,15 +155,14 @@ fn bounds_constructor_area_before_padding() {
     let three = "x".repeat(crate::MAX_CELLS - 14);
     let half = "x".repeat(crate::MAX_CELLS / 2 - 10);
     let fitted = |expr: &str| mermaid_with_max_width(&format!("railroad\na = {expr};"), 40);
-    assert!(fitted(&format!("sequence(terminal('{seq}'),nonterminal('a'))")).is_ok());
-    assert!(
-        fitted(&format!(
-            "sequence(terminal('{three}'),nonterminal('a'),nonterminal('b'))"
-        ))
-        .is_ok()
-    );
-    assert!(fitted(&format!("choice(terminal('{half}'),nonterminal('a'))")).is_ok());
-    assert!(fitted(&format!("optional(terminal('{half}'))")).is_ok());
+    for expr in [
+        format!("sequence(terminal('{seq}'),nonterminal('a'))"),
+        format!("sequence(terminal('{three}'),nonterminal('a'),nonterminal('b'))"),
+        format!("choice(terminal('{half}'),nonterminal('a'))"),
+        format!("optional(terminal('{half}'))"),
+    ] {
+        assert!(fitted(&expr).unwrap_err().contains("column limit"));
+    }
     for expr in [
         format!("sequence(terminal('{seq}x'),nonterminal('a'))"),
         format!("sequence(terminal('{three}x'),nonterminal('a'),nonterminal('b'))"),
@@ -172,20 +178,18 @@ fn bounds_constructor_area_before_padding() {
 }
 
 #[test]
-fn clips_each_rule_and_limits_the_total_height() {
-    let wide = "x".repeat(crate::MAX_CELLS / 8 - 10);
-    let rule = format!(
-        "a = choice(terminal('{wide}'){});\n",
-        ",nonterminal('a')".repeat(7)
-    );
-    let mut input = format!("railroad\n{}", rule.repeat(25));
-    input.push_str(&format!(
-        "b = choice(terminal('b'){});",
+fn fits_each_rule_and_limits_the_total_height() {
+    let wide = "x".repeat(20);
+    let tail = ",nonterminal('a')".repeat(7);
+    let rule = format!("a = choice(terminal('{wide}'){tail});\n");
+    let mut input = format!(
+        "railroad\n{}b = choice(terminal('b'){});",
+        rule.repeat(25),
         ",terminal('b')".repeat(4)
-    ));
+    );
     let exact = mermaid_with_max_width(&input, 40).unwrap();
     assert_eq!(exact.height(), crate::MAX_HEIGHT);
-    assert_eq!(exact.width(), 40);
+    assert!(exact.width() <= 40 && exact.text().contains(&wide));
     input.push_str("c = terminal('c');");
     assert!(
         mermaid_with_max_width(&input, 40)
@@ -259,7 +263,9 @@ Syntax rules.
     assert!(text.contains("`<-"));
 
     let narrow = mermaid_with_max_width(ebnf, 28).unwrap();
-    assert!(narrow.width() <= 28);
+    let nt = narrow.text();
+    let want = "(\"a\"/*\")|(\"mid\")|(\"z\")|<any char>|<except>|(\"x\")|[digit]|<any after>";
+    assert!(narrow.width() <= 28 && want.split('|').all(|l| nt.contains(l)));
 }
 
 #[test]
@@ -362,10 +368,15 @@ fn rejects_invalid_railroad_inputs() {
 #[test]
 fn bounds_track_area_before_padding_or_wrapping() {
     let seq = "x".repeat(crate::MAX_CELLS - 9);
-    assert!(mermaid_with_max_width(&format!("railroad-ebnf-beta\na = \"{seq}\" a ;"), 40).is_ok());
     let exact = "x".repeat(crate::MAX_CELLS / 2 - 10);
-    let choice = format!("railroad-ebnf-beta\na = \"{exact}\" | a ;");
-    assert!(mermaid_with_max_width(&choice, 40).is_ok());
+    for expr in [format!("\"{seq}\" a"), format!("\"{exact}\" | a")] {
+        let src = format!("railroad-ebnf-beta\na = {expr} ;");
+        assert!(
+            mermaid_with_max_width(&src, 40)
+                .unwrap_err()
+                .contains("column limit")
+        );
+    }
     for expr in [
         format!("\"{seq}x\" a"),
         format!("\"{exact}x\" | a"),
@@ -385,13 +396,14 @@ fn bounds_track_area_before_padding_or_wrapping() {
 
 #[test]
 fn fits_rules_individually_and_limits_total_rows() {
-    let wide = "x".repeat(crate::MAX_CELLS / 8 - 10);
+    let wide = "x".repeat(20);
     let rule = format!("a = \"{wide}\" | a | a | a | a | a | a | a ;\n");
     let mut input = format!("railroad-ebnf-beta\n{}", rule.repeat(25));
     input.push_str("b = b | b | b | b | b ;");
     let exact = mermaid_with_max_width(&input, 40).unwrap();
-    assert_eq!(exact.height(), crate::MAX_HEIGHT);
-    assert_eq!(exact.width(), 40);
+    assert!(
+        exact.height() == crate::MAX_HEIGHT && exact.width() <= 40 && exact.text().contains(&wide)
+    );
     input.pop();
     input.push_str(" | b ;");
     assert!(
@@ -477,13 +489,14 @@ fn ends_each_outer_track_at_its_own_entry() {
 
 #[test]
 fn counts_rows_across_wrapped_rules() {
-    let wide = "x".repeat(crate::MAX_CELLS / 3 - 10);
+    let wide = "x".repeat(20);
     let rule = format!("a = zeroOrMore(terminal('{wide}'));\n");
     let mut input = format!("railroad\n{}", rule.repeat(50));
     input.push_str("b = zeroOrMore(zeroOrMore(terminal('b')));");
     let exact = mermaid_with_max_width(&input, 40).unwrap();
-    assert_eq!(exact.height(), crate::MAX_HEIGHT);
-    assert_eq!(exact.width(), 40);
+    assert!(
+        exact.height() == crate::MAX_HEIGHT && exact.width() <= 40 && exact.text().contains(&wide)
+    );
     input.push_str("c = terminal('c');");
     assert!(
         mermaid_with_max_width(&input, 40)

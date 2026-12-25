@@ -123,44 +123,62 @@ fn format_num(v: f64) -> String {
     }
 }
 
-fn render_node(node: &Node, grand_total: f64, width: usize, out: &mut Vec<String>) {
-    let inner = width.saturating_sub(4).max(1);
-    let total = node.total();
-    let pct = if grand_total > 0.0 {
+fn share_pct(total: f64, grand_total: f64) -> f64 {
+    if grand_total > 0.0 {
         (total / grand_total) * 100.0
     } else {
         0.0
-    };
+    }
+}
+
+fn render_node(node: &Node, grand_total: f64, width: usize, out: &mut Vec<String>) {
+    let inner = width - 4;
+    let total = node.total();
+    let pct = share_pct(total, grand_total);
     let title = format!("{} ({}, {:.0}%)", node.label, format_num(total), pct);
     let border = format!("+{}+", "-".repeat(inner + 2));
     out.push(border.clone());
-    let clipped: String = title.chars().take(inner).collect();
-    out.push(format!("| {:<w$} |", clipped, w = inner));
+    for part in super::graph::wrap_lines(&title, inner) {
+        out.push(format!("| {part:<inner$} |"));
+    }
     if node.children.is_empty() {
-        let bar_w = inner.min(24);
-        let filled = ((pct / 100.0) * bar_w as f64).round() as usize;
-        let filled = filled.min(bar_w);
-        let bar = format!("[{}{}]", "#".repeat(filled), ".".repeat(bar_w - filled));
-        let clipped_bar: String = bar.chars().take(inner).collect();
-        out.push(format!("| {:<w$} |", clipped_bar, w = inner));
-    } else {
-        let child_w = inner.max(8);
+        let bar_w = inner.saturating_sub(2).min(24);
+        if bar_w > 0 {
+            let filled = (((pct / 100.0) * bar_w as f64).round() as usize).min(bar_w);
+            let bar = format!("[{}{}]", "#".repeat(filled), ".".repeat(bar_w - filled));
+            out.push(format!("| {bar:<inner$} |"));
+        }
+    } else if inner >= 5 {
         for child in &node.children {
             let mut sub = Vec::new();
-            render_node(child, grand_total, child_w, &mut sub);
+            render_node(child, grand_total, inner, &mut sub);
             for s in sub {
-                let c: String = s.chars().take(inner).collect();
-                out.push(format!("| {:<w$} |", c, w = inner));
+                out.push(format!("| {s:<inner$} |"));
             }
+        }
+    } else {
+        for child in &node.children {
+            render_compact_child(child, grand_total, inner, out);
         }
     }
     out.push(border);
 }
 
+fn render_compact_child(node: &Node, grand_total: f64, inner: usize, out: &mut Vec<String>) {
+    let total = node.total();
+    let pct = share_pct(total, grand_total);
+    let line = format!("- {} ({}, {:.0}%)", node.label, format_num(total), pct);
+    for part in super::graph::wrap_lines(&line, inner) {
+        out.push(format!("| {part:<inner$} |"));
+    }
+    for child in &node.children {
+        render_compact_child(child, grand_total, inner, out);
+    }
+}
+
 fn draw(roots: &[Node], max_width: Option<usize>) -> Result<Frame> {
-    let width = max_width
-        .unwrap_or(DEFAULT_WIDTH)
-        .clamp(12, crate::MAX_WIDTH);
+    let cap = super::check_min_width(max_width, 5, "treemap")?;
+    let width = max_width.map_or(DEFAULT_WIDTH, |_| cap);
     let grand_total: f64 = roots.iter().map(Node::total).sum();
     if !grand_total.is_finite() {
         return Err("The treemap weights overflow finite precision".into());
@@ -220,7 +238,12 @@ classDef highlight fill:#f9f
         assert!(treemap("treemap-beta\n\"Unclosed").is_err());
         assert!(treemap("treemap-beta\n\"Bad\": -5").is_err());
         assert!(treemap("treemap-beta\n  : 10").is_err());
-        assert!(treemap("treemap-beta\n  \"Zero\": 0").is_ok());
+        assert!(
+            treemap("treemap-beta\n  \"Zero\": 0")
+                .unwrap()
+                .text()
+                .contains("0%")
+        );
         assert!(treemap("treemap-beta\n\"Bad\": nope").is_err());
         assert!(treemap("treemap-beta\naccDescr {\n\"A\": 1").is_err());
         assert!(treemap("treemap-beta\n\"A\": 1e308\n\"B\": 1e308").is_err());

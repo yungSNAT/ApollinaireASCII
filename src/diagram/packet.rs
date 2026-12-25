@@ -104,32 +104,7 @@ struct Field {
     label: String,
 }
 
-fn draw(title: Option<&str>, fields: &[Field], max_width: Option<usize>) -> Result<Frame> {
-    let limit = max_width.unwrap_or(DEFAULT_WIDTH).min(crate::MAX_WIDTH);
-    // Pick bits per row and column scale so the grid fits inside `limit` without losing structure.
-    let (bits_per_row, cols_per_bit): (usize, usize) = if BITS_PER_ROW * 2 < limit {
-        (BITS_PER_ROW, 2)
-    } else if BITS_PER_ROW < limit {
-        (BITS_PER_ROW, 1)
-    } else {
-        let bpr = limit.saturating_sub(1).clamp(4, BITS_PER_ROW);
-        (bpr, 1)
-    };
-    let row_w = bits_per_row * cols_per_bit + 1;
-    let max_bit = fields.iter().map(|f| f.end).max().unwrap_or(0);
-    let total_rows = (max_bit / bits_per_row) + 1;
-    let header_rows = usize::from(title.is_some()) + 1;
-    let estimated_lines = total_rows.saturating_mul(2).saturating_add(header_rows + 1);
-    if estimated_lines > MAX_HEIGHT {
-        return Err(format!(
-            "The packet diagram exceeds the {MAX_HEIGHT}-row limit"
-        ));
-    }
-
-    let mut lines: Vec<String> = Vec::with_capacity(estimated_lines);
-    if let Some(t) = title {
-        lines.push(t.to_owned());
-    }
+fn build_packet_ruler(bits_per_row: usize, cols_per_bit: usize, row_w: usize) -> String {
     let mut ruler = vec![' '; row_w];
     let step = (bits_per_row / 4).max(1);
     let mut marks = vec![0usize, bits_per_row - 1];
@@ -149,30 +124,106 @@ fn draw(title: Option<&str>, fields: &[Field], max_width: Option<usize>) -> Resu
             }
         }
     }
-    lines.push(ruler.into_iter().collect::<String>().trim_end().to_owned());
+    ruler.into_iter().collect::<String>().trim_end().to_owned()
+}
 
+fn draw(title: Option<&str>, fields: &[Field], max_width: Option<usize>) -> Result<Frame> {
+    let cap = super::check_min_width(max_width, 5, "packet diagram")?;
+    let limit = max_width.map_or(DEFAULT_WIDTH, |_| cap);
+    let (bits_per_row, cols_per_bit) = if BITS_PER_ROW * 2 < limit {
+        (BITS_PER_ROW, 2)
+    } else if BITS_PER_ROW < limit {
+        (BITS_PER_ROW, 1)
+    } else {
+        (limit - 1, 1)
+    };
+    let row_w = bits_per_row * cols_per_bit + 1;
+    let total_rows = (fields.iter().map(|f| f.end).max().unwrap_or(0) / bits_per_row) + 1;
+    let estimated = total_rows
+        .saturating_mul(2)
+        .saturating_add(usize::from(title.is_some()) + 2);
+    if estimated > MAX_HEIGHT {
+        return Err(format!(
+            "The packet diagram exceeds the {MAX_HEIGHT}-row limit"
+        ));
+    }
+    let mut lines: Vec<String> = Vec::with_capacity(estimated);
+    if let Some(t) = title {
+        super::push_wrapped(&mut lines, t, limit);
+    }
+    lines.push(build_packet_ruler(bits_per_row, cols_per_bit, row_w));
     let hrule = format!("+{}+", "-".repeat(row_w - 2));
+    let mut flags = vec![(false, false); fields.len()];
     for r in 0..total_rows {
-        let row_start = r * bits_per_row;
-        let row_end = row_start + bits_per_row - 1;
         lines.push(hrule.clone());
-        let mut cells = vec![' '; row_w];
+        let spec = RowSpec {
+            row_start: r * bits_per_row,
+            bits_per_row,
+            cols_per_bit,
+            row_w,
+        };
+        push_packet_row(&mut lines, fields, spec, &mut flags);
+    }
+    lines.push(hrule);
+    let legend_fields: Vec<&Field> = fields
+        .iter()
+        .zip(&flags)
+        .filter(|&(_, &(in_box, want_legend))| want_legend && !in_box)
+        .map(|(f, _)| f)
+        .collect();
+    push_packet_legend(&mut lines, &legend_fields, limit);
+    super::lines_to_frame(lines, max_width, "packet diagram")
+}
+
+#[derive(Clone, Copy)]
+struct RowSpec {
+    row_start: usize,
+    bits_per_row: usize,
+    cols_per_bit: usize,
+    row_w: usize,
+}
+
+fn push_packet_row(
+    lines: &mut Vec<String>,
+    fields: &[Field],
+    spec: RowSpec,
+    flags: &mut [(bool, bool)],
+) {
+    let row_end = spec.row_start + spec.bits_per_row - 1;
+    let mut active: Vec<(usize, usize, Vec<String>)> = Vec::new();
+    for (idx, f) in fields.iter().enumerate() {
+        if f.end < spec.row_start || f.start > row_end {
+            continue;
+        }
+        let left = (f.start.max(spec.row_start) - spec.row_start) * spec.cols_per_bit;
+        let right = (f.end.min(row_end) - spec.row_start + 1) * spec.cols_per_bit;
+        let inner = right.saturating_sub(left + 1);
+        if inner > 0 {
+            flags[idx].0 = true;
+            active.push((left, right, super::graph::wrap_lines(&f.label, inner)));
+        } else {
+            flags[idx].1 = true;
+            active.push((left, right, Vec::new()));
+        }
+    }
+    let row_h = active
+        .iter()
+        .map(|(_, _, w)| w.len())
+        .max()
+        .unwrap_or(1)
+        .max(1);
+    for line_idx in 0..row_h {
+        let mut cells = vec![' '; spec.row_w];
         cells[0] = '|';
-        cells[row_w - 1] = '|';
-        for f in fields {
-            if f.end < row_start || f.start > row_end {
-                continue;
-            }
-            let s = f.start.max(row_start) - row_start;
-            let e = f.end.min(row_end) - row_start;
-            let left = s * cols_per_bit;
-            let right = (e + 1) * cols_per_bit;
-            cells[left] = '|';
-            cells[right] = '|';
-            let inner = right.saturating_sub(left + 1);
-            if inner > 0 {
-                let text: String = f.label.chars().take(inner).collect();
-                let pad = inner.saturating_sub(text.chars().count()) / 2;
+        cells[spec.row_w - 1] = '|';
+        for (left, right, wrapped) in &active {
+            cells[*left] = '|';
+            cells[*right] = '|';
+            if let Some(text) = wrapped.get(line_idx) {
+                let pad = right
+                    .saturating_sub(left + 1)
+                    .saturating_sub(text.chars().count())
+                    / 2;
                 for (i, ch) in text.chars().enumerate() {
                     cells[left + 1 + pad + i] = ch;
                 }
@@ -180,9 +231,21 @@ fn draw(title: Option<&str>, fields: &[Field], max_width: Option<usize>) -> Resu
         }
         lines.push(cells.into_iter().collect());
     }
-    lines.push(hrule);
+}
 
-    super::lines_to_frame(lines, max_width, "packet diagram")
+fn push_packet_legend(lines: &mut Vec<String>, legend_fields: &[&Field], limit: usize) {
+    if legend_fields.is_empty() {
+        return;
+    }
+    super::push_wrapped(lines, "Fields:", limit);
+    for f in legend_fields {
+        let item = if f.start == f.end {
+            format!("- bit {}: {}", f.start, f.label)
+        } else {
+            format!("- bits {}-{}: {}", f.start, f.end, f.label)
+        };
+        super::push_wrapped(lines, &item, limit);
+    }
 }
 
 #[cfg(test)]

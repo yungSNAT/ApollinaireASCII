@@ -4,8 +4,8 @@
 //! Mermaid Cynefin framework diagrams (`cynefin-beta` / `cynefin`) drawn as a 5-domain ASCII
 //! sense-making matrix; see [`cynefin`].
 
-use super::{clean_quoted, clip_cell};
-use crate::{Frame, MAX_WIDTH, Result};
+use super::{check_min_width, clean_quoted, graph::wrap_lines, push_wrapped};
+use crate::{Frame, Result};
 
 const MAX_ITEMS: usize = 64;
 const MAX_TRANSITIONS: usize = 64;
@@ -173,63 +173,62 @@ impl Reader {
     }
 }
 
+fn push_wrapped_pair(lines: &mut Vec<String>, left: &str, right: &str, col_w: usize) {
+    let l_parts = wrap_lines(left, col_w);
+    let r_parts = wrap_lines(right, col_w);
+    let rows = l_parts.len().max(r_parts.len());
+    for i in 0..rows {
+        let l = l_parts.get(i).map_or("", String::as_str);
+        let r = r_parts.get(i).map_or("", String::as_str);
+        lines.push(format!("| {l:<col_w$} | {r:<col_w$} |"));
+    }
+}
+
 fn push_quadrant_pair(
     lines: &mut Vec<String>,
     left: (&str, &[String]),
     right: (&str, &[String]),
     col_w: usize,
 ) {
-    lines.push(format!(
-        "| {} | {} |",
-        clip_cell(left.0, col_w),
-        clip_cell(right.0, col_w)
-    ));
+    push_wrapped_pair(lines, left.0, right.0, col_w);
     let rows = left.1.len().max(right.1.len());
     for i in 0..rows {
         let l = left.1.get(i).map(|s| format!("- {s}")).unwrap_or_default();
         let r = right.1.get(i).map(|s| format!("- {s}")).unwrap_or_default();
-        lines.push(format!(
-            "| {} | {} |",
-            clip_cell(&l, col_w),
-            clip_cell(&r, col_w)
-        ));
+        push_wrapped_pair(lines, &l, &r, col_w);
     }
 }
 
-fn push_transitions(lines: &mut Vec<String>, transitions: &[Transition]) {
+fn push_transitions(lines: &mut Vec<String>, transitions: &[Transition], cap: usize) {
     if transitions.is_empty() {
         return;
     }
     lines.push(String::new());
-    lines.push("Transitions:".into());
+    push_wrapped(lines, "Transitions:", cap);
     for tr in transitions {
-        match &tr.label {
-            Some(label) => lines.push(format!(
-                "- {} --> {}: {label}",
-                tr.from.name(),
-                tr.to.name()
-            )),
-            None => lines.push(format!("- {} --> {}", tr.from.name(), tr.to.name())),
-        }
+        let line = match &tr.label {
+            Some(label) => format!("- {} --> {}: {label}", tr.from.name(), tr.to.name()),
+            None => format!("- {} --> {}", tr.from.name(), tr.to.name()),
+        };
+        push_wrapped(lines, &line, cap);
     }
 }
 
 fn draw(r: &Reader, max_width: Option<usize>) -> Result<Frame> {
+    let cap = check_min_width(max_width, 9, "cynefin diagram")?;
     let mut need = 11usize; // "COMPLICATED"
     for list in &r.items {
         for item in list {
             need = need.max(item.chars().count() + 2);
         }
     }
-    let cap = max_width.unwrap_or(MAX_WIDTH).min(MAX_WIDTH);
-    let max_col = cap.saturating_sub(7) / 2;
-    let col_w = need.min(max_col.max(1));
+    let col_w = need.min((cap - 7) / 2);
     let bar = "-".repeat(col_w + 2);
     let rule = format!("+{bar}+{bar}+");
 
     let mut lines = Vec::new();
     if let Some(title) = &r.title {
-        lines.push(title.clone());
+        push_wrapped(&mut lines, title, cap);
         lines.push(String::new());
     }
     lines.push(rule.clone());
@@ -243,9 +242,13 @@ fn draw(r: &Reader, max_width: Option<usize>) -> Result<Frame> {
     let confusion = &r.items[Domain::Confusion.index()];
     if !confusion.is_empty() {
         let full_w = col_w * 2 + 3;
-        lines.push(format!("| {} |", clip_cell("CONFUSION", full_w)));
+        for part in wrap_lines("CONFUSION", full_w) {
+            lines.push(format!("| {part:<full_w$} |"));
+        }
         for item in confusion {
-            lines.push(format!("| {} |", clip_cell(&format!("- {item}"), full_w)));
+            for part in wrap_lines(&format!("- {item}"), full_w) {
+                lines.push(format!("| {part:<full_w$} |"));
+            }
         }
         lines.push(rule.clone());
     }
@@ -256,7 +259,7 @@ fn draw(r: &Reader, max_width: Option<usize>) -> Result<Frame> {
         col_w,
     );
     lines.push(rule);
-    push_transitions(&mut lines, &r.transitions);
+    push_transitions(&mut lines, &r.transitions, cap);
     super::lines_to_frame(lines, max_width, "cynefin diagram")
 }
 
