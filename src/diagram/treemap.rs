@@ -24,7 +24,7 @@ const MAX_NESTING: usize = 64;
 /// # Ok::<(), String>(())
 /// ```
 pub fn treemap(source: &str) -> Result<Frame> {
-    treemap_fitted(source, None)
+    super::with_front_title(source, treemap_fitted)
 }
 
 pub(super) fn treemap_fitted(source: &str, max_width: Option<usize>) -> Result<Frame> {

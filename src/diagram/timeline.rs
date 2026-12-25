@@ -41,7 +41,7 @@ const AXIS: usize = 5;
 /// # Ok::<(), String>(())
 /// ```
 pub fn timeline(source: &str) -> Result<Frame> {
-    timeline_fitted(source, None)
+    super::with_front_title(source, timeline_fitted)
 }
 
 pub(super) fn timeline_fitted(source: &str, max_width: Option<usize>) -> Result<Frame> {

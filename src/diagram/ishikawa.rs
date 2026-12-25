@@ -24,7 +24,7 @@ const SPINE_WIDTH: usize = 12;
 /// # Ok::<(), String>(())
 /// ```
 pub fn ishikawa(source: &str) -> Result<Frame> {
-    ishikawa_fitted(source, None)
+    super::with_front_title(source, ishikawa_fitted)
 }
 
 pub(super) fn ishikawa_fitted(source: &str, max_width: Option<usize>) -> Result<Frame> {

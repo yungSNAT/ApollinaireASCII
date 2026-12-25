@@ -12,7 +12,7 @@ const MAX_POINTS: usize = 26;
 
 /// Draw a Mermaid `quadrantChart` in printable ASCII.
 pub fn quadrant_chart(source: &str) -> Result<Frame> {
-    quadrant_fitted(source, None)
+    super::with_front_title(source, quadrant_fitted)
 }
 
 pub(super) fn quadrant_fitted(source: &str, max_width: Option<usize>) -> Result<Frame> {

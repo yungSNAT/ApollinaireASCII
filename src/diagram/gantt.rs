@@ -57,7 +57,7 @@ const DEFAULT_WIDTH: usize = 100;
 /// # Ok::<(), String>(())
 /// ```
 pub fn gantt(source: &str) -> Result<Frame> {
-    gantt_fitted(source, None)
+    super::with_front_title(source, gantt_fitted)
 }
 
 pub(super) fn gantt_fitted(source: &str, max_width: Option<usize>) -> Result<Frame> {

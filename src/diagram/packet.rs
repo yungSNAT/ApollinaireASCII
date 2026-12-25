@@ -24,7 +24,7 @@ const DEFAULT_WIDTH: usize = 80;
 /// # Ok::<(), String>(())
 /// ```
 pub fn packet(source: &str) -> Result<Frame> {
-    packet_fitted(source, None)
+    super::with_front_title(source, packet_fitted)
 }
 
 pub(super) fn packet_fitted(source: &str, max_width: Option<usize>) -> Result<Frame> {

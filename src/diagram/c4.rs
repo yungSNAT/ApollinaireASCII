@@ -67,7 +67,7 @@ const BOUNDARIES: &[&str] = &[
 /// # Ok::<(), String>(())
 /// ```
 pub fn c4(source: &str) -> Result<Frame> {
-    c4_fitted(source, None)
+    super::with_front_title(source, c4_fitted)
 }
 
 pub(super) fn c4_fitted(source: &str, max_width: Option<usize>) -> Result<Frame> {

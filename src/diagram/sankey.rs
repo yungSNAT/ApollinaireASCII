@@ -27,7 +27,7 @@ const MAX_BAR_WIDTH: usize = 16;
 /// # Ok::<(), String>(())
 /// ```
 pub fn sankey(source: &str) -> Result<Frame> {
-    sankey_fitted(source, None)
+    super::with_front_title(source, sankey_fitted)
 }
 
 pub(super) fn sankey_fitted(source: &str, max_width: Option<usize>) -> Result<Frame> {

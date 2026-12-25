@@ -25,7 +25,7 @@ const MARKERS: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
 /// # Ok::<(), String>(())
 /// ```
 pub fn radar(source: &str) -> Result<Frame> {
-    radar_fitted(source, None)
+    super::with_front_title(source, radar_fitted)
 }
 
 pub(super) fn radar_fitted(source: &str, max_width: Option<usize>) -> Result<Frame> {

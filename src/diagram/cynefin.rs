@@ -25,7 +25,7 @@ const MAX_TRANSITIONS: usize = 64;
 /// # Ok::<(), String>(())
 /// ```
 pub fn cynefin(source: &str) -> Result<Frame> {
-    cynefin_fitted(source, None)
+    super::with_front_title(source, cynefin_fitted)
 }
 
 pub(super) fn cynefin_fitted(source: &str, max_width: Option<usize>) -> Result<Frame> {

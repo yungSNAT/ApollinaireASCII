@@ -40,7 +40,7 @@ const AFTER_LABEL: usize = 6;
 /// # Ok::<(), String>(())
 /// ```
 pub fn pie(source: &str) -> Result<Frame> {
-    pie_fitted(source, None)
+    super::with_front_title(source, pie_fitted)
 }
 
 pub(super) fn pie_fitted(source: &str, max_width: Option<usize>) -> Result<Frame> {

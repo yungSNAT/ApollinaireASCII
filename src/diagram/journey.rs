@@ -39,7 +39,7 @@ const GAP: usize = 2;
 /// # Ok::<(), String>(())
 /// ```
 pub fn journey(source: &str) -> Result<Frame> {
-    journey_fitted(source, None)
+    super::with_front_title(source, journey_fitted)
 }
 
 pub(super) fn journey_fitted(source: &str, max_width: Option<usize>) -> Result<Frame> {
