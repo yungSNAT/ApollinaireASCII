@@ -4,7 +4,7 @@
 //! Lane placement, parent links, labels and the ASCII drawing for a parsed Git graph.
 
 use super::{Branch, Commit, Kind, LANE, Reader};
-use crate::diagram::graph::wrap_lines;
+use crate::diagram::graph::{check_text_height, too_tall, wrap_lines, wrap_lines_checked};
 use crate::{Frame, MAX_HEIGHT, MAX_WIDTH, Result};
 use std::borrow::Cow;
 
@@ -25,24 +25,6 @@ fn lane_order(branches: &[Branch]) -> Vec<usize> {
         lane[branch] = place;
     }
     lane
-}
-
-fn too_tall() -> String {
-    format!("The Git graph needs more than {MAX_HEIGHT} rows; a drawing has at most {MAX_HEIGHT}")
-}
-
-fn check_text_height(text: &str, width: usize) -> Result<()> {
-    let filled = text.bytes().filter(|&b| b != b' ').count();
-    if filled.div_ceil(width) > MAX_HEIGHT {
-        return Err(too_tall());
-    }
-    Ok(())
-}
-
-/// Check before allocating wrapped rows.
-fn wrapped(text: &str, width: usize) -> Result<Vec<String>> {
-    check_text_height(text, width)?;
-    Ok(wrap_lines(text, width))
 }
 
 /// Materialise only the row being drawn. Other commits retain indices into the parsed graph.
@@ -86,10 +68,10 @@ pub(super) fn draw(reader: &Reader, max_width: Option<usize>) -> Result<Frame> {
     // These strings appear in the drawing even if another row also refers to them by name.
     // Reject an oversized original before constructing or searching any derived labels.
     for branch in &reader.branches {
-        check_text_height(&branch.name, max_width.unwrap_or(MAX_WIDTH))?;
+        check_text_height(&branch.name, max_width.unwrap_or(MAX_WIDTH), "Git graph")?;
     }
     for commit in &reader.commits {
-        check_text_height(&commit.label, label_room)?;
+        check_text_height(&commit.label, label_room, "Git graph")?;
     }
     let column = |commit: usize| lanes[reader.commits[commit].branch] * LANE;
 
@@ -144,13 +126,14 @@ pub(super) fn draw(reader: &Reader, max_width: Option<usize>) -> Result<Frame> {
     let mut height = 0;
     for (commit, row) in reader.commits.iter().zip(&rows) {
         if height > MAX_HEIGHT {
-            return Err(too_tall());
+            return Err(too_tall("Git graph"));
         }
         let cells = String::from_utf8_lossy(row).into_owned();
         let mut entry = Vec::new();
-        for (index, part) in wrapped(&display_label(reader, commit), label_room)?
-            .into_iter()
-            .enumerate()
+        for (index, part) in
+            wrap_lines_checked(&display_label(reader, commit), label_room, "Git graph")?
+                .into_iter()
+                .enumerate()
         {
             let lanes = if index == 0 { &cells } else { &blank };
             entry.push(if part.is_empty() {
@@ -170,10 +153,14 @@ pub(super) fn draw(reader: &Reader, max_width: Option<usize>) -> Result<Frame> {
     for (place, &branch) in by_lane.iter().enumerate() {
         let before = "|  ".repeat(place);
         entries.push(
-            wrapped(&reader.branches[branch].name, width - place * LANE)?
-                .into_iter()
-                .map(|part| format!("{before}{part}"))
-                .collect(),
+            wrap_lines_checked(
+                &reader.branches[branch].name,
+                width - place * LANE,
+                "Git graph",
+            )?
+            .into_iter()
+            .map(|part| format!("{before}{part}"))
+            .collect(),
         );
     }
     entries.extend(graph);
@@ -222,7 +209,7 @@ pub(super) fn draw(reader: &Reader, max_width: Option<usize>) -> Result<Frame> {
         .max(1);
     let mut lines: Vec<String> = Vec::new();
     if let Some(title) = &reader.title {
-        lines.extend(wrapped(title, drawn.min(width))?);
+        lines.extend(wrap_lines_checked(title, drawn.min(width), "Git graph")?);
         lines.push(String::new());
     }
     lines.extend(body);

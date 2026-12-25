@@ -42,6 +42,15 @@ pub(super) fn count_link(count: &mut usize, number: usize, kind: &str) -> Result
     Ok(())
 }
 
+/// Split a block line or brace tail into its optional trimmed body and whether it ends with `}`.
+pub(super) fn block_part(text: &str) -> (Option<&str>, bool) {
+    let (body, closed) = match text.strip_suffix('}') {
+        Some(before) => (before.trim(), true),
+        None => (text.trim(), false),
+    };
+    ((!body.is_empty()).then_some(body), closed)
+}
+
 /// Increment an aggregate compartment counter or fail once [`MAX_COMPARTMENT_ENTRIES`] is reached.
 pub(super) fn count_entry(
     count: &mut usize,
@@ -305,6 +314,26 @@ impl Hop {
             slots[self.lower].minor + self.entry,
         )
     }
+}
+
+pub(super) fn too_tall(kind: &str) -> String {
+    format!("The {kind} needs more than {MAX_HEIGHT} rows; a drawing has at most {MAX_HEIGHT}")
+}
+
+/// Rejects `text` when even tight wrapping to `width` would need more rows than a drawing has.
+pub(super) fn check_text_height(text: &str, width: usize, kind: &str) -> Result<()> {
+    let filled = text.bytes().filter(|&b| b != b' ').count();
+    if filled.div_ceil(width) > MAX_HEIGHT {
+        return Err(too_tall(kind));
+    }
+    Ok(())
+}
+
+/// `text` wrapped to `width`; refused, before any row is made, when it needs more rows than a
+/// drawing has.
+pub(super) fn wrap_lines_checked(text: &str, width: usize, kind: &str) -> Result<Vec<String>> {
+    check_text_height(text, width, kind)?;
+    Ok(wrap_lines(text, width))
 }
 
 /// Word-wrap `text` to lines of at most `width` printable ASCII bytes, breaking long words cleanly.
