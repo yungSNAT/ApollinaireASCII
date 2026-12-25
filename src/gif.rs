@@ -85,49 +85,32 @@ pub(crate) fn for_each_frame(
                 let row_bytes = w as usize * 4;
                 let interlaced = d[8] & 0x40 != 0;
                 let w_usize = w as usize;
+                let rect = FrameRect {
+                    top: top as usize,
+                    height: h,
+                    left_off,
+                    row_bytes,
+                    screen_stride,
+                    width: w_usize,
+                    interlaced,
+                };
                 // 2 restores the background, which `image` treated as transparent; 3 restores
                 // the previous canvas; 0, 1 and undefined values keep. Only 2 and 3 need a buffer.
                 if matches!(control.disposal, 2 | 3) {
-                    let mut screen = match scratch.take() {
-                        Some(buf) => buf,
-                        None => RgbaImage::new(width, height),
-                    };
+                    let mut screen = scratch
+                        .take()
+                        .unwrap_or_else(|| RgbaImage::new(width, height));
                     screen.as_mut().copy_from_slice(canvas.as_raw());
-                    let dst_raw = screen.as_mut();
-                    let canvas_raw = canvas.as_mut();
-                    let clear_canvas = control.disposal == 2;
-                    for_each_row(h, interlaced, |row, y| {
-                        let start = (top + y) as usize * screen_stride + left_off;
-                        let dst_row = &mut dst_raw[start..start + row_bytes];
-                        let src_indices = &indices[row * w_usize..(row + 1) * w_usize];
-                        for (pixel, &index) in
-                            dst_row.as_chunks_mut::<4>().0.iter_mut().zip(src_indices)
-                        {
-                            let entry = lut[usize::from(index)];
-                            if entry[3] != 0 {
-                                *pixel = entry;
-                            }
-                        }
-                        if clear_canvas {
-                            canvas_raw[start..start + row_bytes].fill(0);
-                        }
-                    });
+                    blit_frame(
+                        screen.as_mut(),
+                        (control.disposal == 2).then_some(canvas.as_mut()),
+                        &indices,
+                        &lut,
+                        &rect,
+                    );
                     scratch = Some(each(screen, control.delay_cs)?);
                 } else {
-                    let canvas_raw = canvas.as_mut();
-                    for_each_row(h, interlaced, |row, y| {
-                        let start = (top + y) as usize * screen_stride + left_off;
-                        let dst_row = &mut canvas_raw[start..start + row_bytes];
-                        let src_indices = &indices[row * w_usize..(row + 1) * w_usize];
-                        for (pixel, &index) in
-                            dst_row.as_chunks_mut::<4>().0.iter_mut().zip(src_indices)
-                        {
-                            let entry = lut[usize::from(index)];
-                            if entry[3] != 0 {
-                                *pixel = entry;
-                            }
-                        }
-                    });
+                    blit_frame(canvas.as_mut(), None, &indices, &lut, &rect);
                     canvas = each(canvas, control.delay_cs)?;
                 }
                 control = Control::default();
@@ -135,6 +118,39 @@ pub(crate) fn for_each_frame(
             _ => return Err("Invalid GIF block marker".into()),
         }
     }
+}
+
+struct FrameRect {
+    top: usize,
+    height: u32,
+    left_off: usize,
+    row_bytes: usize,
+    screen_stride: usize,
+    width: usize,
+    interlaced: bool,
+}
+
+fn blit_frame(
+    dst_raw: &mut [u8],
+    mut clear_canvas: Option<&mut [u8]>,
+    indices: &[u8],
+    lut: &[[u8; 4]; 256],
+    rect: &FrameRect,
+) {
+    for_each_row(rect.height, rect.interlaced, |row, y| {
+        let start = (rect.top + y as usize) * rect.screen_stride + rect.left_off;
+        let dst_row = &mut dst_raw[start..start + rect.row_bytes];
+        let src_indices = &indices[row * rect.width..(row + 1) * rect.width];
+        for (pixel, &index) in dst_row.as_chunks_mut::<4>().0.iter_mut().zip(src_indices) {
+            let entry = lut[usize::from(index)];
+            if entry[3] != 0 {
+                *pixel = entry;
+            }
+        }
+        if let Some(canvas_raw) = clear_canvas.as_deref_mut() {
+            canvas_raw[start..start + rect.row_bytes].fill(0);
+        }
+    });
 }
 
 fn expand_palette(palette: &[u8], transparent: Option<u8>) -> [[u8; 4]; 256] {

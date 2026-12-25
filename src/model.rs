@@ -367,45 +367,48 @@ fn render_frame(
         }
         // Both sides of a surface take light, so a model's winding does not matter.
         let facing = normal[2].signum() / length;
-        let lit =
-            (normal[0] * scene.light[0] + normal[1] * scene.light[1] + normal[2] * scene.light[2])
-                * facing;
+        let lit: f64 = (0..3)
+            .map(|axis| normal[axis] * facing * scene.light[axis])
+            .sum();
         let brightness = 0.15 + 0.85 * lit.max(0.0);
         let glyph = scene.ramp
             [1 + ((brightness * (scene.ramp.len() - 1) as f64) as usize).min(scene.ramp.len() - 2)];
-        let inv_area = 1.0 / area;
-        let dx0 = (b[1] - c[1]) * inv_area;
-        let dy0 = (c[0] - b[0]) * inv_area;
-        let dx1 = (c[1] - a[1]) * inv_area;
-        let dy1 = (a[0] - c[0]) * inv_area;
-        let dx2 = (a[1] - b[1]) * inv_area;
-        let dy2 = (b[0] - a[0]) * inv_area;
+        // Multiply edge equations by `area.signum()` (sign-bit flip only, exact in IEEE-754) so
+        // the inside test stays free of `1.0 / area` rounding drift and per-pixel divisions.
+        let sign = area.signum();
+        let inv_abs_area = 1.0 / area.abs();
+        let dx0 = (b[1] - c[1]) * sign;
+        let dy0 = (c[0] - b[0]) * sign;
+        let dx1 = (c[1] - a[1]) * sign;
+        let dy1 = (a[0] - c[0]) * sign;
+        let dx2 = (a[1] - b[1]) * sign;
+        let dy2 = (b[0] - a[0]) * sign;
         let px0 = columns.start as f64 + 0.5;
         let py0 = rows.start as f64 + 0.5;
-        let mut w0_row = ((c[0] - b[0]) * (py0 - b[1]) - (c[1] - b[1]) * (px0 - b[0])) * inv_area;
-        let mut w1_row = ((a[0] - c[0]) * (py0 - c[1]) - (a[1] - c[1]) * (px0 - c[0])) * inv_area;
-        let mut w2_row = ((b[0] - a[0]) * (py0 - a[1]) - (b[1] - a[1]) * (px0 - a[0])) * inv_area;
+        let mut e0_row = ((c[0] - b[0]) * (py0 - b[1]) - (c[1] - b[1]) * (px0 - b[0])) * sign;
+        let mut e1_row = ((a[0] - c[0]) * (py0 - c[1]) - (a[1] - c[1]) * (px0 - c[0])) * sign;
+        let mut e2_row = ((b[0] - a[0]) * (py0 - a[1]) - (b[1] - a[1]) * (px0 - a[0])) * sign;
         for row in rows {
-            let mut w0 = w0_row;
-            let mut w1 = w1_row;
-            let mut w2 = w2_row;
+            let mut e0 = e0_row;
+            let mut e1 = e1_row;
+            let mut e2 = e2_row;
             let row_offset = row * width;
             for column in columns.clone() {
-                if w0 >= 0.0 && w1 >= 0.0 && w2 >= 0.0 {
-                    let z = w0 * a[2] + w1 * b[2] + w2 * c[2];
+                if e0 >= 0.0 && e1 >= 0.0 && e2 >= 0.0 {
+                    let z = (e0 * a[2] + e1 * b[2] + e2 * c[2]) * inv_abs_area;
                     let cell = row_offset + column;
                     if z > depth[cell] {
                         depth[cell] = z;
                         glyphs[cell] = glyph;
                     }
                 }
-                w0 += dx0;
-                w1 += dx1;
-                w2 += dx2;
+                e0 += dx0;
+                e1 += dx1;
+                e2 += dx2;
             }
-            w0_row += dy0;
-            w1_row += dy1;
-            w2_row += dy2;
+            e0_row += dy0;
+            e1_row += dy1;
+            e2_row += dy2;
         }
     }
     if pending_work > 0 {
@@ -567,5 +570,140 @@ mod tests {
         };
         let anim = render(&mesh, &options).unwrap();
         assert!(anim.frames()[0].frame.cells().iter().all(|&b| b == b' '));
+    }
+
+    fn reference_render_frame(mesh: &Mesh, options: &ModelOptions, frame_index: usize) -> Vec<u8> {
+        let (width, height) = (options.width, options.height);
+        let cells = width * height;
+        let ramp = options.ramp.as_bytes();
+        let mut low = [f64::INFINITY; 3];
+        let mut high = [f64::NEG_INFINITY; 3];
+        for corner in mesh.triangles.iter().flatten() {
+            for axis in 0..3 {
+                low[axis] = low[axis].min(f64::from(corner[axis]));
+                high[axis] = high[axis].max(f64::from(corner[axis]));
+            }
+        }
+        let centre: Point = std::array::from_fn(|axis| (low[axis] + high[axis]) / 2.0);
+        let radius = mesh
+            .triangles
+            .iter()
+            .flatten()
+            .map(|corner| {
+                (0..3)
+                    .map(|axis| (f64::from(corner[axis]) - centre[axis]).powi(2))
+                    .sum::<f64>()
+            })
+            .fold(0.0, f64::max)
+            .sqrt();
+        let scale = (width as f64 / 2.0).min(height as f64) / radius;
+        let light = options.light.direction();
+        let (sin, cos) =
+            (frame_index as f64 / options.frames as f64 * std::f64::consts::TAU).sin_cos();
+        let project = |[x, y, z]: Point| -> Point {
+            [
+                width as f64 / 2.0 + x * scale,
+                height as f64 / 2.0 - y * scale / 2.0,
+                z,
+            ]
+        };
+        let mut depth = vec![f64::NEG_INFINITY; cells];
+        let mut glyphs = vec![b' '; cells];
+        for triangle in &mesh.triangles {
+            let t = triangle
+                .each_ref()
+                .map(|c| turned(c, centre, options.spin, sin, cos));
+            let [a, b, c] = t.map(project);
+            let area = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+            let [p, q, r] = t;
+            let (u, v): (Point, Point) = (
+                std::array::from_fn(|axis| q[axis] - p[axis]),
+                std::array::from_fn(|axis| r[axis] - p[axis]),
+            );
+            let normal = [
+                u[1] * v[2] - u[2] * v[1],
+                u[2] * v[0] - u[0] * v[2],
+                u[0] * v[1] - u[1] * v[0],
+            ];
+            let length = normal.iter().map(|n| n * n).sum::<f64>().sqrt();
+            if area == 0.0 || length == 0.0 {
+                continue;
+            }
+            let facing = normal[2].signum() / length;
+            let lit: f64 = (0..3).map(|axis| normal[axis] * facing * light[axis]).sum();
+            let brightness = 0.15 + 0.85 * lit.max(0.0);
+            let glyph =
+                ramp[1 + ((brightness * (ramp.len() - 1) as f64) as usize).min(ramp.len() - 2)];
+            let columns = span([a[0], b[0], c[0]], width);
+            for row in span([a[1], b[1], c[1]], height) {
+                let py = row as f64 + 0.5;
+                for column in columns.clone() {
+                    let px = column as f64 + 0.5;
+                    let edge = |p: Point, q: Point| {
+                        (q[0] - p[0]) * (py - p[1]) - (q[1] - p[1]) * (px - p[0])
+                    };
+                    let weights = [edge(b, c) / area, edge(c, a) / area, edge(a, b) / area];
+                    if weights.iter().any(|&w| w < 0.0) {
+                        continue;
+                    }
+                    let z = weights[0] * a[2] + weights[1] * b[2] + weights[2] * c[2];
+                    let cell = row * width + column;
+                    if z > depth[cell] {
+                        depth[cell] = z;
+                        glyphs[cell] = glyph;
+                    }
+                }
+            }
+        }
+        glyphs
+    }
+
+    #[test]
+    fn edge_stepping_matches_reference_on_non_power_of_two_and_sliver_triangles() {
+        let cases = [
+            (
+                35,
+                15,
+                vec![
+                    [[-1.0, -0.5, 0.0], [1.0, 0.5, 0.0], [0.5, 1.0, 0.0]],
+                    // Reversed winding tests negative `area` path with exact cell-centre edges.
+                    [[-1.0, -0.5, 0.1], [0.5, 1.0, 0.1], [1.0, 0.5, 0.1]],
+                ],
+            ),
+            (
+                37,
+                19,
+                vec![
+                    // Grazing sliver triangles.
+                    [[-1.0, -0.33, 0.2], [1.0, 0.33, -0.1], [0.0, 0.34, 0.4]],
+                    [[-0.9, 0.8, 0.0], [0.9, -0.7, 0.5], [0.89, -0.68, -0.3]],
+                    // Anchors box so non-power-of-two area persists across spins.
+                    [[-1.0, -1.0, -0.5], [1.0, -1.0, -0.5], [0.0, 1.0, 0.5]],
+                    // Degenerate zero-area triangle matches reference skip.
+                    [[-1.0, -1.0, 0.0], [1.0, 1.0, 0.0], [0.0, 0.0, 0.0]],
+                ],
+            ),
+        ];
+        for (width, height, triangles) in cases {
+            let mesh = Mesh { triangles };
+            for spin in [Spin::Y, Spin::X, Spin::XY] {
+                let options = ModelOptions {
+                    width,
+                    height,
+                    frames: 7,
+                    spin,
+                    ..ModelOptions::default()
+                };
+                let anim = render(&mesh, &options).unwrap();
+                for (index, entry) in anim.frames().iter().enumerate() {
+                    let expected = reference_render_frame(&mesh, &options, index);
+                    assert_eq!(
+                        entry.frame.cells(),
+                        expected.as_slice(),
+                        "{width}x{height} {spin:?} frame {index}"
+                    );
+                }
+            }
+        }
     }
 }
