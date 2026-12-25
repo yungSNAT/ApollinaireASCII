@@ -1,18 +1,20 @@
 name: Pull request mutation
 
-# Mutation tests the lines a pull request changes in src/. A missed or timed-out
-# mutant fails the run, as does a failing baseline, a tool error or a run cut
-# off before every mutant was tested. Unviable mutants (ones that do not build)
-# pass. Plain pull_request with read-only contents and no secrets, so pull
-# requests from forks are safe.
+# Mutation tests the lines a pull request changes in src/. The plan job counts
+# discovered candidate mutants and shards large diffs round-robin across up to
+# 4 parallel 45-minute jobs (1 job for 25 or fewer mutants). A missed or
+# timed-out mutant fails the run, as does a failing baseline, a tool error or a
+# run cut off before every mutant was tested. Unviable mutants (ones that do
+# not build) pass. Plain pull_request with read-only contents and no secrets, so
+# pull requests from forks are safe.
 
 on:
   pull_request:
     types: [opened, synchronize, reopened]
     paths:
-      - '**/*.rs'
-      - Cargo.toml
-      - Cargo.lock
+      - 'src/**/*.rs'
+      - '!src/web.rs'
+      - '!src/web/**'
       - .github/workflows/pr-mutation.yml
 
 permissions:
@@ -22,22 +24,22 @@ concurrency:
   group: pr-mutation-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 
+env:
+  RUSTUP_TOOLCHAIN: '1.99.1'
+  CARGO_TERM_COLOR: never
+  WIN_SKIP_EXCLUDE: src/claude_hook/safe_io_win.rs
+  WIN_SKIP_REGEX: '^src/claude_hook/safe_io\.rs:.*(replace | in )strip_prefix_win_ci( |$)'
+
 jobs:
-  mutants:
+  plan:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 10
     defaults:
       run:
         shell: bash
-    # The toolchain and test profile of mutation-score.yml. Tests run on every
-    # thread, as in CI: on one, as its one-file score runs them, the full suite
-    # takes about 90 seconds, the per-test timeout. No rust-cache: the
-    # test profile here drops debug info, so master's caches hold no matching
-    # build, and saving one per pull request would evict them.
-    env:
-      RUSTUP_TOOLCHAIN: '1.99.1'
-      CARGO_PROFILE_TEST_DEBUG: '0'
-      CARGO_TERM_COLOR: never
+    outputs:
+      base: ${{ steps.diff.outputs.base }}
+      entries: ${{ steps.plan.outputs.entries }}
     steps:
       # The head commit, so the tree matches the new side of the diff.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -59,6 +61,7 @@ jobs:
           base=$(git merge-base "$BASE_REF" "$HEAD_SHA")
           git diff "$base" "$HEAD_SHA" -- 'src/*.rs' ':(exclude)src/web.rs' ':(exclude)src/web/*' \
             > "$RUNNER_TEMP/pr.diff"
+          echo "base=$base" >> "$GITHUB_OUTPUT"
           if [ -s "$RUNNER_TEMP/pr.diff" ]; then
             echo "run=true" >> "$GITHUB_OUTPUT"
           else
@@ -68,10 +71,90 @@ jobs:
       - name: Install the Rust toolchain
         if: steps.diff.outputs.run == 'true'
         run: rustup toolchain install 1.99.1 --profile minimal
+      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
+        if: steps.diff.outputs.run == 'true'
+        with:
+          tool: cargo-mutants@27.1.0
+          fallback: none
+      - name: Plan mutation shards
+        id: plan
+        env:
+          RUN: ${{ steps.diff.outputs.run }}
+        run: |
+          set -euo pipefail
+          if [ "$RUN" != 'true' ]; then
+            echo "entries=[]" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          [[ $(cargo mutants --version) == "cargo-mutants 27.1.0" ]] || exit 1
+          # Code inside #[cfg(windows)] items never compiles on Linux, so its
+          # mutants would all be reported as missed. Only exclude whole modules
+          # or unambiguous names. Line numbers move when a pull request edits
+          # the file.
+          n=$(cargo mutants --no-config --no-shuffle --list --json \
+            --in-diff "$RUNNER_TEMP/pr.diff" \
+            --exclude "$WIN_SKIP_EXCLUDE" -E "$WIN_SKIP_REGEX" | jq -s 'add // [] | length')
+          if [ "$n" -eq 0 ]; then
+            echo "entries=[]" >> "$GITHUB_OUTPUT"
+            echo "No mutants left for the changed lines." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          shards=$(( (n + 24) / 25 ))
+          if [ "$shards" -gt 4 ]; then
+            shards=4
+          fi
+          entries='[]'
+          for (( s = 0; s < shards; s++ )); do
+            if [ "$shards" -eq 1 ]; then
+              label="mutants"
+            else
+              label="mutants ($s/$shards)"
+            fi
+            entries=$(jq -c --argjson s "$s" --argjson shards "$shards" --arg label "$label" \
+              '. + [{shard: $s, shards: $shards, label: $label}]' <<< "$entries")
+          done
+          echo "Planned $n candidate mutant(s) across $shards shard(s)." >> "$GITHUB_STEP_SUMMARY"
+          echo "entries=$entries" >> "$GITHUB_OUTPUT"
+
+  mutants:
+    needs: plan
+    if: needs.plan.outputs.entries != '[]'
+    name: ${{ matrix.entry.label }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        entry: ${{ fromJSON(needs.plan.outputs.entries) }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    # The toolchain and test profile of mutation-score.yml. Tests run on every
+    # thread, as in CI: on one, as its one-file score runs them, the full suite
+    # takes about 90 seconds, the per-test timeout. No rust-cache: the
+    # test profile here drops debug info, so master's caches hold no matching
+    # build, and saving one per pull request would evict them.
+    env:
+      CARGO_PROFILE_TEST_DEBUG: '0'
+    steps:
+      # The head commit, so the tree matches the new side of the diff.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Collect the Rust diff
+        env:
+          BASE: ${{ needs.plan.outputs.base }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          git diff "$BASE" "$HEAD_SHA" -- 'src/*.rs' ':(exclude)src/web.rs' ':(exclude)src/web/*' \
+            > "$RUNNER_TEMP/pr.diff"
+      - name: Install the Rust toolchain
+        run: rustup toolchain install 1.99.1 --profile minimal
       # The CLI tests parse the completions in each shell, render the manual page
       # with man and convert videos with ffmpeg.
       - name: Install zsh, fish, man and ffmpeg
-        if: steps.diff.outputs.run == 'true'
         run: |
           set -euo pipefail
           install_pkgs() {
@@ -89,7 +172,6 @@ jobs:
             install_pkgs
           fi
       - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
-        if: steps.diff.outputs.run == 'true'
         with:
           tool: cargo-mutants@27.1.0, cargo-nextest@0.9.154
           fallback: none
@@ -97,26 +179,28 @@ jobs:
       # disposable checkout. Exit codes: 0 every viable mutant caught, 2 missed,
       # 3 timeout, 4 failing baseline, 124 stopped at the soft limit.
       - name: Mutate the changed lines
-        if: steps.diff.outputs.run == 'true'
+        env:
+          SHARD: ${{ matrix.entry.shard }}/${{ matrix.entry.shards }}
+          SHARDS: ${{ matrix.entry.shards }}
         run: |
           set -euo pipefail
           [[ $(cargo mutants --version) == "cargo-mutants 27.1.0" ]] || exit 1
           [[ $(cargo nextest --version) == cargo-nextest\ 0.9.154* ]] || exit 1
-          # Code inside #[cfg(windows)] items never compiles on Linux, so its
-          # mutants would all be reported as missed. Only exclude whole modules
-          # or unambiguous names. Line numbers move when a pull request edits
-          # the file.
-          skip=(
-            --exclude src/claude_hook/safe_io_win.rs
-            -E '^src/claude_hook/safe_io\.rs:.*(replace | in )strip_prefix_win_ci( |$)'
-          )
+          shard_args=()
+          heading="## Mutation testing of changed lines"
+          if [ "$SHARDS" -gt 1 ]; then
+            shard_args=(--shard "$SHARD" --sharding round-robin)
+            heading="$heading, part $SHARD"
+          fi
           code=0
           # nextest runs test binaries in parallel without doctests; any mutant
           # caught only by a doctest is conservatively reported as missed.
           timeout -k 30s 38m cargo mutants --no-config --no-shuffle --in-place --test-tool nextest \
-            --in-diff "$RUNNER_TEMP/pr.diff" --cargo-arg=--locked --timeout 90 "${skip[@]}" || code=$?
+            "${shard_args[@]}" \
+            --in-diff "$RUNNER_TEMP/pr.diff" --cargo-arg=--locked --timeout 90 \
+            --exclude "$WIN_SKIP_EXCLUDE" -E "$WIN_SKIP_REGEX" || code=$?
           {
-            echo "## Mutation testing of changed lines"
+            echo "$heading"
             echo
             echo "cargo-mutants exit code: $code"
             echo
@@ -134,10 +218,10 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
           exit "$code"
       - name: Keep the mutants output
-        if: always() && steps.diff.outputs.run == 'true'
+        if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: mutants-out-${{ github.event.pull_request.number }}-${{ github.run_attempt }}
+          name: mutants-out-${{ github.event.pull_request.number }}-${{ github.run_attempt }}-${{ matrix.entry.shard }}
           path: mutants.out
           if-no-files-found: ignore
           retention-days: 7
