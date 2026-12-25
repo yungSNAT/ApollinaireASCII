@@ -5,10 +5,7 @@
 //! pixels, rather than the ramp character for its average brightness.
 use super::{RAMPS, RenderOptions, adjust, check_pixels, gray};
 use crate::{Frame, Result, dimensions};
-use image::{
-    DynamicImage, GrayImage,
-    imageops::{FilterType, resize},
-};
+use image::{DynamicImage, GrayImage, Rgba};
 
 /// Pixels across and down one cell: 8 by 8 bitmaps with each row drawn twice, as text cells are
 /// about twice as tall as they are wide.
@@ -115,48 +112,239 @@ const BITMAPS: [[u8; 8]; 95] = [
     [0x6e, 0x3b, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00], // ~
 ];
 
+/// Precomputed `2 * popcount` for each character in [`BITMAPS`].
+const INKED: [f64; 95] = {
+    let mut counts = [0.0; 95];
+    let mut i = 0;
+    while i < 95 {
+        let mut total = 0u32;
+        let mut row = 0;
+        while row < 8 {
+            total += 2 * BITMAPS[i][row].count_ones();
+            row += 1;
+        }
+        counts[i] = total as f64;
+        i += 1;
+    }
+    counts
+};
+
+/// Upper bound on IEEE-754 reassociation drift across 64 non-negative sums in `[0.0, 2.0]`,
+/// multiplied by 2 for the `2.0 * covered` term (actual worst case is `< 4e-12`).
+const TIE_EPS: f64 = 1e-10;
+
+fn fill_grey(resource: &DynamicImage, background: u8, dst: &mut [u8]) {
+    match resource {
+        DynamicImage::ImageRgba8(img) => {
+            for (out, &p) in dst.iter_mut().zip(img.as_raw().as_chunks::<4>().0) {
+                *out = (gray(&Rgba(p), background) * 255.0).round() as u8;
+            }
+        }
+        DynamicImage::ImageRgb8(img) => {
+            for (out, &[r, g, b]) in dst.iter_mut().zip(img.as_raw().as_chunks::<3>().0) {
+                *out = (gray(&Rgba([r, g, b, 255]), background) * 255.0).round() as u8;
+            }
+        }
+        DynamicImage::ImageLuma8(img) => {
+            dst.copy_from_slice(img.as_raw());
+        }
+        DynamicImage::ImageLumaA8(img) => {
+            for (out, &[l, a]) in dst.iter_mut().zip(img.as_raw().as_chunks::<2>().0) {
+                *out = (gray(&Rgba([l, l, l, a]), background) * 255.0).round() as u8;
+            }
+        }
+        other => {
+            let rgba = other.to_rgba8();
+            for (out, p) in dst.iter_mut().zip(rgba.pixels()) {
+                *out = (gray(p, background) * 255.0).round() as u8;
+            }
+        }
+    }
+}
+
+/// Separable `FilterType::Triangle` tap table matching `image::imageops::resize` exactly.
+struct Taps {
+    bounds: Vec<(usize, std::ops::Range<usize>)>,
+    weights: Vec<f32>,
+}
+
+fn triangle_taps(src_len: usize, dst_len: usize) -> Taps {
+    let ratio = src_len as f32 / dst_len as f32;
+    let sratio = if ratio < 1.0 { 1.0 } else { ratio };
+    let mut bounds = Vec::with_capacity(dst_len);
+    let mut weights = Vec::new();
+    let max_left = src_len as i64 - 1;
+    let max_right = src_len as i64;
+    for out in 0..dst_len {
+        let input = (out as f32 + 0.5) * ratio;
+        let left = ((input - sratio).floor() as i64).clamp(0, max_left) as usize;
+        let right = ((input + sratio).ceil() as i64).clamp(left as i64 + 1, max_right) as usize;
+        let center = input - 0.5;
+        let start = weights.len();
+        let mut sum = 0.0f32;
+        for i in left..right {
+            let d = ((i as f32 - center) / sratio).abs();
+            let w = if d < 1.0 { 1.0 - d } else { 0.0 };
+            weights.push(w);
+            sum += w;
+        }
+        let range = start..weights.len();
+        for w in &mut weights[range.clone()] {
+            *w /= sum;
+        }
+        bounds.push((left, range));
+    }
+    Taps { bounds, weights }
+}
+
+struct Resample<'a> {
+    grey: &'a [u8],
+    src_w: usize,
+    x_taps: &'a Taps,
+    y_taps: &'a Taps,
+    width: usize,
+    tone: &'a [f64; 256],
+}
+
+/// Fused 1-channel vertical + horizontal triangle resample and shape match for one cell row.
+/// Keeps only one `f32` source-width row buffer instead of `image`'s full `Rgba32FImage` pass.
+fn render_cell_row_resampled(
+    ctx: &Resample<'_>,
+    cy: usize,
+    row_cells: &mut [u8],
+    v_row: &mut [f32],
+    cells_ink: &mut [[[f64; 8]; 8]],
+) {
+    let top = cy * CELL.1;
+    for cell_ink in cells_ink.iter_mut().take(ctx.width) {
+        *cell_ink = [[0.0; 8]; 8];
+    }
+    for row in 0..8 {
+        for dy in 0..2 {
+            let outy = top + 2 * row + dy;
+            let (y_left, ref y_range) = ctx.y_taps.bounds[outy];
+            v_row.fill(0.0);
+            for (i, &yw) in ctx.y_taps.weights[y_range.clone()].iter().enumerate() {
+                let src_row = &ctx.grey[(y_left + i) * ctx.src_w..(y_left + i + 1) * ctx.src_w];
+                for (acc, &px) in v_row.iter_mut().zip(src_row) {
+                    *acc += f32::from(px) * yw;
+                }
+            }
+            for (cx, cell_ink) in cells_ink.iter_mut().enumerate().take(ctx.width) {
+                let left = cx * CELL.0;
+                for (col, sum) in cell_ink[row].iter_mut().enumerate() {
+                    let (x_left, ref x_range) = ctx.x_taps.bounds[left + col];
+                    let mut t = 0.0f32;
+                    for (&val, &xw) in v_row[x_left..]
+                        .iter()
+                        .zip(&ctx.x_taps.weights[x_range.clone()])
+                    {
+                        t += val * xw;
+                    }
+                    let level = t.clamp(0.0, 255.0).round() as usize;
+                    *sum += ctx.tone[level];
+                }
+            }
+        }
+    }
+    for (cell, ink) in row_cells.iter_mut().zip(cells_ink.iter()).take(ctx.width) {
+        *cell = best(ink);
+    }
+}
+
+fn render_cell_row_direct(
+    raw: &[u8],
+    stride: usize,
+    width: usize,
+    cy: usize,
+    tone: &[f64; 256],
+    row_cells: &mut [u8],
+) {
+    let top = cy * CELL.1;
+    for (cx, cell) in row_cells.iter_mut().enumerate().take(width) {
+        let left = cx * CELL.0;
+        // Each bitmap pixel covers 2 picture pixels, one above the other.
+        let mut ink = [[0.0; 8]; 8];
+        for (row, sums) in ink.iter_mut().enumerate() {
+            let y0 = (top + 2 * row) * stride + left;
+            let y1 = y0 + stride;
+            let r0 = &raw[y0..y0 + 8];
+            let r1 = &raw[y1..y1 + 8];
+            for col in 0..8 {
+                sums[col] = tone[usize::from(r0[col])] + tone[usize::from(r1[col])];
+            }
+        }
+        *cell = best(&ink);
+    }
+}
+
 pub(super) fn render(resource: &DynamicImage, options: &RenderOptions) -> Result<Frame> {
     options.validate()?;
     if options.dither || options.edges || options.edge_glyphs || options.ramp != RAMPS[0].1 {
         return Err("Shape matching chooses from all 95 characters, so it takes no dithering, edge tracing, edge characters or ramp".into());
     }
-    check_pixels(resource.width(), resource.height())?;
-    let height = options.output_height(resource.width(), resource.height());
+    let (src_w, src_h) = (resource.width(), resource.height());
+    check_pixels(src_w, src_h)?;
+    let height = options.output_height(src_w, src_h);
     let count = dimensions(options.width, height)?;
-    // Grey before resizing, so the resize works on 1 channel rather than 4: at 512 columns
-    // the resized picture is 4096 pixels square.
-    let grey: Vec<u8> = resource
-        .to_rgba8()
-        .pixels()
-        .map(|pixel| (gray(pixel, options.background) * 255.0).round() as u8)
-        .collect();
-    let grey = GrayImage::from_raw(resource.width(), resource.height(), grey)
-        .expect("one grey byte for each pixel");
-    let resized = resize(
-        &grey,
-        (options.width * CELL.0) as u32,
-        (height * CELL.1) as u32,
-        FilterType::Triangle,
-    );
+    // Grey before resizing, so the resample works on 1 channel rather than 4.
+    let mut grey = GrayImage::new(src_w, src_h);
+    fill_grey(resource, options.background, grey.as_mut());
+    let grey_raw = grey.as_raw();
+    let (src_w_u, src_h_u) = (src_w as usize, src_h as usize);
+    let (dst_w_u, dst_h_u) = (options.width * CELL.0, height * CELL.1);
     // Contrast, gamma and inversion for each of the 256 greys, rather than for each pixel.
     let tone: [f64; 256] = std::array::from_fn(|level| adjust(level as f64 / 255.0, options));
-    let mut cells = Vec::with_capacity(count);
-    for index in 0..count {
-        let (left, top) = (
-            index % options.width * CELL.0,
-            index / options.width * CELL.1,
-        );
-        // Each bitmap pixel covers 2 picture pixels, one above the other.
-        let mut ink = [[0.0; 8]; 8];
-        for (row, sums) in ink.iter_mut().enumerate() {
-            for (column, sum) in sums.iter_mut().enumerate() {
-                for y in [top + 2 * row, top + 2 * row + 1] {
-                    let [level] = resized.get_pixel((left + column) as u32, y as u32).0;
-                    *sum += tone[usize::from(level)];
-                }
+    let mut cells = vec![0u8; count];
+    if (src_w_u, src_h_u) == (dst_w_u, dst_h_u) {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            use rayon::prelude::*;
+            cells
+                .par_chunks_mut(options.width)
+                .enumerate()
+                .for_each(|(cy, row_cells)| {
+                    render_cell_row_direct(grey_raw, dst_w_u, options.width, cy, &tone, row_cells);
+                });
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            for (cy, row_cells) in cells.chunks_mut(options.width).enumerate() {
+                render_cell_row_direct(grey_raw, dst_w_u, options.width, cy, &tone, row_cells);
             }
         }
-        cells.push(best(&ink));
+    } else {
+        let x_taps = triangle_taps(src_w_u, dst_w_u);
+        let y_taps = triangle_taps(src_h_u, dst_h_u);
+        let ctx = Resample {
+            grey: grey_raw,
+            src_w: src_w_u,
+            x_taps: &x_taps,
+            y_taps: &y_taps,
+            width: options.width,
+            tone: &tone,
+        };
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            use rayon::prelude::*;
+            cells
+                .par_chunks_mut(options.width)
+                .enumerate()
+                .for_each_init(
+                    || (vec![0.0f32; src_w_u], vec![[[0.0f64; 8]; 8]; options.width]),
+                    |(v_row, cells_ink), (cy, row_cells)| {
+                        render_cell_row_resampled(&ctx, cy, row_cells, v_row, cells_ink);
+                    },
+                );
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            let mut v_row = vec![0.0f32; src_w_u];
+            let mut cells_ink = vec![[[0.0f64; 8]; 8]; options.width];
+            for (cy, row_cells) in cells.chunks_mut(options.width).enumerate() {
+                render_cell_row_resampled(&ctx, cy, row_cells, &mut v_row, &mut cells_ink);
+            }
+        }
     }
     Frame::new(options.width, height, cells)
 }
@@ -165,20 +353,65 @@ pub(super) fn render(resource: &DynamicImage, options: &RenderOptions) -> Result
 /// Each cell's own sum of squares is the same for every character, so the cost is the inked
 /// pixel count less twice the cell's ink under the bitmap. Ties go to the lower code.
 fn best(ink: &[[f64; 8]; 8]) -> u8 {
+    let mut lo = [[0.0f64; 16]; 8];
+    let mut hi = [[0.0f64; 16]; 8];
+    for (row, vals) in ink.iter().enumerate() {
+        for mask in 1u32..16 {
+            let top = 31 - mask.leading_zeros() as usize;
+            let prev = (mask ^ (1 << top)) as usize;
+            let slot = mask as usize;
+            lo[row][slot] = lo[row][prev] + vals[top];
+            hi[row][slot] = hi[row][prev] + vals[top + 4];
+        }
+    }
+    let mut costs = [0.0f64; 95];
+    let mut min_cost = f64::INFINITY;
+    let mut best_idx = 0usize;
+    for (i, bitmap) in BITMAPS.iter().enumerate() {
+        let covered = (lo[0][usize::from(bitmap[0] & 0x0f)] + hi[0][usize::from(bitmap[0] >> 4)])
+            + (lo[1][usize::from(bitmap[1] & 0x0f)] + hi[1][usize::from(bitmap[1] >> 4)])
+            + (lo[2][usize::from(bitmap[2] & 0x0f)] + hi[2][usize::from(bitmap[2] >> 4)])
+            + (lo[3][usize::from(bitmap[3] & 0x0f)] + hi[3][usize::from(bitmap[3] >> 4)])
+            + (lo[4][usize::from(bitmap[4] & 0x0f)] + hi[4][usize::from(bitmap[4] >> 4)])
+            + (lo[5][usize::from(bitmap[5] & 0x0f)] + hi[5][usize::from(bitmap[5] >> 4)])
+            + (lo[6][usize::from(bitmap[6] & 0x0f)] + hi[6][usize::from(bitmap[6] >> 4)])
+            + (lo[7][usize::from(bitmap[7] & 0x0f)] + hi[7][usize::from(bitmap[7] >> 4)]);
+        let cost = INKED[i] - 2.0 * covered;
+        costs[i] = cost;
+        if cost < min_cost {
+            min_cost = cost;
+            best_idx = i;
+        }
+    }
+    let limit = min_cost + TIE_EPS;
+    if !costs
+        .iter()
+        .enumerate()
+        .any(|(i, &cost)| i != best_idx && cost <= limit)
+    {
+        return b' ' + best_idx as u8;
+    }
+    best_exact(ink, &costs, limit)
+}
+
+/// Exact left-to-right tie-break for candidates within [`TIE_EPS`] of the fast minimum.
+fn best_exact(ink: &[[f64; 8]; 8], costs: &[f64; 95], limit: f64) -> u8 {
     let mut chosen = (f64::INFINITY, b' ');
-    for (code, bitmap) in (b' '..=b'~').zip(&BITMAPS) {
-        let (mut inked, mut covered) = (0, 0.0);
+    for (i, (&approx, bitmap)) in costs.iter().zip(&BITMAPS).enumerate() {
+        if approx > limit {
+            continue;
+        }
+        let mut covered = 0.0;
         for (row, &bits) in bitmap.iter().enumerate() {
-            inked += 2 * bits.count_ones();
             let mut rest = bits;
             while rest != 0 {
                 covered += ink[row][rest.trailing_zeros() as usize];
                 rest &= rest - 1;
             }
         }
-        let cost = f64::from(inked) - 2.0 * covered;
+        let cost = INKED[i] - 2.0 * covered;
         if cost < chosen.0 {
-            chosen = (cost, code);
+            chosen = (cost, b' ' + i as u8);
         }
     }
     chosen.1
@@ -187,6 +420,7 @@ fn best(ink: &[[f64; 8]; 8]) -> u8 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use image::{ImageBuffer, Luma, LumaA, Rgb};
 
     /// A cell whose ink is exactly `code`'s bitmap.
     fn drawn(code: u8) -> [[f64; 8]; 8] {
@@ -194,6 +428,26 @@ mod tests {
         std::array::from_fn(|row| {
             std::array::from_fn(|column| f64::from((bitmap[row] >> column) & 1) * 2.0)
         })
+    }
+
+    fn best_scalar(ink: &[[f64; 8]; 8]) -> u8 {
+        let mut chosen = (f64::INFINITY, b' ');
+        for (code, bitmap) in (b' '..=b'~').zip(&BITMAPS) {
+            let (mut inked, mut covered) = (0, 0.0);
+            for (row, &bits) in bitmap.iter().enumerate() {
+                inked += 2 * bits.count_ones();
+                let mut rest = bits;
+                while rest != 0 {
+                    covered += ink[row][rest.trailing_zeros() as usize];
+                    rest &= rest - 1;
+                }
+            }
+            let cost = f64::from(inked) - 2.0 * covered;
+            if cost < chosen.0 {
+                chosen = (cost, code);
+            }
+        }
+        chosen.1
     }
 
     #[test]
@@ -208,6 +462,97 @@ mod tests {
                 (code as char, BITMAPS[usize::from(chosen - b' ')]),
                 (code as char, BITMAPS[usize::from(code - b' ')])
             );
+        }
+    }
+
+    #[test]
+    fn fast_best_matches_scalar_reference_including_ties() {
+        // Uniform grey cells create exact cost ties across characters with equal popcount.
+        for level in [0.0, 0.1, 0.3, 0.5, 0.7, 1.0, 1.3, 1.7, 2.0] {
+            let ink = [[level; 8]; 8];
+            assert_eq!(best(&ink), best_scalar(&ink), "uniform {level}");
+        }
+        // Deterministic pseudo-random cells covering varied gradients and patterns.
+        let mut seed = 0x1234_5678_9abc_def0u64;
+        for _ in 0..200 {
+            let ink = std::array::from_fn(|_| {
+                std::array::from_fn(|_| {
+                    seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
+                    ((seed >> 40) as f64 / ((1u64 << 24) - 1) as f64) * 2.0
+                })
+            });
+            assert_eq!(best(&ink), best_scalar(&ink));
+        }
+    }
+
+    #[test]
+    fn fill_grey_matches_rgba_conversion_for_all_image_variants() {
+        // Verify Luma8 shortcut matches gray() across every possible byte value.
+        for v in 0..=255u8 {
+            assert_eq!((gray(&Rgba([v, v, v, 255]), 128) * 255.0).round() as u8, v);
+        }
+        let images = [
+            DynamicImage::ImageRgba8(ImageBuffer::from_fn(4, 2, |x, y| {
+                Rgba([x as u8 * 60, y as u8 * 120, 40, 128 + x as u8 * 30])
+            })),
+            DynamicImage::ImageRgb8(ImageBuffer::from_fn(4, 2, |x, y| {
+                Rgb([x as u8 * 60, y as u8 * 120, 90])
+            })),
+            DynamicImage::ImageLuma8(ImageBuffer::from_fn(4, 2, |x, y| {
+                Luma([x as u8 * 50 + y as u8 * 30])
+            })),
+            DynamicImage::ImageLumaA8(ImageBuffer::from_fn(4, 2, |x, y| {
+                LumaA([x as u8 * 70, 50 + y as u8 * 150])
+            })),
+            DynamicImage::ImageRgb16(ImageBuffer::from_fn(4, 2, |x, y| {
+                Rgb([u16::from(x as u8) * 16000, u16::from(y as u8) * 32000, 8000])
+            })),
+        ];
+        for img in &images {
+            let mut got = vec![0u8; (img.width() * img.height()) as usize];
+            fill_grey(img, 73, &mut got);
+            let expected: Vec<u8> = img
+                .to_rgba8()
+                .pixels()
+                .map(|p| (gray(p, 73) * 255.0).round() as u8)
+                .collect();
+            assert_eq!(got, expected);
+        }
+    }
+
+    #[test]
+    fn fused_triangle_resample_matches_imageops_resize_exactly() {
+        use image::imageops::{FilterType, resize};
+
+        for (sw, sh, cw, ch) in [
+            (13, 19, 4, 3), // upscale both axes
+            (64, 48, 3, 2), // downscale both axes
+            (64, 10, 3, 2), // downscale x, upscale y
+            (10, 64, 3, 2), // upscale x, downscale y
+            (24, 32, 3, 2), // exact 1:1
+        ] {
+            let grey = GrayImage::from_fn(sw, sh, |x, y| {
+                Luma([((x * 37 + y * 59 + x * y * 3) % 256) as u8])
+            });
+            let img = DynamicImage::ImageLuma8(grey.clone());
+            let options = RenderOptions {
+                width: cw,
+                height: Some(ch),
+                ..RenderOptions::default()
+            };
+            let got = render(&img, &options).unwrap();
+            let resized = resize(
+                &grey,
+                (cw * CELL.0) as u32,
+                (ch * CELL.1) as u32,
+                FilterType::Triangle,
+            );
+            let tone: [f64; 256] = std::array::from_fn(|l| adjust(l as f64 / 255.0, &options));
+            let mut expected = vec![0u8; cw * ch];
+            for (cy, row_cells) in expected.chunks_mut(cw).enumerate() {
+                render_cell_row_direct(resized.as_raw(), cw * CELL.0, cw, cy, &tone, row_cells);
+            }
+            assert_eq!(got.cells(), expected.as_slice(), "{sw}x{sh}->{cw}x{ch}");
         }
     }
 }

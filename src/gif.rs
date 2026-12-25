@@ -10,14 +10,15 @@
 //! draws over, and short image data is an error.
 
 use crate::Result;
-use image::{Rgba, RgbaImage};
+use image::RgbaImage;
 use weezl::{BitOrder, LzwStatus, decode::Decoder};
 
 /// Decode every frame in order, passing the composited logical screen and its delay in
 /// centiseconds to `each`, so the caller can convert each frame. `each` hands the screen back
 /// unchanged: a frame that keeps its pixels for the next is drawn on the canvas itself, not on
-/// a copy, so only one screen-sized image is held. The canvas is allocated from the header, so
-/// callers check the screen size first, as `decode_media` does.
+/// a copy, so only one screen-sized image is held; disposal 2 and 3 reuse a single scratch buffer.
+/// The canvas is allocated from the header, so callers check the screen size first, as
+/// `decode_media` does.
 pub(crate) fn for_each_frame(
     bytes: &[u8],
     mut each: impl FnMut(RgbaImage, u16) -> Result<RgbaImage>,
@@ -32,7 +33,11 @@ pub(crate) fn for_each_frame(
     let global = colour_table(&mut input, header[10])?;
     // The canvas the next frame draws over, after the previous frames' disposal.
     let mut canvas = RgbaImage::new(width, height);
+    let mut scratch: Option<RgbaImage> = None;
+    let mut compressed = Vec::new();
+    let mut indices = Vec::new();
     let mut control = Control::default();
+    let screen_stride = width as usize * 4;
     loop {
         match input.byte().ok_or("GIF trailer is missing")? {
             0x3b => return Ok(()),
@@ -69,41 +74,79 @@ pub(crate) fn for_each_frame(
                 }
                 let local = colour_table(&mut input, d[8])?;
                 let palette = local.or(global).ok_or("GIF frame has no colour table")?;
-                let indices = image_data(&mut input, w as usize * h as usize)?;
+                let lut = expand_palette(palette, control.transparent);
+                image_data(
+                    &mut input,
+                    w as usize * h as usize,
+                    &mut compressed,
+                    &mut indices,
+                )?;
+                let left_off = left as usize * 4;
+                let row_bytes = w as usize * 4;
+                let interlaced = d[8] & 0x40 != 0;
+                let w_usize = w as usize;
                 // 2 restores the background, which `image` treated as transparent; 3 restores
-                // the previous canvas; 0, 1 and undefined values keep. Only 2 and 3 need a copy.
-                let mut screen = matches!(control.disposal, 2 | 3).then(|| canvas.clone());
-                for (row, y) in rows(h, d[8] & 0x40 != 0).enumerate() {
-                    for x in 0..w {
-                        let index = indices[row * w as usize + x as usize];
-                        let (sx, sy) = (left + x, top + y);
-                        let start = usize::from(index) * 3;
-                        let pixel = match palette.get(start..start + 3) {
-                            Some(&[r, g, b]) if control.transparent != Some(index) => {
-                                Rgba([r, g, b, 255])
-                            }
-                            _ => *canvas.get_pixel(sx, sy),
-                        };
-                        match screen.as_mut() {
-                            None => canvas.put_pixel(sx, sy, pixel),
-                            Some(screen) => {
-                                screen.put_pixel(sx, sy, pixel);
-                                if control.disposal == 2 {
-                                    canvas.put_pixel(sx, sy, Rgba([0, 0, 0, 0]));
-                                }
+                // the previous canvas; 0, 1 and undefined values keep. Only 2 and 3 need a buffer.
+                if matches!(control.disposal, 2 | 3) {
+                    let mut screen = match scratch.take() {
+                        Some(buf) => buf,
+                        None => RgbaImage::new(width, height),
+                    };
+                    screen.as_mut().copy_from_slice(canvas.as_raw());
+                    let dst_raw = screen.as_mut();
+                    let canvas_raw = canvas.as_mut();
+                    let clear_canvas = control.disposal == 2;
+                    for_each_row(h, interlaced, |row, y| {
+                        let start = (top + y) as usize * screen_stride + left_off;
+                        let dst_row = &mut dst_raw[start..start + row_bytes];
+                        let src_indices = &indices[row * w_usize..(row + 1) * w_usize];
+                        for (pixel, &index) in
+                            dst_row.as_chunks_mut::<4>().0.iter_mut().zip(src_indices)
+                        {
+                            let entry = lut[usize::from(index)];
+                            if entry[3] != 0 {
+                                *pixel = entry;
                             }
                         }
-                    }
-                }
-                match screen {
-                    None => canvas = each(canvas, control.delay_cs)?,
-                    Some(screen) => drop(each(screen, control.delay_cs)?),
+                        if clear_canvas {
+                            canvas_raw[start..start + row_bytes].fill(0);
+                        }
+                    });
+                    scratch = Some(each(screen, control.delay_cs)?);
+                } else {
+                    let canvas_raw = canvas.as_mut();
+                    for_each_row(h, interlaced, |row, y| {
+                        let start = (top + y) as usize * screen_stride + left_off;
+                        let dst_row = &mut canvas_raw[start..start + row_bytes];
+                        let src_indices = &indices[row * w_usize..(row + 1) * w_usize];
+                        for (pixel, &index) in
+                            dst_row.as_chunks_mut::<4>().0.iter_mut().zip(src_indices)
+                        {
+                            let entry = lut[usize::from(index)];
+                            if entry[3] != 0 {
+                                *pixel = entry;
+                            }
+                        }
+                    });
+                    canvas = each(canvas, control.delay_cs)?;
                 }
                 control = Control::default();
             }
             _ => return Err("Invalid GIF block marker".into()),
         }
     }
+}
+
+fn expand_palette(palette: &[u8], transparent: Option<u8>) -> [[u8; 4]; 256] {
+    let mut lut = [[0u8; 4]; 256];
+    let entries = (palette.len() / 3).min(256);
+    for (i, slot) in lut[..entries].iter_mut().enumerate() {
+        if transparent != Some(i as u8) {
+            let start = i * 3;
+            *slot = [palette[start], palette[start + 1], palette[start + 2], 255];
+        }
+    }
+    lut
 }
 
 /// The graphic control extension that applies to the next image only.
@@ -150,18 +193,25 @@ fn colour_table<'a>(input: &mut Input<'a>, flags: u8) -> Result<Option<&'a [u8]>
     Ok(Some(input.take(size).ok_or("Truncated GIF colour table")?))
 }
 
-/// Decompress one image's indices. Data beyond `count` pixels is ignored; less is an error.
-fn image_data(input: &mut Input, count: usize) -> Result<Vec<u8>> {
+/// Decompress one image's indices into reusable buffers. Data beyond `count` pixels is ignored;
+/// less is an error.
+fn image_data(
+    input: &mut Input,
+    count: usize,
+    data: &mut Vec<u8>,
+    indices: &mut Vec<u8>,
+) -> Result<()> {
     let min_code_size = input.byte().ok_or("Truncated GIF image data")?;
     if !(1..=11).contains(&min_code_size) {
         return Err("Invalid GIF LZW code size".into());
     }
-    let mut data = Vec::new();
+    data.clear();
     while let Some(block) = input.sub_block()? {
         data.extend_from_slice(block);
     }
     let mut decoder = Decoder::new(BitOrder::Lsb, min_code_size);
-    let mut indices = vec![0; count];
+    indices.clear();
+    indices.resize(count, 0);
     let (mut read, mut written) = (0, 0);
     let invalid = |e| format!("Invalid GIF image data: {e}");
     while written < count {
@@ -180,21 +230,23 @@ fn image_data(input: &mut Input, count: usize) -> Result<Vec<u8>> {
     }
     // Like `gif`, refuse an invalid code that weezl has already read past the last pixel.
     decoder.decode_bytes(&[], &mut []).status.map_err(invalid)?;
-    Ok(indices)
+    Ok(())
 }
 
-/// Screen rows in the order the image data stores them.
-fn rows(height: u32, interlaced: bool) -> Box<dyn Iterator<Item = u32>> {
+/// Visit `(source_row, screen_row)` in the order the image data stores them.
+fn for_each_row(height: u32, interlaced: bool, mut visit: impl FnMut(usize, u32)) {
     if interlaced {
-        Box::new(
-            (0..height)
-                .step_by(8)
-                .chain((4..height).step_by(8))
-                .chain((2..height).step_by(4))
-                .chain((1..height).step_by(2)),
-        )
+        let mut row = 0usize;
+        for (start, step) in [(0, 8), (4, 8), (2, 4), (1, 2)] {
+            for y in (start..height).step_by(step) {
+                visit(row, y);
+                row += 1;
+            }
+        }
     } else {
-        Box::new(0..height)
+        for y in 0..height {
+            visit(y as usize, y);
+        }
     }
 }
 
@@ -248,6 +300,26 @@ mod tests {
         let out = frames(&bytes);
         assert_eq!(out[0], (vec![rgba(RED), rgba(RED)], 5));
         assert_eq!(out[1].0, vec![rgba(GREEN), rgba(RED)]);
+    }
+
+    #[test]
+    fn disposal_two_and_three_reuse_scratch_buffer_across_frames() {
+        let bytes = gif(
+            2,
+            1,
+            Some(&[RED, GREEN, BLUE]),
+            &[
+                part((0, 0, 2, 1), vec![0, 0], 1),
+                part((0, 0, 1, 1), vec![1], 2),
+                part((1, 0, 1, 1), vec![2], 3),
+                part((0, 0, 2, 1), vec![0, 1], 2),
+            ],
+        );
+        let out = frames(&bytes);
+        assert_eq!(out[0].0, vec![rgba(RED), rgba(RED)]);
+        assert_eq!(out[1].0, vec![rgba(GREEN), rgba(RED)]);
+        assert_eq!(out[2].0, vec![CLEAR, rgba(BLUE)]);
+        assert_eq!(out[3].0, vec![rgba(RED), rgba(GREEN)]);
     }
 
     #[test]
