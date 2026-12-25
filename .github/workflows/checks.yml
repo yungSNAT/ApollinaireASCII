@@ -672,6 +672,7 @@ jobs:
           set -euo pipefail
           eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
           brew tap yungsnat/apollinaire "$GITHUB_WORKSPACE"
+          brew trust yungsnat/apollinaire
           brew info yungsnat/apollinaire/apollinaire >/dev/null
           brew untap yungsnat/apollinaire
           helpers="$GITHUB_WORKSPACE/.tap-coverage/.github/coverage"
