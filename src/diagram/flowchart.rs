@@ -611,7 +611,12 @@ fn metadata(c: &mut Cursor) -> Result<Option<String>> {
             "has a label holding a decimal code that names no character",
         ));
     }
-    super::decode(c.number, label).map(Some)
+    super::decode_unchecked(c.number, label).map(Some)
+}
+
+#[cfg(test)]
+pub(super) fn count_scan_step() {
+    tests::SCAN_STEPS.set(tests::SCAN_STEPS.get() + 1);
 }
 
 /// The offsets of the `;`s Mermaid 12.3.0's `/style.*:\S*#.*;/g` and `/classDef.*:\S*#.*;/g`
@@ -619,33 +624,7 @@ fn metadata(c: &mut Cursor) -> Result<Option<String>> {
 fn dropped(line: &str) -> Vec<usize> {
     #[cfg(test)]
     tests::DROPPED_CALLS.set(tests::DROPPED_CALLS.get() + 1);
-    let mut gone = Vec::new();
-    for word in ["style", "classDef"] {
-        let mut left = line.rmatch_indices(';').map(|(at, _)| at);
-        let Some(last) = left.find(|at| !gone.contains(at)) else {
-            break;
-        };
-        let matched = line.find(word).is_some_and(|at| {
-            let from = (at + word.len()).min(last);
-            // `:\S*#` in one pass: a `#` after a `:` with no white space between.
-            let mut colon = false;
-            line[from..last].chars().any(|c| {
-                #[cfg(test)]
-                tests::SCAN_STEPS.set(tests::SCAN_STEPS.get() + 1);
-                match c {
-                    ':' => colon = true,
-                    '#' => return colon,
-                    c if c.is_whitespace() => colon = false,
-                    _ => {}
-                }
-                false
-            })
-        });
-        if matched {
-            gone.push(last);
-        }
-    }
-    gone
+    super::dropped_semicolons(line)
 }
 
 /// Why Mermaid 12.3.0 draws `text` as an icon (`/(fa[bklrs]?):fa-([\w-]+)/g`) or maths
@@ -684,7 +663,7 @@ fn drawn(c: &Cursor, text: &str, from: usize) -> Result<Vec<String>> {
     }
     super::split_breaks(c.number, text)?
         .into_iter()
-        .map(|line| super::decode(c.number, line.trim()))
+        .map(|line| super::decode_unchecked(c.number, line.trim()))
         .collect()
 }
 

@@ -367,8 +367,26 @@ impl Reader {
 
     fn read(&mut self, number: usize, line: &str) -> Result<()> {
         // A tab inside a name, title or format is drawn as a space.
-        let line = line.replace('\t', " ");
-        let line = without_directives(number, &line, &mut self.open)?;
+        let owned;
+        let line = if line.contains('\t') {
+            owned = line.replace('\t', " ");
+            owned.as_str()
+        } else {
+            line
+        };
+        super::visit_line(number, line, &mut |n, l| self.read_spaced(n, l))
+    }
+
+    fn read_spaced(&mut self, number: usize, orig: &str) -> Result<()> {
+        let stripped = without_directives(number, orig, &mut self.open)?;
+        if stripped.as_str() == orig {
+            self.read_stripped(number, orig)
+        } else {
+            super::visit_line(number, &stripped, &mut |n, l| self.read_stripped(n, l))
+        }
+    }
+
+    fn read_stripped(&mut self, number: usize, line: &str) -> Result<()> {
         // Mermaid's Gantt lexer reads one statement a line: `;` ends no statement.
         let stmt = line.trim();
         if stmt.is_empty() || stmt.starts_with("%%") {

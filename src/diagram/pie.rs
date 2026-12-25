@@ -143,7 +143,7 @@ impl Reader {
         match word {
             "title" => {
                 // Mermaid takes a tab in a title as text; it is drawn as a space.
-                let title = decode(number, &without_comment(rest).trim().replace('\t', " "))?;
+                let title = decode(number, without_comment(rest).trim())?.replace('\t', " ");
                 self.title = (!title.is_empty()).then_some(title);
             }
             _ => {
@@ -157,7 +157,8 @@ impl Reader {
 
     fn slice(&mut self, number: usize, stmt: &str) -> Result<()> {
         let (label, rest) = quoted(number, stmt)?;
-        let label = decode(number, &label)?;
+        let span = &stmt[..stmt.len() - rest.len()];
+        let label = super::decode_span(number, &label, span)?;
         let value = rest
             .trim_start()
             .strip_prefix(':')

@@ -4,8 +4,9 @@
 //! Parser for Mermaid `architecture` (`architecture-beta`) statements, groups, services,
 //! junctions and edges.
 
-use super::super::grid::{Cursor, EndMark, MermaidScanner, Side, decode_text};
+use super::super::grid::{Cursor, EndMark, MermaidScanner, Side, decode_text, decode_text_span};
 use super::super::mermaid_lines;
+use super::super::visit_line;
 use super::{
     AlignAxis, AlignData, ArchBuilder, ArchDoc, EdgeData, Entry, GroupData, MAX_ALIGN_PAIRS,
     MAX_EDGES, NodeData,
@@ -43,20 +44,22 @@ pub(super) fn parse_with_ids(source: &str) -> Result<(ArchDoc, HashMap<String, E
             header_line = Some(number);
             let rest = rest.trim();
             if !rest.is_empty() {
-                lines.push((number, rest.to_owned()));
+                let start = rest.as_ptr().addr() - raw.as_ptr().addr();
+                lines.push((number, raw.to_owned(), start..start + rest.len()));
             }
             return Ok(());
         }
-        lines.push((number, line.to_owned()));
+        let start = line.as_ptr().addr() - raw.as_ptr().addr();
+        lines.push((number, raw.to_owned(), start..start + line.len()));
         Ok(())
     })?;
     scanner.finish()?;
     // Mermaid adds the groups, then the services and junctions, then the edges and alignments,
     // whatever their order in the source.
-    lines.sort_by_key(|(number, line)| {
+    lines.sort_by_key(|(number, raw, range)| {
         let starts = |word| {
             Cursor {
-                src: line,
+                src: &raw[range.clone()],
                 at: 0,
                 number: *number,
             }
@@ -70,8 +73,10 @@ pub(super) fn parse_with_ids(source: &str) -> Result<(ArchDoc, HashMap<String, E
             2
         }
     });
-    for (number, line) in &lines {
-        parse_line(*number, line, &mut builder)?;
+    for (number, raw, range) in &lines {
+        visit_line(*number, raw, &mut |n, l| {
+            parse_line(n, &l[range.clone()], &mut builder)
+        })?;
     }
 
     let first = header_line.ok_or("An architecture diagram is empty")?;
@@ -161,6 +166,7 @@ fn read_quoted_string(cur: &mut Cursor<'_>) -> Result<String> {
     let bytes = cur.src.as_bytes();
     let quote = bytes[cur.at];
     cur.at += 1;
+    let start = cur.at;
     let mut out = String::new();
     while cur.at < bytes.len() {
         let b = bytes[cur.at];
@@ -171,8 +177,9 @@ fn read_quoted_string(cur: &mut Cursor<'_>) -> Result<String> {
             out.push(char::from(next));
             cur.at += 2;
         } else if b == quote {
+            let span = &cur.src[start..cur.at];
             cur.at += 1;
-            return decode_text(number, &out);
+            return decode_text_span(number, &out, span);
         } else {
             out.push(char::from(b));
             cur.at += 1;
