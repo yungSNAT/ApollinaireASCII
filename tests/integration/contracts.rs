@@ -778,6 +778,78 @@ fn the_hidden_colour_of_transparent_pixels_never_reaches_a_cell() {
     }
 }
 #[test]
+fn photos_are_drawn_the_way_up_their_exif_orientation_says() {
+    use image::{
+        ExtendedColorType, ImageEncoder,
+        codecs::{jpeg::JpegEncoder, png::PngEncoder, webp::WebPEncoder},
+    };
+    // Bright top left, grey bottom left and dark right, in the 8-pixel blocks JPEG keeps exact.
+    let upright = |x: u32, y: u32| match (x < 8, y < 16) {
+        (true, true) => 255,
+        (true, false) => 142,
+        _ => 0,
+    };
+    let encode = |jpeg: bool, width, height, exif: &[u8], level: &dyn Fn(u32, u32) -> u8| {
+        let pixels: Vec<u8> = (0..height)
+            .flat_map(|y| (0..width).map(move |x| level(x, y)))
+            .collect();
+        let mut out = Vec::new();
+        let color = ExtendedColorType::L8;
+        if jpeg {
+            let mut encoder = JpegEncoder::new_with_quality(&mut out, 100);
+            encoder.set_exif_metadata(exif.to_vec()).unwrap();
+            encoder.write_image(&pixels, width, height, color).unwrap();
+        } else {
+            let mut encoder = PngEncoder::new(&mut out);
+            encoder.set_exif_metadata(exif.to_vec()).unwrap();
+            encoder.write_image(&pixels, width, height, color).unwrap();
+        }
+        out
+    };
+    // A little-endian TIFF header and one directory entry: tag 0x0112, one 16-bit value.
+    let exif = |orientation: u8| {
+        let mut out = b"II*\0\x08\0\0\0\x01\0\x12\x01\x03\0\x01\0\0\0".to_vec();
+        out.extend([orientation, 0, 0, 0, 0, 0, 0, 0]);
+        out
+    };
+    let options = RenderOptions {
+        width: 16,
+        cell_aspect: 1.0,
+        ..RenderOptions::default()
+    };
+    let (bright, grey) = ("@@@@@@@@        ", "++++++++        ");
+    let expected = [[bright; 16], [grey; 16]].concat().join("\n");
+    for jpeg in [true, false] {
+        for (width, height, exif, level) in [
+            (16, 32, exif(1), &upright as &dyn Fn(u32, u32) -> u8),
+            (16, 32, exif(3), &|x, y| upright(15 - x, 31 - y)),
+            (32, 16, exif(6), &|x, y| upright(15 - y, x)),
+            (32, 16, exif(8), &|x, y| upright(y, 31 - x)),
+            // Metadata that names no orientation, or is cut short, leaves the picture as stored.
+            (16, 32, exif(0), &upright),
+            (16, 32, b"II*\0\x08".to_vec(), &upright),
+        ] {
+            let photo = encode(jpeg, width, height, &exif, level);
+            let art = decode_media(&photo, &options).unwrap();
+            assert_eq!(
+                art.frames()[0].frame.text(),
+                expected,
+                "{jpeg} {width}x{height} {exif:?}"
+            );
+        }
+    }
+    // A WebP is drawn as stored, so its decoder never allocates the size its metadata claims.
+    let pixels: Vec<u8> = (0..32 * 16).map(|at| upright(at % 16, at / 16)).collect();
+    let mut webp = Vec::new();
+    let mut encoder = WebPEncoder::new_lossless(&mut webp);
+    encoder.set_exif_metadata(exif(3)).unwrap();
+    encoder
+        .write_image(&pixels, 16, 32, ExtendedColorType::L8)
+        .unwrap();
+    let drawn = decode_media(&webp, &options).unwrap();
+    assert_eq!(drawn.frames()[0].frame.text(), expected);
+}
+#[test]
 fn every_image_mode_obeys_ascii_and_rejects_invalid_options() {
     let image = DynamicImage::ImageRgba8(RgbaImage::from_fn(16, 8, |x, y| {
         Rgba([(x * 16) as u8, (y * 32) as u8, 80, 255])

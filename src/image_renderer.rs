@@ -5,7 +5,7 @@ use crate::{
     Animation, Frame, MAX_FRAMES, MAX_MEDIA_BYTES, MAX_PROJECT_CELLS, Result, TimedFrame,
     dimensions, printable,
 };
-use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader, Limits};
+use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader, Limits, metadata::Orientation};
 use std::f64::consts::{FRAC_PI_4, PI};
 use std::io::Cursor;
 
@@ -271,13 +271,21 @@ pub fn decode_media_as(bytes: &[u8], options: &RenderOptions, glyphs: Glyphs) ->
     } else {
         let mut reader = ImageReader::with_format(Cursor::new(bytes), format);
         reader.limits(limits());
-        let decoder = reader
+        let mut decoder = reader
             .into_decoder()
             .map_err(|e| format!("Image header: {e}"))?;
         let (w, h) = decoder.dimensions();
         check_pixels(w, h)?;
-        let image =
+        // WebP is drawn as stored: its decoder allocates whatever size the file claims for the
+        // metadata, up to 4 GiB, before it reads any.
+        let orientation = if format == ImageFormat::WebP {
+            Orientation::NoTransforms
+        } else {
+            decoder.orientation().unwrap_or(Orientation::NoTransforms)
+        };
+        let mut image =
             DynamicImage::from_decoder(decoder).map_err(|e| format!("Image decode: {e}"))?;
+        image.apply_orientation(orientation);
         Ok(Animation::still(render_image_as(&image, options, glyphs)?))
     }
 }
