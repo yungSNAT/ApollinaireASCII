@@ -222,14 +222,14 @@ fn render(art: &[u8], sauce_width: Option<usize>, wrap: Wrap) -> Result<Frame> {
         .max()
         .unwrap_or(0)
         .max(sauce_width.unwrap_or(0));
+    if rows.len() > MAX_HEIGHT {
+        return Err(format!("The art is taller than {MAX_HEIGHT} rows"));
+    }
     if rows.iter().all(Vec::is_empty) {
         return Err("The file draws no characters".into());
     }
     if width > MAX_WIDTH {
         return Err(format!("The art is wider than {MAX_WIDTH} columns"));
-    }
-    if rows.len() > MAX_HEIGHT {
-        return Err(format!("The art is taller than {MAX_HEIGHT} rows"));
     }
     let mut cells = Vec::with_capacity(width * rows.len());
     for row in &rows {
@@ -239,10 +239,12 @@ fn render(art: &[u8], sauce_width: Option<usize>, wrap: Wrap) -> Result<Frame> {
     Frame::new(width, rows.len(), cells)
 }
 
-/// Plain CP437 text, one row per line.
+/// Plain CP437 text, one row per line, stopping at the first row too many for a frame.
 fn lines(art: &[u8]) -> Vec<Vec<u8>> {
-    let mut rows: Vec<Vec<u8>> = art
-        .split(|b| *b == b'\n')
+    let mut lines = art.split(|b| *b == b'\n');
+    let mut rows: Vec<Vec<u8>> = lines
+        .by_ref()
+        .take(MAX_HEIGHT + 1)
         .map(|line| {
             let mut row = Vec::new();
             for &byte in line.iter().filter(|b| **b != b'\r') {
@@ -256,7 +258,7 @@ fn lines(art: &[u8]) -> Vec<Vec<u8>> {
         })
         .collect();
     // A final line feed ends the last row rather than starting another.
-    if rows.len() > 1 && rows.last().is_some_and(Vec::is_empty) {
+    if lines.next().is_none() && rows.last().is_some_and(Vec::is_empty) {
         rows.pop();
     }
     rows
@@ -265,6 +267,8 @@ fn lines(art: &[u8]) -> Vec<Vec<u8>> {
 /// ANSI art on a screen `width` columns wide, growing downwards, and the column after the
 /// rightmost glyph drawn.
 fn screen(art: &[u8], width: usize, wrap: Wrap) -> Result<(Vec<Vec<u8>>, usize)> {
+    // Each row holds the cells up to its last glyph and is padded once at the end, so an erase
+    // of a few bytes does not refill the whole screen.
     let mut rows: Vec<Vec<u8>> = Vec::new();
     let mut drawn = 0;
     let (mut x, mut y, mut saved) = (0usize, 0usize, (0usize, 0usize, false));
@@ -312,12 +316,6 @@ fn screen(art: &[u8], width: usize, wrap: Wrap) -> Result<(Vec<Vec<u8>>, usize)>
                 pending &= !b"ABCDHf".contains(&command);
                 let first = numbers.next().unwrap_or(0);
                 let count = first.max(1);
-                let erase = match first {
-                    0 => Some(x.min(width)..width),
-                    1 => Some(0..x.saturating_add(1).min(width)),
-                    2 => Some(0..width),
-                    _ => None,
-                };
                 match command {
                     b'A' => y = y.saturating_sub(count),
                     b'B' => y = y.saturating_add(count),
@@ -332,15 +330,17 @@ fn screen(art: &[u8], width: usize, wrap: Wrap) -> Result<(Vec<Vec<u8>>, usize)>
                         rows.clear();
                         (x, y, pending) = (0, 0, false);
                     }
-                    b'J' | b'K' => {
-                        if let Some(cells) = erase {
-                            if command == b'J' && first == 0 {
-                                rows.truncate(y.saturating_add(1));
-                            } else if command == b'J' {
-                                rows.iter_mut().take(y).for_each(|row| row.fill(b' '));
-                            }
-                            if let Some(row) = rows.get_mut(y) {
-                                row[cells].fill(b' ');
+                    b'J' | b'K' if first <= 2 => {
+                        if command == b'J' && first == 0 {
+                            rows.truncate(y.saturating_add(1));
+                        } else if command == b'J' {
+                            rows.iter_mut().take(y).for_each(Vec::clear);
+                        }
+                        if let Some(row) = rows.get_mut(y) {
+                            match first {
+                                0 => row.truncate(x),
+                                1 => row.iter_mut().take(x + 1).for_each(|cell| *cell = b' '),
+                                _ => row.clear(),
                             }
                         }
                     }
@@ -359,9 +359,13 @@ fn screen(art: &[u8], width: usize, wrap: Wrap) -> Result<(Vec<Vec<u8>>, usize)>
                     return Err(format!("The art is taller than {MAX_HEIGHT} rows"));
                 }
                 if rows.len() <= y {
-                    rows.resize_with(y + 1, || vec![b' '; width]);
+                    rows.resize_with(y + 1, Vec::new);
                 }
-                rows[y][x] = GLYPHS[usize::from(byte)];
+                let row = &mut rows[y];
+                if row.len() <= x {
+                    row.resize(x + 1, b' ');
+                }
+                row[x] = GLYPHS[usize::from(byte)];
                 x += 1;
                 drawn = drawn.max(x);
                 pending = wrap == Wrap::NextGlyph && x == width;
@@ -372,5 +376,6 @@ fn screen(art: &[u8], width: usize, wrap: Wrap) -> Result<(Vec<Vec<u8>>, usize)>
             x = x.min(width.saturating_sub(1));
         }
     }
+    rows.iter_mut().for_each(|row| row.resize(width, b' '));
     Ok((rows, drawn))
 }

@@ -107,6 +107,28 @@ fn erase_escapes_clear_lines_and_the_screen() {
 }
 
 #[test]
+fn erased_cells_stay_blank_up_to_the_screen_edge() {
+    let four = |art: &[u8]| {
+        let bytes = [b"\x1b[0m", art, &sauce(1, 1, 4, &[])].concat();
+        decode(&bytes).unwrap().text()
+    };
+    // A glyph drawn past the end of an erased row leaves blanks before it, not the old cells.
+    assert_eq!(four(b"abc\x1b[2K\x1b[1;3Hx"), "  x ");
+    assert_eq!(four(b"abc\x1b[2G\x1b[1;2H\x1b[K\x1b[1;4Hx"), "a  x");
+    // Erasing up to a cursor beyond the last glyph clears the row and draws nothing.
+    assert_eq!(four(b"ab\r\nc\x1b[1;4H\x1b[1K"), "    \nc   ");
+    // Erasing from a cursor beyond the last glyph keeps the row.
+    assert_eq!(four(b"ab\x1b[1;4H\x1b[K"), "ab  ");
+    // Rows above and below the cursor are blanked whole, and drawing on them starts afresh.
+    assert_eq!(
+        four(b"abcd\x1b[2;1Hefgh\x1b[3;2H\x1b[1J\x1b[1;2Hx"),
+        " x  \n    "
+    );
+    // An erased screen keeps the height of the rows drawn, all of them blank.
+    assert_eq!(four(b"ab\r\ncd\x1b[1J"), "    \n    ");
+}
+
+#[test]
 fn control_bytes_and_unknown_escapes_are_handled_like_libansilove() {
     // Tab stops every 8 columns; backspace is a glyph and CR does nothing, as in libansilove.
     assert_eq!(screen(b"a\tb\x08c\rd"), ["a       b#cd"]);
@@ -181,6 +203,19 @@ fn oversized_and_empty_art_is_refused() {
         decode(&b"x\n".repeat(257)).unwrap_err(),
         "The art is taller than 256 rows"
     );
+    // Blank rows count towards the limit, wherever they fall and whatever follows them.
+    for blank in [258, 300] {
+        for start in ["", "x"] {
+            for end in ["", "x"] {
+                let tall = [start, &"\n".repeat(blank), end].concat();
+                assert_eq!(
+                    decode(tall.as_bytes()).unwrap_err(),
+                    "The art is taller than 256 rows"
+                );
+            }
+        }
+    }
+    assert_eq!(decode(&b"x\n".repeat(256)).unwrap().height(), 256);
     assert_eq!(
         decode(&[b'x'; 513]).unwrap_err(),
         "The art is wider than 512 columns"
