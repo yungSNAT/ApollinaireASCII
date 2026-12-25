@@ -69,7 +69,7 @@ use std::collections::HashMap;
 /// # Ok::<(), String>(())
 /// ```
 pub fn flowchart(source: &str) -> Result<Frame> {
-    flowchart_fitted(source, None)
+    super::with_front_title(source, flowchart_fitted)
 }
 
 pub(super) fn flowchart_fitted(source: &str, max_width: Option<usize>) -> Result<Frame> {

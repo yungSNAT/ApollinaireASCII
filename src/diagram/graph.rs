@@ -309,6 +309,7 @@ impl Hop {
 
 /// Word-wrap `text` to lines of at most `width` printable ASCII bytes, breaking long words cleanly.
 pub(super) fn wrap_lines(text: &str, width: usize) -> Vec<String> {
+    let width = width.max(1);
     if text.is_empty() || text.len() <= width {
         return vec![text.to_owned()];
     }
@@ -531,5 +532,6 @@ mod tests {
         // Text with words is wrapped as before.
         assert_eq!(wrap_lines("ab cd", 3), ["ab", "cd"]);
         assert_eq!(wrap_lines("abcdefg", 3), ["abc", "def", "g"]);
+        assert_eq!(wrap_lines("ab", 0), ["a", "b"]);
     }
 }

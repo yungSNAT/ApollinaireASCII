@@ -159,7 +159,7 @@ const RELATIONS: &[RelationOp] = &[
 /// # Ok::<(), String>(())
 /// ```
 pub fn class_diagram(source: &str) -> Result<Frame> {
-    class_diagram_fitted(source, None)
+    super::with_front_title(source, class_diagram_fitted)
 }
 
 pub(super) fn class_diagram_fitted(source: &str, max_width: Option<usize>) -> Result<Frame> {

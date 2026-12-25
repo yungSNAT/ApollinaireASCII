@@ -57,7 +57,7 @@ const DEFAULT_WIDTH: usize = 100;
 /// # Ok::<(), String>(())
 /// ```
 pub fn gantt(source: &str) -> Result<Frame> {
-    gantt_fitted(source, None)
+    super::with_front_title(source, gantt_fitted)
 }
 
 pub(super) fn gantt_fitted(source: &str, max_width: Option<usize>) -> Result<Frame> {
@@ -197,9 +197,8 @@ fn accessibility(stmt: &str) -> Option<bool> {
 /// nothing but a `%` comment. Its
 /// `<callbackname>[^(]*`, `<callbackargs>[^)]*` and `<href>[^"]*` run over later lines until
 /// the `(`, `)` or `"` comes.
-fn click(number: usize, rest: &str, open: &mut Option<Hold>) -> Result<()> {
+fn click(number: usize, rest: &str) -> Result<()> {
     let refuse = |message: &str| Err(format!("Line {number}: {message}"));
-    let rest = without_directives(number, rest, open)?;
     let rest = rest.trim_start();
     let mut clauses = rest.split_once(' ').map_or("", |(_, r)| r.trim_start());
     // Whether a space came before `clauses`.
@@ -351,7 +350,6 @@ impl Reader {
                 }
                 (held.line, held.text, held.rereads + 1)
             }
-            None if line.trim_start().starts_with("%%") => return Ok(()),
             None => (number, line.to_owned(), 0),
         };
         let result = self.read(number, &line);
@@ -370,9 +368,10 @@ impl Reader {
     fn read(&mut self, number: usize, line: &str) -> Result<()> {
         // A tab inside a name, title or format is drawn as a space.
         let line = line.replace('\t', " ");
+        let line = without_directives(number, &line, &mut self.open)?;
         // Mermaid's Gantt lexer reads one statement a line: `;` ends no statement.
         let stmt = line.trim();
-        if stmt.is_empty() {
+        if stmt.is_empty() || stmt.starts_with("%%") {
             return Ok(());
         }
         if self.in_block {
@@ -424,7 +423,6 @@ impl Reader {
             })
         {
             let after = &stmt[setting.len()..];
-            let after = without_directives(number, after, &mut self.open)?;
             if !only_comment(after.trim_start(), after.starts_with(' ')) {
                 return Err(format!(
                     "Line {number}: Mermaid reads {} as a setting; put the rest on its own line",
@@ -452,7 +450,6 @@ impl Reader {
         });
         if let Some(day) = day {
             let after = &rest[day.len()..];
-            let after = without_directives(number, after, &mut self.open)?;
             if !only_comment(after.trim_start(), after.starts_with(' ')) {
                 return Err(format!(
                     "Line {number}: Mermaid reads {word} {} as a setting; put the rest on its own line",
@@ -502,7 +499,7 @@ impl Reader {
                     "Line {number}: Mermaid reads href \" only after click and a task id; start a task's name with another word"
                 ));
             }
-            "click" => click(number, rest, &mut self.open)?,
+            "click" => click(number, rest)?,
             "section" => {
                 if self.sections.len() == MAX_TASKS {
                     return Err(format!(

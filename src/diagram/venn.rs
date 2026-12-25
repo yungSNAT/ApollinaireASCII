@@ -6,8 +6,8 @@
 
 use std::collections::HashSet;
 
-use super::{clean_quoted, clip_cell};
-use crate::{Frame, MAX_WIDTH, Result};
+use super::{check_min_width, clean_quoted, graph::wrap_lines, push_wrapped};
+use crate::{Frame, Result};
 
 const MAX_REGIONS: usize = 64;
 
@@ -24,7 +24,7 @@ const MAX_REGIONS: usize = 64;
 /// # Ok::<(), String>(())
 /// ```
 pub fn venn(source: &str) -> Result<Frame> {
-    venn_fitted(source, None)
+    super::with_front_title(source, venn_fitted)
 }
 
 pub(super) fn venn_fitted(source: &str, max_width: Option<usize>) -> Result<Frame> {
@@ -255,14 +255,19 @@ impl Reader {
 fn push_box(lines: &mut Vec<String>, region: &Region, width: usize, rule: &str) {
     let border = format!("+{}+", rule.repeat(width + 2));
     lines.push(border.clone());
-    lines.push(format!("| {} |", clip_cell(&region.header, width)));
+    for part in wrap_lines(&region.header, width) {
+        lines.push(format!("| {part:<width$} |"));
+    }
     for item in &region.items {
-        lines.push(format!("| {} |", clip_cell(&format!("  - {item}"), width)));
+        for part in wrap_lines(&format!("  - {item}"), width) {
+            lines.push(format!("| {part:<width$} |"));
+        }
     }
     lines.push(border);
 }
 
 fn draw(r: &Reader, max_width: Option<usize>) -> Result<Frame> {
+    let cap = check_min_width(max_width, 5, "venn diagram")?;
     let mut inner_w = 0usize;
     for region in r.sets.iter().chain(r.unions.iter()) {
         inner_w = inner_w.max(region.header.chars().count());
@@ -270,15 +275,10 @@ fn draw(r: &Reader, max_width: Option<usize>) -> Result<Frame> {
             inner_w = inner_w.max(item.chars().count() + 4);
         }
     }
-    let cap = max_width
-        .unwrap_or(MAX_WIDTH)
-        .min(MAX_WIDTH)
-        .saturating_sub(4)
-        .max(1);
-    let box_w = inner_w.min(cap);
+    let box_w = inner_w.min(cap - 4).max(1);
     let mut lines = Vec::new();
     if let Some(title) = &r.title {
-        lines.push(title.clone());
+        push_wrapped(&mut lines, title, cap);
         lines.push(String::new());
     }
     for region in &r.sets {

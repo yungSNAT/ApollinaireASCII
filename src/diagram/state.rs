@@ -43,7 +43,7 @@ use std::collections::{HashMap, HashSet};
 /// # Ok::<(), String>(())
 /// ```
 pub fn state_diagram(source: &str) -> Result<Frame> {
-    state_diagram_fitted(source, None)
+    super::with_front_title(source, state_diagram_fitted)
 }
 
 pub(super) fn state_diagram_fitted(source: &str, max_width: Option<usize>) -> Result<Frame> {

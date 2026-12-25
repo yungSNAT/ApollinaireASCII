@@ -36,7 +36,7 @@ const CLOSES: &[&str] = &["))", ")", "]", "}}", "(-", "-)", "((", "("];
 /// # Ok::<(), String>(())
 /// ```
 pub fn mindmap(source: &str) -> Result<Frame> {
-    mindmap_fitted(source, None)
+    super::with_front_title(source, mindmap_fitted)
 }
 
 pub(super) fn mindmap_fitted(source: &str, max_width: Option<usize>) -> Result<Frame> {
