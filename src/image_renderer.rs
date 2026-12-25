@@ -113,7 +113,10 @@ pub fn render_image(resource: &DynamicImage, options: &RenderOptions) -> Result<
     check_pixels(source_w, source_h)?;
     let height = options.output_height(source_w, source_h);
     let count = dimensions(options.width, height)?;
-    let resized = resource
+    let flat = flatten(resource, options.background);
+    let resized = flat
+        .as_ref()
+        .unwrap_or(resource)
         .resize_exact(
             options.width as u32,
             height as u32,
@@ -179,6 +182,27 @@ pub fn render_image(resource: &DynamicImage, options: &RenderOptions) -> Result<
         }
     }
     Frame::new(options.width, height, cells)
+}
+/// The picture over the background, or `None` when every pixel is opaque. Scaling averages
+/// colour and alpha apart, so the hidden colour of a transparent pixel would otherwise tint the
+/// cells along the artwork's edges.
+fn flatten(resource: &DynamicImage, background: u8) -> Option<DynamicImage> {
+    if !resource.color().has_alpha() {
+        return None;
+    }
+    let mut image = resource.to_rgba8();
+    if image.pixels().all(|p| p[3] == 255) {
+        return None;
+    }
+    for image::Rgba([colour @ .., alpha]) in image.pixels_mut() {
+        let (ink, paper) = (u32::from(*alpha), u32::from(255 - *alpha));
+        for level in colour {
+            let mixed = u32::from(*level) * ink + u32::from(background) * paper;
+            *level = ((mixed + 127) / 255) as u8;
+        }
+        *alpha = 255;
+    }
+    Some(image.into())
 }
 /// A pixel's brightness from 0 to 1, over the background where it is transparent.
 fn gray(p: &image::Rgba<u8>, background: u8) -> f64 {

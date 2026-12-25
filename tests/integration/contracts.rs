@@ -742,6 +742,42 @@ fn image_mapping_handles_black_white_and_transparency_without_non_finite_normali
     assert!(render_image(&DynamicImage::new_rgba8(0, 0), &options).is_err());
 }
 #[test]
+fn the_hidden_colour_of_transparent_pixels_never_reaches_a_cell() {
+    // Artwork 3 pixels wide drawn 2 pixels to a cell, so the second cell mixes both sides.
+    let blend = |(ink, ink_alpha): (u8, u8), (hidden, alpha): (u8, u8)| {
+        DynamicImage::ImageRgba8(RgbaImage::from_fn(8, 2, |x, _| match x {
+            0..3 => Rgba([ink, ink, ink, ink_alpha]),
+            _ => Rgba([hidden, hidden, hidden, alpha]),
+        }))
+    };
+    let picture = |ink, hidden, alpha| blend((ink, 255), (hidden, alpha));
+    for background in [0, 90, 255] {
+        let options = RenderOptions {
+            width: 4,
+            height: Some(1),
+            background,
+            ..RenderOptions::default()
+        };
+        for ink in [0, 255] {
+            // The same picture with the background painted in, so nothing is transparent.
+            let painted = render_image(&picture(ink, background, 255), &options).unwrap();
+            for hidden in [0, 255] {
+                let picture = picture(ink, hidden, 0);
+                assert_eq!(render_image(&picture, &options).unwrap(), painted);
+                // 16-bit colour keeps its alpha channel and is drawn the same way.
+                let deep = DynamicImage::ImageRgba16(picture.to_rgba16());
+                assert_eq!(render_image(&deep, &options).unwrap(), painted);
+            }
+            // Nor when the artwork itself is translucent, so that no pixel is opaque.
+            let [dark, light] = [0, 255].map(|hidden| blend((ink, 128), (hidden, 0)));
+            assert_eq!(
+                render_image(&dark, &options).unwrap(),
+                render_image(&light, &options).unwrap()
+            );
+        }
+    }
+}
+#[test]
 fn every_image_mode_obeys_ascii_and_rejects_invalid_options() {
     let image = DynamicImage::ImageRgba8(RgbaImage::from_fn(16, 8, |x, y| {
         Rgba([(x * 16) as u8, (y * 32) as u8, 80, 255])
