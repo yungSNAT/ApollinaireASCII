@@ -199,7 +199,7 @@ impl<'a> FrontState<'a> {
             return Ok(false);
         };
         if is_doc_marker(depth, content)
-            || (flow.key_depth > 0 && !content.is_empty() && depth < flow.key_depth)
+            || (!content.is_empty() && depth < flow.key_depth)
             || flow.lines >= MAX_FLOW_LINES
             || flow.buf.len() + content.len() + 1 > MAX_FLOW_BYTES
             || !scan_flow_brackets(content, &mut flow.stack)

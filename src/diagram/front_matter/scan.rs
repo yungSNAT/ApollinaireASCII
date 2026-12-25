@@ -147,3 +147,42 @@ pub(super) fn text_typed(plain: &str) -> bool {
         ]
         .contains(&plain)
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::diagram::mermaid;
+
+    #[test]
+    fn front_matter_and_dispatch_boundaries() {
+        for ok in [
+            "---\nmeta: { color: foo#bar }\n---\npie\n  \"a\" : 1",
+            "---\n_meta: ok\n---\npie\n  \"a\" : 1",
+            "---\nitems:\n- a\nnext: 1\n---\npie\n  \"a\" : 1",
+        ] {
+            assert!(mermaid(ok).is_ok(), "{ok}");
+        }
+
+        let titled = mermaid("---\nempty:\ntitle: Pets\n---\npie\n  \"a\" : 1")
+            .unwrap()
+            .text();
+        assert_eq!(titled.lines().next().map(str::trim_end), Some("Pets"));
+
+        assert!(mermaid("---\n1bad: ok\n---\npie\n  \"a\" : 1").is_err());
+
+        let hyphen_err = mermaid("foo-bar").unwrap_err();
+        assert!(
+            hyphen_err.starts_with("Line 1: a Mermaid diagram starts with"),
+            "{hyphen_err}"
+        );
+        let sym_err = mermaid("A[start] --> B").unwrap_err();
+        assert!(
+            !sym_err.starts_with("Line 1: a Mermaid diagram starts with"),
+            "{sym_err}"
+        );
+        let comment_err = mermaid("A%%comment\nA-->B").unwrap_err();
+        assert!(
+            !comment_err.contains("timeline"),
+            "unexpected timeline dispatch: {comment_err}"
+        );
+    }
+}
