@@ -39,6 +39,7 @@ mod mermaid_mindmap;
 mod mermaid_node_metadata;
 mod mermaid_node_metadata_refused;
 mod mermaid_pie;
+mod mermaid_regressions;
 mod mermaid_timeline;
 mod model;
 mod motion;

@@ -21,6 +21,7 @@
 //! ```
 
 use crate::{Canvas, Result, canvas::bounds, printable};
+use std::collections::HashSet;
 
 mod agentflow;
 mod architecture;
@@ -1021,7 +1022,7 @@ fn front_matter<'a, I: Iterator<Item = (usize, &'a str)> + Clone>(
     }
     // The keys above the current line, and each open mapping's indent and the keys read in it.
     let mut keys: Vec<&str> = Vec::new();
-    let mut levels: Vec<(usize, Vec<&str>)> = Vec::new();
+    let mut levels: Vec<(usize, HashSet<&str>)> = Vec::new();
     // A key just read with no value, which opens a mapping when the next line is deeper.
     let mut opens = None;
     // An open block scalar: its key's indent, its text's indent once known, and the most spaces
@@ -1100,11 +1101,11 @@ fn front_matter<'a, I: Iterator<Item = (usize, &'a str)> + Clone>(
                     return Err(not_read());
                 }
                 keys.push(key);
-                levels.push((depth, Vec::new()));
+                levels.push((depth, HashSet::new()));
             }
             _ => {
                 if levels.is_empty() {
-                    levels.push((depth, Vec::new()));
+                    levels.push((depth, HashSet::new()));
                 }
                 while levels.len() > 1 && levels.last().is_some_and(|&(at, _)| at > depth) {
                     levels.pop();
@@ -1124,11 +1125,7 @@ fn front_matter<'a, I: Iterator<Item = (usize, &'a str)> + Clone>(
             ));
         }
         // `levels` always holds the current mapping here.
-        if levels.last_mut().is_some_and(|(_, read)| {
-            let repeated = read.contains(&key);
-            read.push(key);
-            repeated
-        }) {
+        if levels.last_mut().is_some_and(|(_, read)| !read.insert(key)) {
             return Err(format!(
                 "Line {number}: a key repeated in front matter is not YAML"
             ));

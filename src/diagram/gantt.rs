@@ -536,19 +536,20 @@ impl Reader {
                 "Line {number}: a Gantt chart has at most {MAX_TASKS} tasks"
             ));
         }
-        let mut items: Vec<&str> = meta.split(',').map(str::trim).collect();
+        let items: Vec<&str> = meta.split(',').map(str::trim).collect();
+        let mut items = items.as_slice();
         let mut tags = Tags::default();
-        while let Some(&first) = items.first() {
-            match first {
+        while let [first, rest @ ..] = items {
+            match *first {
                 "done" => tags.done = true,
                 "active" => tags.active = true,
                 "crit" => tags.crit = true,
                 "milestone" => tags.milestone = true,
                 _ => break,
             }
-            items.remove(0);
+            items = rest;
         }
-        let (id, start, end) = match items.as_slice() {
+        let (id, start, end) = match items {
             [end] => (None, None, *end),
             [start, end] => (None, Some(*start), *end),
             [id, start, end] => (Some(*id), Some(*start), *end),

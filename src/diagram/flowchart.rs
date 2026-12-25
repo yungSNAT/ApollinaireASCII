@@ -6,7 +6,7 @@
 use super::graph::{
     BoxNode, Edge, EndMark, Flow, Graph, MAX_LINKS, MAX_NODES, layout_fitted, parse_direction,
 };
-use crate::{Frame, MAX_INPUT_BYTES, Result};
+use crate::{Frame, MAX_HEIGHT, MAX_INPUT_BYTES, MAX_WIDTH, Result};
 use std::collections::HashMap;
 
 /// Lay out a Mermaid flowchart as boxes and arrows in printable ASCII.
@@ -56,8 +56,9 @@ use std::collections::HashMap;
 /// arrowhead at its start only (`A <-- B`), circle and cross link ends, Markdown strings, a link
 /// from a node to itself and any other syntax are refused with their line number, as is a byte
 /// outside printable ASCII. Where links cross, the vertical line is kept, so `+` marks only a
-/// link's own bends and where it meets a box. At most 1,024 nodes and 4,096 links, and the
-/// drawing must fit 512 columns by 256 rows.
+/// link's own bends and where it meets a box. At most 1,024 nodes, 4,096 links and 131,072
+/// characters of link text, counted for each link it labels, and the drawing must fit 512
+/// columns by 256 rows.
 ///
 /// ```
 /// use apollinaire_ascii::diagram::flowchart;
@@ -140,11 +141,16 @@ const SHAPES: &[(&str, &[&str])] = &[
     (">", &["]"]),
 ];
 
+/// Characters of link text in a chart: a canvas full, as each link draws its own copy.
+const MAX_LINK_TEXT: usize = MAX_WIDTH * MAX_HEIGHT;
+
 #[derive(Default)]
 struct Parser {
     ids: HashMap<String, usize>,
     labels: Vec<Vec<String>>,
     links: Vec<Edge>,
+    /// Characters of text over all the links.
+    link_text: usize,
 }
 
 fn parse(source: &str) -> Result<Graph> {
@@ -263,6 +269,7 @@ impl Parser {
                 return Ok(());
             }
             let (text, head, tail, length) = link(c)?;
+            let characters: usize = text.iter().map(String::len).sum();
             c.skip_spaces();
             let targets = self.group(c)?;
             for &from in &sources {
@@ -272,6 +279,12 @@ impl Parser {
                     }
                     if self.links.len() == MAX_LINKS {
                         return Err(format!("A flowchart has at most {MAX_LINKS} links"));
+                    }
+                    self.link_text += characters;
+                    if self.link_text > MAX_LINK_TEXT {
+                        return Err(c.error(&format!(
+                            "a flowchart's link text holds at most {MAX_LINK_TEXT} characters, counted for each link it labels"
+                        )));
                     }
                     self.links.push(Edge {
                         from,

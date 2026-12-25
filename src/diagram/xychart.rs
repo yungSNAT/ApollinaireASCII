@@ -4,7 +4,7 @@
 //! Mermaid XY charts (`xychart-beta` / `xychart`) rendered as ASCII bar/line plots.
 
 use super::{clean_quoted, decode};
-use crate::{Frame, MAX_INPUT_BYTES, MAX_WIDTH, Result};
+use crate::{Frame, MAX_HEIGHT, MAX_INPUT_BYTES, MAX_WIDTH, Result};
 
 const BAR_WIDTH: usize = 30;
 
@@ -201,6 +201,12 @@ fn draw(r: &Reader, max_width: Option<usize>) -> Result<Frame> {
     }
     let span = hi - lo;
     let count = r.series.iter().map(|s| s.values.len()).max().unwrap_or(0);
+    // Each value takes a row.
+    if count > MAX_HEIGHT {
+        return Err(format!(
+            "An XY chart has at most {MAX_HEIGHT} values in a series"
+        ));
+    }
     let labels: Vec<String> = (0..count)
         .map(|i| {
             r.x_labels
