@@ -249,16 +249,11 @@ jobs:
             /^DA:/ { lines++; if ($3 == 0) { print file ":" $2; missed = 1 } }
             END { exit missed || !lines }' coverage-rust.lcov
       # Scope release thin-LTO override to release-build steps so rust-cache keys stay aligned with master.
-      - env:
-          CARGO_PROFILE_RELEASE_LTO: ${{ github.event_name == 'pull_request' && 'thin' || 'true' }}
-        run: cargo build --locked --release
-      # `apollinaire edit` in a real Windows pseudo console: typing, function keys, mouse
-      # drawing, frames, playback, save and quit, with the release build.
-      - name: Terminal editor in a Windows pseudo console
-        if: runner.os == 'Windows'
+      # Windows compiles the release binary inside the parallel windows-conpty job via CARGO_BIN_EXE_apollinaire.
+      - if: runner.os == 'Linux'
         env:
           CARGO_PROFILE_RELEASE_LTO: ${{ github.event_name == 'pull_request' && 'thin' || 'true' }}
-        run: cargo test --locked --release --test conpty -- --ignored --nocapture the_editor_works
+        run: cargo build --locked --release
       # The release packaging and benchmark tools, a separate crate with its own lockfile. The
       # coverage step runs its tests.
       - name: xtask
@@ -284,6 +279,33 @@ jobs:
       run:
         shell: bash
     steps: *native-steps
+
+  # `apollinaire edit` in a real Windows pseudo console: runs in parallel with native-windows and
+  # compiles target/release/apollinaire.exe once via CARGO_BIN_EXE_apollinaire.
+  windows-conpty:
+    name: conpty (windows-latest)
+    needs: [changes]
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.code != 'false') }}
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          # Own cache key so release deps stay warm after Cargo.lock or toolchain bumps;
+          # native-windows no longer builds release, keeping total cache size roughly flat.
+          shared-key: windows-conpty-release
+          save-if: ${{ github.ref == 'refs/heads/master' }}
+      - name: Terminal editor in a Windows pseudo console
+        env:
+          CARGO_PROFILE_RELEASE_LTO: ${{ github.event_name == 'pull_request' && 'thin' || 'true' }}
+        run: cargo test --locked --release --test conpty -- --ignored --nocapture the_editor_works
 
   # The shared SonarCloud reader imports one artifact, coverage-rust. Bundle the
   # Rust+formula LCOV from native with the npm CLI LCOV from browser into it.
@@ -721,7 +743,7 @@ jobs:
 
   deploy:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
-    needs: [native, native-windows, browser]
+    needs: [native, native-windows, windows-conpty, browser]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
