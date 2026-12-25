@@ -245,8 +245,16 @@ fn supports_wardley_alias_default_stages_max_width_and_overflow_markers() {
     assert!(narrow_lines[2].starts_with('|') && narrow_lines[2].ends_with('|'));
 
     let tiny = mermaid_with_max_width("wardley-beta\n  component X [0.5, 0.5]", 6).unwrap();
+    let tiny_text = tiny.text();
     assert_eq!(tiny.width(), 6);
-    assert_eq!(tiny.text().lines().nth(1), Some("+----+"));
+    assert!(
+        tiny_text.lines().any(|line| line == "+----+"),
+        "{tiny_text}"
+    );
+    assert!(
+        tiny_text.contains("A: X") && tiny_text.contains("(0.50,") && tiny_text.contains("0.50)"),
+        "{tiny_text}"
+    );
 
     let mut max_ok = String::from("wardley-beta\n");
     for i in 0..MAX_NODES {

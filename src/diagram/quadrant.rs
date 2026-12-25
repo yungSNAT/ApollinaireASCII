@@ -4,7 +4,7 @@
 //! Mermaid quadrant charts (`quadrantChart`) rendered as a 2x2 ASCII plot with legend.
 
 use super::clean_quoted;
-use crate::{Frame, MAX_INPUT_BYTES, MAX_WIDTH, Result};
+use crate::{Frame, MAX_INPUT_BYTES, Result};
 
 const DEFAULT_PLOT_W: usize = 41;
 const PLOT_H: usize = 13;
@@ -137,41 +137,43 @@ fn parse_point(number: usize, label: &str, coords: &str) -> Result<Point> {
     Ok(Point { label: name, x, y })
 }
 
-fn draw(r: &Reader, max_width: Option<usize>) -> Result<Frame> {
-    let cap = max_width.unwrap_or(MAX_WIDTH).min(MAX_WIDTH);
-    let plot_w = DEFAULT_PLOT_W.min(cap.saturating_sub(2)).max(5);
-    let inner_w = plot_w.saturating_sub(2).max(3);
+fn build_quadrant_grid(points: &[Point], inner_w: usize) -> (Vec<Vec<char>>, Vec<String>) {
     let mid_x = inner_w / 2;
     let mid_y = PLOT_H / 2;
-
     let mut grid = vec![vec![' '; inner_w]; PLOT_H];
     for row in &mut grid {
         row[mid_x] = '|';
     }
     grid[mid_y].fill('-');
     grid[mid_y][mid_x] = '+';
-
     let mut legend = Vec::new();
-    for (idx, pt) in r.points.iter().enumerate() {
+    let last_col = inner_w - 1;
+    let last_row = PLOT_H - 1;
+    for (idx, pt) in points.iter().enumerate() {
         let marker = char::from(b'A' + (idx % 26) as u8);
-        let col = ((pt.x * (inner_w.saturating_sub(1)) as f64).round() as usize)
-            .min(inner_w.saturating_sub(1));
-        let row = (((1.0 - pt.y) * (PLOT_H.saturating_sub(1)) as f64).round() as usize)
-            .min(PLOT_H.saturating_sub(1));
+        let col = ((pt.x * last_col as f64).round() as usize).min(last_col);
+        let row = (((1.0 - pt.y) * last_row as f64).round() as usize).min(last_row);
         grid[row][col] = marker;
         legend.push(format!("{marker}: {} ({:.2}, {:.2})", pt.label, pt.x, pt.y));
     }
+    (grid, legend)
+}
+
+fn draw(r: &Reader, max_width: Option<usize>) -> Result<Frame> {
+    let cap = super::check_min_width(max_width, 5, "quadrant chart")?;
+    let inner_w = DEFAULT_PLOT_W.min(cap) - 2;
+    let (grid, legend) = build_quadrant_grid(&r.points, inner_w);
 
     let mut lines = Vec::new();
     if let Some(title) = &r.title {
-        lines.push(title.clone());
+        super::push_wrapped(&mut lines, title, cap);
     }
     if let Some(yh) = &r.y_high {
-        lines.push(format!("^ {yh}"));
+        super::push_wrapped(&mut lines, &format!("^ {yh}"), cap);
     }
     let q2 = r.quadrants[1].as_deref().unwrap_or("Q2");
     let q1 = r.quadrants[0].as_deref().unwrap_or("Q1");
-    lines.push(format!("  {q2} | {q1}"));
+    super::push_wrapped(&mut lines, &format!("  {q2} | {q1}"), cap);
     lines.push(format!("+{}+", "-".repeat(inner_w)));
     for row in &grid {
         let s: String = row.iter().collect();
@@ -180,23 +182,23 @@ fn draw(r: &Reader, max_width: Option<usize>) -> Result<Frame> {
     lines.push(format!("+{}+", "-".repeat(inner_w)));
     let q3 = r.quadrants[2].as_deref().unwrap_or("Q3");
     let q4 = r.quadrants[3].as_deref().unwrap_or("Q4");
-    lines.push(format!("  {q3} | {q4}"));
+    super::push_wrapped(&mut lines, &format!("  {q3} | {q4}"), cap);
     if let Some(yl) = &r.y_low {
-        lines.push(format!("v {yl}"));
+        super::push_wrapped(&mut lines, &format!("v {yl}"), cap);
     }
     if let Some(xl) = &r.x_low {
         let xh = r.x_high.as_deref().unwrap_or("");
-        if xh.is_empty() {
-            lines.push(format!("x: {xl}"));
+        let axis = if xh.is_empty() {
+            format!("x: {xl}")
         } else {
-            lines.push(format!("{xl} ---> {xh}"));
-        }
+            format!("{xl} ---> {xh}")
+        };
+        super::push_wrapped(&mut lines, &axis, cap);
     }
     for entry in legend {
-        lines.push(entry);
+        super::push_wrapped(&mut lines, &entry, cap);
     }
-    super::clip_lines(&mut lines, max_width);
-    Frame::from_text_padded(&lines.join("\n"))
+    super::lines_to_frame(lines, max_width, "quadrant chart")
 }
 
 #[cfg(test)]
@@ -223,6 +225,30 @@ quadrantChart
         assert!(text.contains("A: Campaign A (0.30, 0.60)"), "{text}");
         assert!(text.contains("B: Campaign B (0.80, 0.90)"), "{text}");
         assert!(text.contains("Low Effort ---> High Effort"), "{text}");
+        let border = format!("+{}+", "-".repeat(DEFAULT_PLOT_W - 2));
+        let lines: Vec<&str> = text.lines().map(str::trim_end).collect();
+        let top = lines.iter().position(|&l| l == border).expect("top border");
+        let grid_rows = &lines[top + 1..top + 1 + PLOT_H];
+        assert_eq!(
+            grid_rows[PLOT_H / 2]
+                .chars()
+                .nth(1 + (DEFAULT_PLOT_W - 2) / 2),
+            Some('+')
+        );
+        assert_eq!(grid_rows[5].chars().nth(1 + 11), Some('A'));
+        assert_eq!(grid_rows[1].chars().nth(1 + 30), Some('B'));
+
+        let edge = quadrant_chart("quadrantChart\n  Edge: [1.0, 0.0]\n").unwrap();
+        let et = edge.text();
+        let elines: Vec<&str> = et.lines().map(str::trim_end).collect();
+        let etop = elines
+            .iter()
+            .position(|&l| l == border)
+            .expect("edge border");
+        assert_eq!(
+            elines[etop + PLOT_H].chars().nth(DEFAULT_PLOT_W - 2),
+            Some('A')
+        );
     }
 
     #[test]
@@ -232,7 +258,7 @@ quadrantChart
     }
 
     #[test]
-    fn quadrant_chart_rejects_more_than_26_points_and_clips_title() {
+    fn quadrant_chart_rejects_more_than_26_points_and_wraps_title() {
         let mut src = String::from("quadrantChart\n");
         for i in 0..=MAX_POINTS {
             src.push_str(&format!("  P{i}: [0.5, 0.5]\n"));
@@ -246,6 +272,7 @@ quadrantChart
         );
         let frame = quadrant_fitted(&wide, Some(40)).unwrap();
         assert!(frame.width() <= 40, "width={}", frame.width());
+        assert_eq!(frame.text().matches('X').count(), 600);
 
         assert!(quadrant_chart(&"a".repeat(MAX_INPUT_BYTES + 1)).is_err());
         assert!(quadrant_chart("").is_err());
