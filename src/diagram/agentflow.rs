@@ -131,14 +131,14 @@ struct Reader {
     meta_depth: usize,
 }
 
-fn meta_value(body: &str, key: &str) -> Option<String> {
+fn meta_value<'a>(body: &'a str, key: &str) -> Option<&'a str> {
     for seg in split_top_level(body, b",\n") {
         if let Some((k, val)) = seg.split_once(':')
             && k.trim() == key
         {
             let trimmed = val.trim();
             if !trimmed.is_empty() {
-                return Some(trimmed.to_string());
+                return Some(trimmed);
             }
         }
     }
@@ -344,13 +344,13 @@ impl Reader {
 
     fn apply_meta(&mut self, number: usize, id: &str, body: &str) -> Result<()> {
         let shape = meta_value(body, "shape")
-            .map(|s| clean_quoted(number, &s))
+            .map(|s| clean_quoted(number, s))
             .transpose()?;
         let label = meta_value(body, "label")
-            .map(|l| clean_quoted(number, &l).and_then(|d| split_label_lines(number, &d)))
+            .map(|l| clean_quoted(number, l).and_then(|d| split_label_lines(number, &d)))
             .transpose()?;
         let collapsed = meta_value(body, "view")
-            .map(|v| clean_quoted(number, &v))
+            .map(|v| clean_quoted(number, v))
             .transpose()?
             .as_deref()
             == Some("collapsed");
