@@ -18,11 +18,44 @@ pub struct Animation {
     looping: bool,
 }
 
+const MIN_FRAME_DURATION_MS: u32 = 10;
+const MAX_FRAME_DURATION_MS: u32 = 60_000;
+const MAX_PROJECT_DURATION_MS: u64 = 3_600_000;
+
+fn check_frame_count(len: usize) -> Result<()> {
+    if len == 0 || len > MAX_FRAMES {
+        return Err(format!("A project needs 1..={MAX_FRAMES} frames"));
+    }
+    Ok(())
+}
+
+fn check_project_cells(cells_per_frame: usize, len: usize) -> Result<()> {
+    if cells_per_frame
+        .checked_mul(len)
+        .is_none_or(|n| n > MAX_PROJECT_CELLS)
+    {
+        return Err("Project exceeds 8,000,000 cells".into());
+    }
+    Ok(())
+}
+
+fn check_frame_duration(duration_ms: u32) -> Result<()> {
+    if !(MIN_FRAME_DURATION_MS..=MAX_FRAME_DURATION_MS).contains(&duration_ms) {
+        return Err("Frame duration must be 10..=60000 milliseconds".into());
+    }
+    Ok(())
+}
+
+fn check_total_duration(total_ms: u64) -> Result<()> {
+    if total_ms > MAX_PROJECT_DURATION_MS {
+        return Err("Project duration exceeds one hour".into());
+    }
+    Ok(())
+}
+
 impl Animation {
     pub fn new(frames: Vec<TimedFrame>, looping: bool) -> Result<Self> {
-        if frames.is_empty() || frames.len() > MAX_FRAMES {
-            return Err(format!("A project needs 1..={MAX_FRAMES} frames"));
-        }
+        check_frame_count(frames.len())?;
         let first = &frames[0].frame;
         if frames
             .iter()
@@ -30,25 +63,20 @@ impl Animation {
         {
             return Err("Every frame must have the same dimensions".into());
         }
-        if first
-            .cells()
-            .len()
-            .checked_mul(frames.len())
-            .is_none_or(|n| n > MAX_PROJECT_CELLS)
-        {
-            return Err("Project exceeds 8,000,000 cells".into());
-        }
+        check_project_cells(first.cells().len(), frames.len())?;
         let mut total = 0u64;
         for frame in &frames {
-            if !(10..=60_000).contains(&frame.duration_ms) {
-                return Err("Frame duration must be 10..=60000 milliseconds".into());
-            }
+            check_frame_duration(frame.duration_ms)?;
             total += u64::from(frame.duration_ms);
         }
-        if total > 3_600_000 {
-            return Err("Project duration exceeds one hour".into());
-        }
+        check_total_duration(total)?;
         Ok(Self { frames, looping })
+    }
+    fn check_same_size(&self, frame: &Frame) -> Result<()> {
+        if frame.width() != self.width() || frame.height() != self.height() {
+            return Err("Every frame must have the same dimensions".into());
+        }
+        Ok(())
     }
     pub fn still(frame: Frame) -> Self {
         Self {
@@ -94,9 +122,14 @@ impl Animation {
         if index >= self.frames.len() {
             return Err("Frame index is outside the project".into());
         }
-        let mut frames = self.frames.clone();
-        frames[index] = frame;
-        *self = Self::new(frames, self.looping)?;
+        if self.frames.len() > 1 {
+            self.check_same_size(&frame.frame)?;
+        }
+        check_frame_duration(frame.duration_ms)?;
+        let total = self.duration_ms() - u64::from(self.frames[index].duration_ms)
+            + u64::from(frame.duration_ms);
+        check_total_duration(total)?;
+        self.frames[index] = frame;
         Ok(())
     }
     /// Swap one frame in place without cloning the timeline; the caller preserves dimensions.
@@ -107,9 +140,13 @@ impl Animation {
         if index > self.frames.len() {
             return Err("Frame index is outside the project".into());
         }
-        let mut frames = self.frames.clone();
-        frames.insert(index, frame);
-        *self = Self::new(frames, self.looping)?;
+        let new_len = self.frames.len() + 1;
+        check_frame_count(new_len)?;
+        self.check_same_size(&frame.frame)?;
+        check_project_cells(self.frames[0].frame.cells().len(), new_len)?;
+        check_frame_duration(frame.duration_ms)?;
+        check_total_duration(self.duration_ms() + u64::from(frame.duration_ms))?;
+        self.frames.insert(index, frame);
         Ok(())
     }
     pub fn remove_frame(&mut self, index: usize) -> Result<()> {
@@ -139,9 +176,16 @@ impl Animation {
     /// Validation failures leave the project unchanged.
     pub fn duplicate_frames(&mut self, range: Range<usize>) -> Result<()> {
         self.check_range(&range)?;
-        let mut frames = self.frames.clone();
-        frames.splice(range.end..range.end, self.frames[range].iter().cloned());
-        *self = Self::new(frames, self.looping)?;
+        let new_len = self.frames.len() + range.len();
+        check_frame_count(new_len)?;
+        check_project_cells(self.frames[0].frame.cells().len(), new_len)?;
+        let added: u64 = self.frames[range.clone()]
+            .iter()
+            .map(|f| u64::from(f.duration_ms))
+            .sum();
+        check_total_duration(self.duration_ms() + added)?;
+        let copies = self.frames[range.clone()].to_vec();
+        self.frames.splice(range.end..range.end, copies);
         Ok(())
     }
     /// Remove a non-empty, end-exclusive range, keeping at least one frame.
@@ -172,11 +216,16 @@ impl Animation {
     /// Per-frame and total-duration limits are checked before any change.
     pub fn set_frame_durations(&mut self, range: Range<usize>, duration_ms: u32) -> Result<()> {
         self.check_range(&range)?;
-        let mut frames = self.frames.clone();
-        for entry in &mut frames[range] {
+        check_frame_duration(duration_ms)?;
+        let replaced: u64 = self.frames[range.clone()]
+            .iter()
+            .map(|f| u64::from(f.duration_ms))
+            .sum();
+        let total = self.duration_ms() - replaced + u64::from(duration_ms) * range.len() as u64;
+        check_total_duration(total)?;
+        for entry in &mut self.frames[range] {
             entry.duration_ms = duration_ms;
         }
-        *self = Self::new(frames, self.looping)?;
         Ok(())
     }
     pub fn set_looping(&mut self, looping: bool) {
