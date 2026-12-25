@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use super::graph::{
     BoxNode, Edge, EndMark, Flow, Graph, MAX_NODES, count_entry, count_link, layout_fitted,
 };
-use super::{clean_quoted, parse_title, prepend_title, strip_inline_comment};
+use super::{clean_quoted_span, parse_title, prepend_title, strip_inline_comment};
 use crate::{Frame, Result};
 
 const HEADERS: &[&str] = &[
@@ -105,12 +105,13 @@ struct Reader {
 // One alias, one label and at most a diagram's worth of detail fields.
 const MAX_COMMAS: usize = super::graph::MAX_COMPARTMENT_ENTRIES + 1;
 
-fn split_args(number: usize, raw: &str) -> Result<Vec<String>> {
+fn split_args(number: usize, raw: &str) -> Result<Vec<(String, &str)>> {
     let mut args = Vec::new();
     let mut cur = String::new();
+    let mut seg_start = 0;
     let mut in_quote = false;
     let mut escaped = false;
-    for ch in raw.chars() {
+    for (at, ch) in raw.char_indices() {
         if escaped {
             if !matches!(ch, '"' | '\\') {
                 cur.push('\\');
@@ -129,8 +130,9 @@ fn split_args(number: usize, raw: &str) -> Result<Vec<String>> {
                 if args.len() == MAX_COMMAS {
                     return Err(format!("Line {number}: too many C4 arguments"));
                 }
-                args.push(cur.trim().to_string());
+                args.push((cur.trim().to_string(), raw[seg_start..at].trim()));
                 cur.clear();
+                seg_start = at + 1;
             }
             _ => cur.push(ch),
         }
@@ -139,18 +141,18 @@ fn split_args(number: usize, raw: &str) -> Result<Vec<String>> {
         return Err(format!("Line {number}: unclosed quoted C4 argument"));
     }
     if !cur.trim().is_empty() {
-        args.push(cur.trim().to_string());
+        args.push((cur.trim().to_string(), raw[seg_start..].trim()));
     }
     Ok(args)
 }
 
 fn positional_args(number: usize, raw: &str) -> Result<Vec<String>> {
     let mut out = Vec::new();
-    for part in split_args(number, raw)? {
+    for (part, span) in split_args(number, raw)? {
         if part.starts_with('$') {
             continue;
         }
-        out.push(clean_quoted(number, &part)?);
+        out.push(clean_quoted_span(number, &part, span)?);
     }
     Ok(out)
 }
@@ -464,7 +466,11 @@ C4Deployment
     #[test]
     fn preserves_paths_alongside_escaped_quotes() {
         assert_eq!(
-            split_args(1, r"s, \\server\share, app").unwrap(),
+            split_args(1, r"s, \\server\share, app")
+                .unwrap()
+                .into_iter()
+                .map(|(v, _)| v)
+                .collect::<Vec<_>>(),
             ["s", r"\\server\share", "app"]
         );
         assert_eq!(strip_inline_comment("Bob's %% gone"), "Bob's");

@@ -176,10 +176,9 @@ fn tokens(number: usize, text: &str) -> Result<Vec<Token>> {
             let Some(end) = rest[1..].find(quote) else {
                 return Err(format!("Line {number}: the text's {quote} is not closed"));
             };
-            tokens.push(Token::Text(decode(
-                number,
-                &rest[1..=end].replace('\t', " "),
-            )?));
+            tokens.push(Token::Text(
+                decode(number, &rest[1..=end])?.replace('\t', " "),
+            ));
             rest = &rest[end + 2..];
         } else {
             let end = rest
@@ -267,7 +266,7 @@ impl Reader {
         match word {
             "title" => {
                 let title = rest.split("%%").next().unwrap_or("").trim();
-                let title = decode(number, &title.replace('\t', " "))?;
+                let title = decode(number, title)?.replace('\t', " ");
                 self.title = (!title.is_empty()).then_some(title);
                 Ok(())
             }

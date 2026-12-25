@@ -171,7 +171,7 @@ fn label(number: usize, text: &str) -> Result<Vec<String>> {
     }
     lines
         .into_iter()
-        .map(|line| decode(number, &line.replace('\t', " ")))
+        .map(|line| Ok(decode(number, line)?.replace('\t', " ")))
         .collect()
 }
 

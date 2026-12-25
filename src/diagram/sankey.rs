@@ -6,7 +6,7 @@
 
 use std::collections::{BTreeMap, VecDeque};
 
-use super::decode;
+use super::decode_span;
 use crate::{Frame, Result};
 
 const DEFAULT_WIDTH: usize = 80;
@@ -38,9 +38,10 @@ pub(super) fn sankey_fitted(source: &str, max_width: Option<usize>) -> Result<Fr
         &["sankey-beta", "sankey"],
         true,
         |number, _indent, trimmed| {
-            let [raw_src, raw_dst, raw_val] = parse_csv_row(number, trimmed)?;
-            let src = decode(number, raw_src.trim())?;
-            let dst = decode(number, raw_dst.trim())?;
+            let [(raw_src, src_span), (raw_dst, dst_span), (raw_val, _)] =
+                parse_csv_row(number, trimmed)?;
+            let src = decode_span(number, raw_src.trim(), src_span)?;
+            let dst = decode_span(number, raw_dst.trim(), dst_span)?;
             if src.is_empty() || dst.is_empty() {
                 return Err(format!("Line {number}: sankey node name cannot be empty"));
             }
@@ -64,20 +65,23 @@ struct Link {
     value: f64,
 }
 
-fn parse_csv_row(number: usize, line: &str) -> Result<[String; 3]> {
+fn parse_csv_row(number: usize, line: &str) -> Result<[(String, &str); 3]> {
     let mut fields = Vec::new();
-    let mut chars = line.chars().peekable();
+    let mut chars = line.char_indices().peekable();
     loop {
-        if chars.peek() == Some(&'"') {
+        if let Some(&(open, '"')) = chars.peek() {
             chars.next();
+            let start = open + 1;
+            let mut end = start;
             let mut field = String::new();
             let mut closed = false;
-            while let Some(ch) = chars.next() {
+            while let Some((at, ch)) = chars.next() {
                 if ch == '"' {
-                    if chars.peek() == Some(&'"') {
+                    if chars.peek().is_some_and(|&(_, next)| next == '"') {
                         chars.next();
                         field.push('"');
                     } else {
+                        end = at;
                         closed = true;
                         break;
                     }
@@ -88,10 +92,10 @@ fn parse_csv_row(number: usize, line: &str) -> Result<[String; 3]> {
             if !closed {
                 return Err(format!("Line {number}: unclosed quote in sankey row"));
             }
-            fields.push(field);
+            fields.push((field, &line[start..end]));
             match chars.next() {
                 None => break,
-                Some(',') => continue,
+                Some((_, ',')) => continue,
                 Some(_) => {
                     return Err(format!(
                         "Line {number}: expected `,` after quoted sankey field"
@@ -99,10 +103,13 @@ fn parse_csv_row(number: usize, line: &str) -> Result<[String; 3]> {
                 }
             }
         } else {
+            let start = chars.peek().map_or(line.len(), |&(at, _)| at);
+            let mut end = line.len();
             let mut field = String::new();
             let mut more = false;
-            for ch in chars.by_ref() {
+            for (at, ch) in chars.by_ref() {
                 if ch == ',' {
+                    end = at;
                     more = true;
                     break;
                 }
@@ -113,7 +120,7 @@ fn parse_csv_row(number: usize, line: &str) -> Result<[String; 3]> {
                 }
                 field.push(ch);
             }
-            fields.push(field);
+            fields.push((field, line[start..end].trim()));
             if !more {
                 break;
             }

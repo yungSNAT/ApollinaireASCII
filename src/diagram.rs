@@ -437,7 +437,8 @@ pub(super) fn parse_kind_lines(
     let mut block_line = 0;
     mermaid_lines(source, |number, raw| {
         let owned;
-        let line = if expand_tabs {
+        let expanded = expand_tabs && raw.contains('\t');
+        let line = if expanded {
             owned = raw.replace('\t', "  ");
             owned.as_str()
         } else {
@@ -456,7 +457,11 @@ pub(super) fn parse_kind_lines(
             return Err(format!("Line {number}: expected {}", headers.join(" or ")));
         }
         let indent = line.len() - line.trim_start().len();
-        on_body(number, indent, trimmed)
+        if expanded {
+            visit_line(number, line, &mut |n, l| on_body(n, indent, l.trim()))
+        } else {
+            on_body(number, indent, trimmed)
+        }
     })?;
     if !started {
         return Err(format!("A {kind} starts with {}", headers.join(" or ")));
@@ -763,6 +768,10 @@ fn entity_length(text: &str) -> Option<usize> {
 /// drawing is ASCII, one column a character.
 /// Strip optional surrounding single or double quotes, trim, and decode Mermaid entities.
 pub(super) fn clean_quoted(number: usize, raw: &str) -> Result<String> {
+    clean_quoted_span(number, raw, raw)
+}
+
+pub(super) fn clean_quoted_span(number: usize, raw: &str, source: &str) -> Result<String> {
     let trimmed = raw.trim();
     let unquoted = trimmed
         .strip_prefix('"')
@@ -773,11 +782,147 @@ pub(super) fn clean_quoted(number: usize, raw: &str) -> Result<String> {
                 .and_then(|s| s.strip_suffix('\''))
         })
         .unwrap_or(trimmed);
-    decode(number, unquoted)
+    let source = if std::ptr::eq(raw, source) {
+        unquoted
+    } else {
+        source
+    };
+    decode_span(number, unquoted, source)
 }
 
 fn decode(number: usize, text: &str) -> Result<String> {
+    decode_span(number, text, text)
+}
+
+pub(super) fn decode_span(number: usize, text: &str, source: &str) -> Result<String> {
+    CURRENT_LINE.with(|cell| {
+        let borrow = cell.borrow();
+        let drop_ctx = borrow.as_ref().filter(|ctx| ctx.number == number);
+        if let Some(ctx) = drop_ctx {
+            let ptr = source.as_ptr().addr();
+            if ptr >= ctx.start && ptr.saturating_add(source.len()) <= ctx.start + ctx.len {
+                let base = ptr - ctx.start;
+                if ctx
+                    .dropped()
+                    .iter()
+                    .any(|at| (base..base + source.len()).contains(at))
+                {
+                    if let Some(code) = first_hex_entity(text) {
+                        return Err(format!(
+                            "Line {number}: write {code} in decimal; Mermaid draws no hexadecimal code as its character"
+                        ));
+                    }
+                    return Err(format!(
+                        "Line {number}: Mermaid's style or classDef rewrite drops the ; in this text; end the line with ;"
+                    ));
+                }
+            }
+        }
+        decode_entities(text).map_err(|error| format!("Line {number}: {error}"))
+    })
+}
+
+pub(super) fn decode_unchecked(number: usize, text: &str) -> Result<String> {
     decode_entities(text).map_err(|error| format!("Line {number}: {error}"))
+}
+
+fn is_hex_entity_name(name: &str) -> bool {
+    name.len() > 1
+        && name.starts_with(['x', 'X'])
+        && name[1..].bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+fn first_hex_entity(text: &str) -> Option<&str> {
+    let mut rest = text;
+    while let Some(at) = rest.find('#') {
+        rest = &rest[at..];
+        let length = entity_length(rest).unwrap_or(1);
+        let code = &rest[..length];
+        let name = code.get(1..length - 1).unwrap_or("");
+        if is_hex_entity_name(name) {
+            return Some(code);
+        }
+        rest = &rest[length..];
+    }
+    None
+}
+
+/// The offsets of the `;`s Mermaid 12.3.0's `/style.*:\S*#.*;/g` and `/classDef.*:\S*#.*;/g`
+/// drop from `line`, in turn: each that matches drops the last `;` left.
+pub(super) fn dropped_semicolons(line: &str) -> Vec<usize> {
+    let mut gone = Vec::new();
+    for word in ["style", "classDef"] {
+        let mut left = line.rmatch_indices(';').map(|(at, _)| at);
+        let Some(last) = left.find(|at| !gone.contains(at)) else {
+            break;
+        };
+        let matched = line.find(word).is_some_and(|at| {
+            let from = (at + word.len()).min(last);
+            // `:\S*#` in one pass: a `#` after a `:` with no white space between.
+            let mut colon = false;
+            line[from..last].chars().any(|c| {
+                #[cfg(test)]
+                flowchart::count_scan_step();
+                match c {
+                    ':' => colon = true,
+                    '#' => return colon,
+                    c if c.is_whitespace() => colon = false,
+                    _ => {}
+                }
+                false
+            })
+        });
+        if matched {
+            gone.push(last);
+        }
+    }
+    gone
+}
+
+struct LineDrop {
+    number: usize,
+    start: usize,
+    len: usize,
+    raw: String,
+    dropped: std::cell::OnceCell<Vec<usize>>,
+}
+
+impl LineDrop {
+    fn dropped(&self) -> &[usize] {
+        self.dropped.get_or_init(|| dropped_semicolons(&self.raw))
+    }
+}
+
+std::thread_local! {
+    static CURRENT_LINE: std::cell::RefCell<Option<LineDrop>> = const { std::cell::RefCell::new(None) };
+}
+
+struct LineGuard(Option<LineDrop>);
+
+impl Drop for LineGuard {
+    fn drop(&mut self) {
+        CURRENT_LINE.with(|cell| *cell.borrow_mut() = self.0.take());
+    }
+}
+
+pub(super) fn visit_line<'a>(
+    number: usize,
+    text: &'a str,
+    statement: &mut impl FnMut(usize, &'a str) -> Result<()>,
+) -> Result<()> {
+    let drop_ctx = (text.contains(';')
+        && text.contains('#')
+        && (text.contains("style") || text.contains("classDef")))
+    .then(|| LineDrop {
+        number,
+        start: text.as_ptr().addr(),
+        len: text.len(),
+        raw: text.to_owned(),
+        dropped: std::cell::OnceCell::new(),
+    });
+    let prev = CURRENT_LINE.with(|cell| std::mem::replace(&mut *cell.borrow_mut(), drop_ctx));
+    let _guard = LineGuard(prev);
+    statement(number, text)
 }
 
 fn decode_entities(text: &str) -> Result<String> {
@@ -789,9 +934,7 @@ fn decode_entities(text: &str) -> Result<String> {
         let length = entity_length(rest).unwrap_or(1);
         let code = &rest[..length];
         let name = code.get(1..length - 1).unwrap_or("");
-        let hexadecimal = name.len() > 1
-            && name.starts_with(['x', 'X'])
-            && name[1..].bytes().all(|b| b.is_ascii_hexdigit());
+        let hexadecimal = is_hex_entity_name(name);
         let character = if name.is_empty() {
             None
         } else if hexadecimal {
@@ -922,7 +1065,7 @@ fn mermaid_lines_with<'a>(
     let Some((mark, opened)) = opened else {
         for line in lines {
             let (number, text) = line?;
-            statement(number, text)?;
+            visit_line(number, text, &mut statement)?;
         }
         return Ok(());
     };
@@ -938,7 +1081,7 @@ fn mermaid_lines_with<'a>(
             }
             return Ok(());
         }
-        statement(number, text)?;
+        visit_line(number, text, &mut statement)?;
     }
     Err(format!(
         "The code block opened on line {opened} is not closed"

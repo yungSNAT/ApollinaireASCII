@@ -437,6 +437,74 @@ fn entities_are_text_and_as_reads_in_any_case() {
         refused("sequenceDiagram\n  A->>B: style x:#x3B;"),
         "Line 2: write #x3B; in decimal; Mermaid draws no hexadecimal code as its character"
     );
+    // Mermaid's `style` and `classDef` rewrites drop the line's last `;`, turning `#59;` into
+    // `#59` outside flowcharts too; ending the line with `;` keeps the entity intact.
+    for source in [
+        "sequenceDiagram\n  A->>B: style x:#59;",
+        "sequenceDiagram\n  A->>B: classDef x:#quot;",
+        "sequenceDiagram\n\tA->>B: style x:#59;",
+        "sequenceDiagram\n  loop style x:#59;\n    A->>B: hi\n  end",
+        "sequenceDiagram\n  A->>B: #59;; B->>A: style x:#59;",
+        "sequenceDiagram\n\tA->>B: #59;; B->>A: style x:#59;",
+        "stateDiagram-v2\n  A --> B : style x:#59;",
+        "stateDiagram-v2\n  state \"style x:#a b;\" as A",
+        "stateDiagram-v2\n  state \"style x:#;\" as A",
+        "pie\n  title style x:#59;\n  \"A\" : 1",
+        "pie\n  title style x:#a b;\n  \"A\" : 1",
+        "pie\n  \"style x:#59;\" : 1",
+        "architecture-beta\n  service api(server)[style x:#59;]",
+        "architecture-beta\n  service api(server)[\"style x:#59;\"]",
+        "sankey-beta\nstyle x:#59;,B,1",
+        "sankey-beta\n\"style x:#59;\",B,1",
+        "mindmap\n  root(style x:#59;)",
+        "gitGraph\n  title style x:#59;\n  commit",
+        "timeline\n  title style x:#59;\n  2024 : A",
+        "gantt\n  title style x:#59;\n  section S\n  Task : a1, 2024-01-01, 1d",
+        "gantt\n  title style x:#a b;\n  section S\n  Task : a1, 2024-01-01, 1d",
+        "journey\n  title style x:#59;\n  Task: 5: Alice",
+        "journey\n  style:5:#59;",
+        "C4Context\n  Person(u, \"style x:#59;\")",
+    ] {
+        assert_eq!(
+            mermaid(source).unwrap_err(),
+            "Line 2: Mermaid's style or classDef rewrite drops the ; in this text; end the line with ;",
+            "{source}"
+        );
+    }
+    assert!(
+        mermaid("stateDiagram-v2\n  A --> B : style x:#59; y;")
+            .unwrap()
+            .text()
+            .contains("style x:; y")
+    );
+    assert_eq!(
+        mermaid("```mermaid\nsequenceDiagram\n  A->>B: style x:#59;\n```").unwrap_err(),
+        "Line 3: Mermaid's style or classDef rewrite drops the ; in this text; end the line with ;"
+    );
+    assert!(drawn("sequenceDiagram\n  A->>B: style x:#59;;").contains("style x:;"));
+    assert!(drawn("sequenceDiagram\n\tA->>B: style x:#59;;").contains("style x:;"));
+    assert!(drawn("sequenceDiagram\n  A->>B: style #59;").contains("style ;"));
+    assert!(drawn("sequenceDiagram\n  A->>B: style: #59;").contains("style: ;"));
+    assert!(drawn("sequenceDiagram\n\tA->>B: #59;; B->>A: style x:#59;;").contains("style x:;"));
+    assert!(drawn("sequenceDiagram\n  loop foo#32;\n    A->>B: hi\n  end").contains("loop foo "));
+    assert!(
+        mermaid("stateDiagram-v2\n  A --> B : a#59;b; style A fill:#f9f;")
+            .unwrap()
+            .text()
+            .contains("a;b")
+    );
+    assert!(
+        mermaid("pie\n  \"#59;\" : 1 %% style x:#59;")
+            .unwrap()
+            .text()
+            .contains(';')
+    );
+    assert!(
+        mermaid("gitGraph\n  title #59; %% style x:#59;\n  commit")
+            .unwrap()
+            .text()
+            .contains(';')
+    );
     assert_eq!(
         refused("sequenceDiagram\n  A->>B: #55296;"),
         "Line 2: remove #55296;, which names no character (Mermaid draws U+FFFD)"
