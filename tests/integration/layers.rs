@@ -345,6 +345,13 @@ fn version_2_json_is_strict() {
             "one text per layer",
         ),
         (
+            two_layer_json(|v| {
+                v["version"] = json!(3);
+                v["frames"][0]["layers"].as_array_mut().unwrap().truncate(2);
+            }),
+            "Each version 3 frame needs \"layers\" with one text per layer",
+        ),
+        (
             two_layer_json(|v| v["frames"][0]["text"] = json!("* * *")),
             "text or layers, not both",
         ),

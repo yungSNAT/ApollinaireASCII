@@ -116,11 +116,14 @@ impl<'de> Deserialize<'de> for Project {
                     .iter()
                     .any(|entry| entry.layered != names.is_some() || entry.texts.len() != count)
                 {
-                    return Err(de::Error::custom(if names.is_some() {
-                        "Each version 2 frame needs \"layers\" with one text per layer"
+                    let needs = if names.is_some() {
+                        "\"layers\" with one text per layer"
                     } else {
-                        "Each version 1 frame needs \"text\""
-                    }));
+                        "\"text\""
+                    };
+                    return Err(de::Error::custom(format_args!(
+                        "Each version {version} frame needs {needs}"
+                    )));
                 }
                 let mut columns: Vec<Vec<TimedFrame>> = vec![Vec::new(); count];
                 for entry in frames {
