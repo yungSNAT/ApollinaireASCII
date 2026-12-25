@@ -603,6 +603,44 @@ fn restore(out: &mut impl Write) {
     let _ = terminal::disable_raw_mode();
 }
 
+type PanicHook = dyn Fn(&std::panic::PanicHookInfo<'_>) + Send + Sync + 'static;
+
+struct PanicRestore {
+    active: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    previous: std::sync::Arc<PanicHook>,
+}
+
+impl PanicRestore {
+    fn install() -> Self {
+        Self::install_with(|| restore(&mut io::stdout()))
+    }
+
+    fn install_with(restore_fn: impl Fn() + Send + Sync + 'static) -> Self {
+        let active = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let previous: std::sync::Arc<PanicHook> = std::sync::Arc::from(std::panic::take_hook());
+        let hook_active = std::sync::Arc::clone(&active);
+        let hook_previous = std::sync::Arc::clone(&previous);
+        std::panic::set_hook(Box::new(move |info| {
+            if hook_active.load(std::sync::atomic::Ordering::Acquire) {
+                restore_fn();
+            }
+            hook_previous(info);
+        }));
+        Self { active, previous }
+    }
+}
+
+impl Drop for PanicRestore {
+    fn drop(&mut self) {
+        self.active
+            .store(false, std::sync::atomic::Ordering::Release);
+        if !std::thread::panicking() {
+            let previous = std::sync::Arc::clone(&self.previous);
+            std::panic::set_hook(Box::new(move |info| previous(info)));
+        }
+    }
+}
+
 /// crossterm 0.29 reads a closed input terminal for ever at full CPU, so on Unix the editor
 /// ends through the hangup signal instead: its input must be the terminal that controls its
 /// session, which signals the editor when it closes, and the signal ends the editor even when
@@ -640,6 +678,7 @@ pub fn run(path: PathBuf, project: Animation) -> Result<()> {
     end_on_hangup()?;
     let mut editor = Editor::new(path, project);
     let _screen = Screen::enter()?;
+    let _panic_restore = PanicRestore::install();
     let failed = |e: io::Error| format!("Terminal failed: {e}");
     let mut out = io::stdout();
     loop {

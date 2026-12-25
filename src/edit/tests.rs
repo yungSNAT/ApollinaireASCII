@@ -731,3 +731,96 @@ fn a_link_to_a_missing_file_is_not_replaced() {
     assert_eq!(names(&dir), ["link.txt"]);
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn panic_hook_restores_terminal_before_previous_hook_and_unregisters_on_drop() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::{Arc, Mutex};
+
+    struct SharedBuf(Arc<Mutex<Vec<u8>>>);
+    impl Write for SharedBuf {
+        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+            self.0
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .extend_from_slice(bytes);
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    struct RestoreOriginal(Option<Box<PanicHook>>);
+    impl Drop for RestoreOriginal {
+        fn drop(&mut self) {
+            if !std::thread::panicking()
+                && let Some(hook) = self.0.take()
+            {
+                std::panic::set_hook(hook);
+            }
+        }
+    }
+
+    let _original = RestoreOriginal(Some(std::panic::take_hook()));
+    let buf = Arc::new(Mutex::new(Vec::new()));
+    let prev_calls = Arc::new(AtomicUsize::new(0));
+    let restore_calls = Arc::new(AtomicUsize::new(0));
+
+    let prev_buf = Arc::clone(&buf);
+    let prev_count = Arc::clone(&prev_calls);
+    std::panic::set_hook(Box::new(move |_| {
+        prev_count.fetch_add(1, Ordering::SeqCst);
+        prev_buf
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .extend_from_slice(b"message");
+    }));
+
+    let restore_buf = Arc::clone(&buf);
+    let restore_count = Arc::clone(&restore_calls);
+    let guard = PanicRestore::install_with(move || {
+        restore_count.fetch_add(1, Ordering::SeqCst);
+        restore(&mut SharedBuf(Arc::clone(&restore_buf)));
+    });
+    assert!(std::panic::catch_unwind(|| panic!("editor boom")).is_err());
+    assert_eq!(restore_calls.load(Ordering::SeqCst), 1);
+    assert_eq!(prev_calls.load(Ordering::SeqCst), 1);
+    let mut expected = Vec::new();
+    restore(&mut expected);
+    expected.extend_from_slice(b"message");
+    assert_eq!(
+        *buf.lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner),
+        expected
+    );
+
+    drop(guard);
+    assert!(std::panic::catch_unwind(|| panic!("after drop")).is_err());
+    assert_eq!(restore_calls.load(Ordering::SeqCst), 1);
+    assert_eq!(prev_calls.load(Ordering::SeqCst), 2);
+
+    let unwind_calls = Arc::new(AtomicUsize::new(0));
+    let unwind_count = Arc::clone(&unwind_calls);
+    assert!(
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _guard = PanicRestore::install_with(move || {
+                unwind_count.fetch_add(1, Ordering::SeqCst);
+            });
+            panic!("unwind drop");
+        }))
+        .is_err()
+    );
+    assert_eq!(unwind_calls.load(Ordering::SeqCst), 1);
+    assert_eq!(prev_calls.load(Ordering::SeqCst), 3);
+    // Next panic after unwind drop must not run restore again (active == false),
+    // while previous hook still runs. Also kills `delete !` on `!thread::panicking()`.
+    assert!(std::panic::catch_unwind(|| panic!("after unwind")).is_err());
+    assert_eq!(unwind_calls.load(Ordering::SeqCst), 1);
+    assert_eq!(prev_calls.load(Ordering::SeqCst), 4);
+
+    let stdout_guard = PanicRestore::install();
+    assert!(std::panic::catch_unwind(|| panic!("stdout boom")).is_err());
+    assert_eq!(prev_calls.load(Ordering::SeqCst), 5);
+    drop(stdout_guard);
+}
