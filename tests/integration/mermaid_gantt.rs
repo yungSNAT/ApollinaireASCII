@@ -512,6 +512,12 @@ fn gantt_reads_keywords_in_any_case_and_semicolons_as_mermaid_does() {
             "inclusiveEndDates %%{init: {\n  }}%%\n  weekday monday %%{init: foo\n}%% %% note\n  dateFormat YYYY-MM-DD\n  T :2026-01-01, 2026-01-05",
             "inclusiveEndDates\n  weekday monday\n  dateFormat YYYY-MM-DD\n  T :2026-01-01, 2026-01-05",
         ),
+        // Directives are stripped across title, section, dateFormat, axisFormat, tasks and
+        // mid-line closings before a task, and after `%%` comments when closed.
+        (
+            "title Plan %%{init: {}}%%\n  section Build %%{init: {}}%%\n  dateFormat %%{init: {}}%% YYYY-MM-DD\n  axisFormat %Y-%m-%d %%{init: {}}%%\n  %%{init: {\n  }}%% T %%{init: {}}%% :2026-01-01, 1d\n  %% note %%{init: {\n  }}%% U :2026-01-02, 1d",
+            "title Plan\n  section Build\n  dateFormat YYYY-MM-DD\n  axisFormat %Y-%m-%d\n  T :2026-01-01, 1d",
+        ),
         // gantt.jison's `"topAxis"` and `"inclusiveEndDates"` end at a word boundary.
         (
             "TopAxis_x :2026-01-01, 1d\n  inclusiveEndDatesX :2026-01-02, 1d",
@@ -774,6 +780,16 @@ fn gantt_reads_keywords_in_any_case_and_semicolons_as_mermaid_does() {
             "gantt\n  weekday monday %%{x",
             format!("Line 2: {unclosed_directive}"),
         ),
+        // An unclosed directive after a `%%` comment still runs to the end of the text.
+        (
+            "gantt\n  %% note %%{init: {\n  T :2026-01-01, 1d",
+            format!("Line 2: {unclosed_directive}"),
+        ),
+        // A directive before `gantt` is removed before the header check.
+        (
+            "%%{init: {\n  gantt\n  T :2026-01-01, 1d",
+            format!("Line 1: {unclosed_directive}"),
+        ),
         // `topAxis` and `inclusiveEndDates` end at a word boundary; the rest of the line is the
         // next statement.
         (
@@ -874,5 +890,33 @@ fn a_statement_is_read_again_at_most_16_times_for_the_lines_of_its_directive() {
     assert_eq!(
         gantt(&chart(16)).unwrap_err(),
         "Line 3: this tool reads a statement again at most 16 times for the later lines of its directive; end the directive with }%% sooner"
+    );
+}
+
+#[test]
+fn directives_before_gantt_and_after_comments_follow_mermaid() {
+    let expected = gantt("gantt\n  T :2026-01-01, 1d").unwrap().text();
+    for source in [
+        "%%{init: {}}%%\ngantt\n  T :2026-01-01, 1d",
+        "%%{init: {}}%% gantt\n  T :2026-01-01, 1d",
+        "gantt\t%%{init: {\n}}%%\n  T :2026-01-01, 1d",
+        "%%{init: {\n}}%%\ngantt\n  T :2026-01-01, 1d",
+        "gantt\n  %% note\n  %%{init: {\n  }}%% T :2026-01-01, 1d",
+        "gantt\n  accDescr {\n    %%{init: {\n    }}%%\n  }\n  T :2026-01-01, 1d %%{init: {\n  }}%%",
+    ] {
+        assert_eq!(gantt(source).unwrap().text(), expected, "{source}");
+    }
+    let with_section = gantt("gantt\n  section Build\n  T :2026-01-01, 1d")
+        .unwrap()
+        .text();
+    assert_eq!(
+        gantt("gantt\n  section Build %%{init: {\n  }}%%\n  T :2026-01-01, 1d")
+            .unwrap()
+            .text(),
+        with_section
+    );
+    assert_eq!(
+        gantt("gantt\n  %% note\n  %%{init: {\n  T :2026-01-01, 1d").unwrap_err(),
+        "Line 3: Mermaid deletes a directive up to its first }%% or the end of the text, later lines included; end the directive with }%%"
     );
 }
