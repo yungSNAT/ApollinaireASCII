@@ -152,15 +152,13 @@ pub(super) fn draw(reader: &Reader, max_width: Option<usize>) -> Result<Frame> {
     let width = max_width.unwrap_or(MAX_WIDTH);
     for (place, &branch) in by_lane.iter().enumerate() {
         let before = "|  ".repeat(place);
+        let name = &reader.branches[branch].name;
+        let parts = wrap_lines_checked(name, width - place * LANE, "Git graph")?;
         entries.push(
-            wrap_lines_checked(
-                &reader.branches[branch].name,
-                width - place * LANE,
-                "Git graph",
-            )?
-            .into_iter()
-            .map(|part| format!("{before}{part}"))
-            .collect(),
+            parts
+                .into_iter()
+                .map(|part| format!("{before}{part}"))
+                .collect(),
         );
     }
     entries.extend(graph);

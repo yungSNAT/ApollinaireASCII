@@ -549,7 +549,14 @@ fn layout(graph: &Graph, gap_override: Option<i32>) -> Result<Frame> {
 
 #[cfg(test)]
 mod tests {
-    use super::wrap_lines;
+    use super::{check_text_height, wrap_lines};
+    use crate::MAX_HEIGHT;
+
+    #[test]
+    fn check_text_height_accepts_exact_limit_and_rejects_one_over() {
+        assert!(check_text_height(&"a".repeat(MAX_HEIGHT), 1, "diagram").is_ok());
+        assert!(check_text_height(&"a".repeat(MAX_HEIGHT + 1), 1, "diagram").is_err());
+    }
 
     #[test]
     fn wrap_lines_keeps_one_line_for_text_of_only_spaces() {

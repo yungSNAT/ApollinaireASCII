@@ -249,6 +249,20 @@ kanban
     }
 
     #[test]
+    fn outdented_heading_starts_a_new_column() {
+        let src = "kanban\n    a[Alpha]\n      c1[First]\n  b[Beta]\n    c2[Second]";
+        let frame = kanban(src).expect("valid outdented kanban columns");
+        let text = frame.text();
+        let header = text
+            .lines()
+            .find(|l| l.contains("Alpha"))
+            .expect("Alpha column header");
+        assert!(header.contains("Beta"));
+        assert!(text.contains("First") && text.contains("Second"));
+        assert!(!text.contains("(empty)"));
+    }
+
+    #[test]
     fn rejects_invalid_or_empty_kanban() {
         assert!(kanban("flowchart LR\n  A-->B").is_err());
         assert!(kanban("accTitle: Early\nkanban\n  todo[Todo]").is_err());
