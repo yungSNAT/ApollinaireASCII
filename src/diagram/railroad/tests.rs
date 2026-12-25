@@ -266,6 +266,16 @@ Syntax rules.
     let nt = narrow.text();
     let want = "(\"a\"/*\")|(\"mid\")|(\"z\")|<any char>|<except>|(\"x\")|[digit]|<any after>";
     assert!(narrow.width() <= 28 && want.split('|').all(|l| nt.contains(l)));
+
+    let nested = mermaid_with_max_width(
+        "railroad\na = optional(sequence(terminal('alpha'), terminal('b')));",
+        26,
+    )
+    .unwrap();
+    let nested_text = nested.text();
+    assert!(nested.width() <= 26, "{nested_text}");
+    assert!(nested_text.contains("|--(\"alpha\")->--|"), "{nested_text}");
+    assert!(nested_text.contains(">-(\"b\")"), "{nested_text}");
 }
 
 #[test]

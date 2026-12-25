@@ -205,7 +205,7 @@ fn push_xy_row(lines: &mut Vec<String>, series: &[Series], idx: usize, lbl: &str
                     }
                 }
                 SeriesKind::Line => {
-                    let pos = fill.saturating_sub(1).min(lay.bar_w - 1);
+                    let pos = fill.saturating_sub(1);
                     bar_buf[pos] = '*';
                 }
             }
@@ -310,6 +310,35 @@ xychart-beta
         assert!(text.contains("Q1 |"), "{text}");
         assert!(text.contains('#'), "{text}");
         assert!(text.contains('*'), "{text}");
+
+        let shifted = xy_chart(
+            "xychart-beta\n  x-axis [Q1, Q2]\n  y-axis \"Temp\" 10 --> 30\n  bar [15, 25]\n  line [20, 30]\n",
+        )
+        .unwrap();
+        let st = shifted.text();
+        assert!(
+            st.contains("Q1 | ########......*............... 15.0/20.0"),
+            "{st}"
+        );
+
+        let mid = xychart_fitted(
+            "xychart-beta\n  x-axis [Q1, Q2]\n  y-axis 0 --> 100\n  bar [50, 100]\n",
+            Some(36),
+        )
+        .unwrap();
+        let mt = mid.text();
+        assert!(mt.contains("Q1 | ##########.......... 50.0"), "{mt}");
+
+        let narrow = xychart_fitted(
+            "xychart-beta\n  x-axis [Item1]\n  y-axis 0 --> 100\n  bar [25]\n  line [75]\n",
+            Some(17),
+        )
+        .unwrap();
+        let nt = narrow.text();
+        assert!(
+            nt.lines().any(|l| l.trim_end() == "        25.0/75.0"),
+            "{nt}"
+        );
     }
 
     #[test]

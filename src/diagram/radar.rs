@@ -431,10 +431,7 @@ fn draw(reader: &Reader, lo: f64, hi: f64, span: f64, max_width: Option<usize>) 
     let width = max_width.map_or(DEFAULT_WIDTH, |_| cap);
     let max_label = reader.axes.iter().map(String::len).max().unwrap_or(1);
     let label_w = max_label.min(width / 3);
-    let plot_w = width
-        .saturating_sub(label_w + 16)
-        .clamp(4, 36)
-        .min(width - label_w - 3);
+    let plot_w = width.saturating_sub(label_w + 16).clamp(4, 36);
     let mut lines = Vec::new();
     if let Some(title) = &reader.title {
         super::push_wrapped(&mut lines, title, width);

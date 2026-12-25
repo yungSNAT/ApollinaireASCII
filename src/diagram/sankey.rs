@@ -404,6 +404,13 @@ Wind,\"Grid, \"\"North\"\"\",40.5
         let narrow_text = narrow.text();
         assert!(narrow.width() <= 24);
         assert!(narrow_text.contains("--(10)-->"), "{narrow_text}");
+
+        let long_dst =
+            mermaid_with_max_width("sankey\nSource,DestinationLabelLongEnough,10", 20).unwrap();
+        let ld_text = long_dst.text();
+        assert!(long_dst.width() <= 20);
+        assert!(ld_text.contains("  DestinationLabelLo"), "{ld_text}");
+        assert!(ld_text.contains("  ngEnough"), "{ld_text}");
     }
 
     #[test]

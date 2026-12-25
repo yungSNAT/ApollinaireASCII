@@ -147,10 +147,12 @@ fn build_quadrant_grid(points: &[Point], inner_w: usize) -> (Vec<Vec<char>>, Vec
     grid[mid_y].fill('-');
     grid[mid_y][mid_x] = '+';
     let mut legend = Vec::new();
+    let last_col = inner_w - 1;
+    let last_row = PLOT_H - 1;
     for (idx, pt) in points.iter().enumerate() {
         let marker = char::from(b'A' + (idx % 26) as u8);
-        let col = ((pt.x * (inner_w - 1) as f64).round() as usize).min(inner_w - 1);
-        let row = (((1.0 - pt.y) * (PLOT_H - 1) as f64).round() as usize).min(PLOT_H - 1);
+        let col = ((pt.x * last_col as f64).round() as usize).min(last_col);
+        let row = (((1.0 - pt.y) * last_row as f64).round() as usize).min(last_row);
         grid[row][col] = marker;
         legend.push(format!("{marker}: {} ({:.2}, {:.2})", pt.label, pt.x, pt.y));
     }
@@ -223,6 +225,30 @@ quadrantChart
         assert!(text.contains("A: Campaign A (0.30, 0.60)"), "{text}");
         assert!(text.contains("B: Campaign B (0.80, 0.90)"), "{text}");
         assert!(text.contains("Low Effort ---> High Effort"), "{text}");
+        let border = format!("+{}+", "-".repeat(DEFAULT_PLOT_W - 2));
+        let lines: Vec<&str> = text.lines().map(str::trim_end).collect();
+        let top = lines.iter().position(|&l| l == border).expect("top border");
+        let grid_rows = &lines[top + 1..top + 1 + PLOT_H];
+        assert_eq!(
+            grid_rows[PLOT_H / 2]
+                .chars()
+                .nth(1 + (DEFAULT_PLOT_W - 2) / 2),
+            Some('+')
+        );
+        assert_eq!(grid_rows[5].chars().nth(1 + 11), Some('A'));
+        assert_eq!(grid_rows[1].chars().nth(1 + 30), Some('B'));
+
+        let edge = quadrant_chart("quadrantChart\n  Edge: [1.0, 0.0]\n").unwrap();
+        let et = edge.text();
+        let elines: Vec<&str> = et.lines().map(str::trim_end).collect();
+        let etop = elines
+            .iter()
+            .position(|&l| l == border)
+            .expect("edge border");
+        assert_eq!(
+            elines[etop + PLOT_H].chars().nth(DEFAULT_PLOT_W - 2),
+            Some('A')
+        );
     }
 
     #[test]

@@ -67,6 +67,26 @@ fn supports_radar_alias_hidden_legend_zero_range_and_max_width() {
     assert!(f.contains("VeryLongAxisN |-|-|-A-|--| A=5"), "{f}");
     assert!(f.contains("ame           |"), "{f}");
     assert!(f.contains("B             |-|-|-|-|-A| A=10"), "{f}");
+
+    // Width 22 matches `A |..| A=100, B=300` exactly (stays inline); width 20 wraps values at indent = label_w + 1.
+    let exact = mermaid_with_max_width(
+        "radar-beta\naxis A, B\ncurve c{100, 200}\ncurve d{300, 400}",
+        22,
+    )
+    .unwrap();
+    let et = exact.text();
+    assert!(et.contains("| A=100, B=300"), "{et}");
+
+    let wrapped_vals = mermaid_with_max_width(
+        "radar-beta\naxis Alpha, Beta\ncurve c{100, 200}\ncurve d{300, 400}",
+        20,
+    )
+    .unwrap();
+    let wt = wrapped_vals.text();
+    assert!(
+        wt.lines().any(|l| l.trim_end() == "      A=100, B=300"),
+        "{wt}"
+    );
 }
 
 #[test]

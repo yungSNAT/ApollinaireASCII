@@ -263,16 +263,22 @@ packet-beta
 ";
         let frame = mermaid(src).unwrap();
         let text = frame.text();
+        assert_eq!(frame.width(), 65);
         assert!(text.contains("TCP Header"));
-        assert!(text.contains("Source Port"));
-        assert!(text.contains("Dest Port"));
-        assert!(text.contains("Window"));
+        assert!(
+            text.contains("|          Source Port          |           Dest Port           |"),
+            "{text}"
+        );
+        assert!(text.contains("|            Window             |"), "{text}");
         assert!(text.contains("Checksum"));
     }
 
     #[test]
     fn fits_within_narrow_max_width() {
         let src = "packet\n  0-15: \"Src\"\n  16-31: \"Dst\"";
+        let cap64 = mermaid_with_max_width(src, 64).unwrap();
+        assert_eq!(cap64.width(), 33);
+
         let frame = mermaid_with_max_width(src, 40).unwrap();
         assert!(frame.width() <= 40);
         assert!(frame.text().contains("Src"));
@@ -285,6 +291,9 @@ packet-beta
         let single_bit =
             mermaid_with_max_width("packet\n  0: \"X\"\n  1-15: \"Rest\"", 17).unwrap();
         assert!(single_bit.width() <= 17);
+
+        let last_bit = packet("packet\n  0-30: \"A\"\n  31: \"Z\"").unwrap();
+        assert!(last_bit.text().contains("|Z|"), "{}", last_bit.text());
     }
 
     #[test]

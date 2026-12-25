@@ -218,6 +218,7 @@ classDef highlight fill:#f9f
         let text = frame.text();
         assert!(text.contains("Engineering (80, 80%)"));
         assert!(text.contains("Backend (50, 50%)"));
+        assert!(text.contains("[############............]"), "{text}");
         assert!(text.contains("Frontend (30, 30%)"));
         assert!(text.contains("Operations (20, 20%)"));
         assert!(text.contains("Infra (20, 20%)"));

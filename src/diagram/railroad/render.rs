@@ -44,7 +44,7 @@ fn render_expr(expr: &Expr, cap: Option<usize>) -> Result<Track> {
     }
 }
 
-fn render_seq_parts(items: &[Expr], cap: Option<usize>) -> Result<(Vec<Track>, usize)> {
+fn render_seq_parts(items: &[Expr], cap: Option<usize>) -> Result<Vec<Track>> {
     let mut parts = Vec::with_capacity(items.len());
     let (mut above, mut from_entry, mut width) = (0, 0, 0);
     for item in items {
@@ -58,7 +58,7 @@ fn render_seq_parts(items: &[Expr], cap: Option<usize>) -> Result<(Vec<Track>, u
         check_area(width, above + from_entry)?;
         parts.push(part);
     }
-    Ok((parts, width))
+    Ok(parts)
 }
 
 fn join_row(parts: &[Track]) -> Track {
@@ -131,9 +131,7 @@ fn stack_nested_rows(rows: Vec<Track>) -> Result<Track> {
                 (blank_l.as_str(), blank_r.as_str())
             };
             let mut line = format!("{l}{text}{r}");
-            if line.len() < max_w {
-                line.push_str(&" ".repeat(max_w - line.len()));
-            }
+            line.extend(std::iter::repeat_n(' ', max_w.saturating_sub(line.len())));
             lines.push(line);
         }
     }
@@ -141,12 +139,10 @@ fn stack_nested_rows(rows: Vec<Track>) -> Result<Track> {
 }
 
 fn render_seq(items: &[Expr], cap: Option<usize>) -> Result<Track> {
-    let (parts, width) = render_seq_parts(items, cap)?;
+    let parts = render_seq_parts(items, cap)?;
     match cap {
-        Some(limit) if width > limit && parts.len() > 1 => {
-            stack_nested_rows(pack_seq_rows(&parts, limit, true))
-        }
-        _ => Ok(join_row(&parts)),
+        Some(limit) => stack_nested_rows(pack_seq_rows(&parts, limit, true)),
+        None => Ok(join_row(&parts)),
     }
 }
 
@@ -220,11 +216,11 @@ fn render_wrap(inner: &Expr, bypass: bool, repeat: bool, cap: Option<usize>) -> 
 
 fn render_rule_rows(expr: &Expr, rule_cap: Option<usize>) -> Result<Vec<Track>> {
     if let (Expr::Seq(items), Some(limit)) = (expr, rule_cap) {
-        let (parts, width) = render_seq_parts(items, Some(limit))?;
-        if width > limit && parts.len() > 1 {
-            return Ok(pack_seq_rows(&parts, limit, false));
-        }
-        return Ok(vec![join_row(&parts)]);
+        return Ok(pack_seq_rows(
+            &render_seq_parts(items, Some(limit))?,
+            limit,
+            false,
+        ));
     }
     Ok(vec![render_expr(expr, rule_cap)?])
 }
@@ -266,4 +262,26 @@ pub(super) fn draw(
         }
     }
     super::super::lines_to_frame(lines, max_width, "railroad diagram")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stack_nested_rows_pads_to_widest_and_checks_area() {
+        let stacked = stack_nested_rows(vec![
+            Track::single("(\"alpha\")".into()),
+            Track::single("(\"b\")".into()),
+        ])
+        .unwrap();
+        assert_eq!(stacked.lines, vec!["(\"alpha\")->", ">-(\"b\")    "]);
+        let err = stack_nested_rows(vec![
+            Track::single("x".repeat(70_000)),
+            Track::single("y".into()),
+        ])
+        .err()
+        .expect("area error");
+        assert!(err.contains("area"), "{err}");
+    }
 }
