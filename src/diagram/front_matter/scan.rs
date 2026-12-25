@@ -63,7 +63,7 @@ pub(super) fn scalar(rest: &str) -> Option<Option<&str>> {
             let mut cur = start;
             while let Some((&b, tail)) = cur.split_first() {
                 if b == b'\\' {
-                    cur = strip_double_escape(cur)?;
+                    cur = strip_double_escape(tail)?;
                     continue;
                 }
                 if b == b'"' {
