@@ -421,11 +421,7 @@ fn plain_text_value(rest: &str, text: &str) -> bool {
 }
 
 fn is_doc_marker(depth: usize, content: &str) -> bool {
-    depth == 0
-        && (content == "..."
-            || content == "---"
-            || content.starts_with("... ")
-            || content.starts_with("--- "))
+    depth == 0 && (content == "..." || content.starts_with("... "))
 }
 
 fn is_seq_item(content: &str) -> bool {
@@ -473,8 +469,30 @@ mod tests {
 
     #[test]
     fn sequence_items_multiline_flows_and_depth_limits_are_checked() {
-        let ok_seq = "---\nitems:\n  # comment\n  -\n    a: 1\n    b: { x: 2 }\n\n  - { y: [1, 2] }\n  - c: \"hi\"\n    d: 'ok'\n---\npie\n  \"a\" : 1";
-        assert!(mermaid(ok_seq).is_ok());
+        let exact_single = format!("[{}]", "a".repeat(super::flow::MAX_FLOW_BYTES - 2));
+        let exact_multi = format!(
+            "---\nmeta: [\n  {}\n]\n---\npie\n  \"a\" : 1",
+            "a".repeat(super::flow::MAX_FLOW_BYTES - 4)
+        );
+        let max_lines = format!(
+            "---\nmeta: [\n{}\n]\n---\npie\n  \"a\" : 1",
+            "  1,\n".repeat(super::flow::MAX_FLOW_LINES - 3) + "  1"
+        );
+        for ok in [
+            "---\nitems:\n  # comment\n  -\n    a: 1\n    b: { x: 2 }\n\n  - { y: [1, 2] }\n  - c: \"hi\"\n    d: 'ok'\n---\npie\n  \"a\" : 1",
+            "---\nouter:\n  items:\n    - a: 1\n      b: 2\n---\npie\n  \"a\" : 1",
+            "---\n\n---\npie\n  \"a\" : 1",
+            "---\n\n\n---\npie\n  \"a\" : 1",
+            "```mermaid\n---\n\n---\n---\npie\n  \"a\" : 1\n```",
+            "---\nnote: |\n  \n  ok\n---\npie\n  \"a\" : 1",
+            "---\nmeta: [\n  ...,\n...x\n]\n---\npie\n  \"a\" : 1",
+            "---\nouter:\n  meta: [\n  1\n  ]\n---\npie\n  \"a\" : 1",
+            &format!("---\nmeta: {exact_single}\n---\npie\n  \"a\" : 1"),
+            &exact_multi,
+            &max_lines,
+        ] {
+            assert!(mermaid(ok).is_ok(), "{ok}");
+        }
 
         let mut deep_map = String::from("---\n");
         for i in 0..17 {
@@ -485,18 +503,31 @@ mod tests {
         deep_map.push_str("v: 1\n---\npie\n  \"a\" : 1");
         assert!(mermaid(&deep_map).is_err());
 
-        let long_flow = format!("---\nmeta: [{}]\n---\npie\n  \"a\" : 1", "1,".repeat(2500));
+        let over_single = format!(
+            "---\nmeta: [{}]\n---\npie\n  \"a\" : 1",
+            "a".repeat(super::flow::MAX_FLOW_BYTES - 1)
+        );
+        let over_multi = format!(
+            "---\nmeta: [\n  {}\n]\n---\npie\n  \"a\" : 1",
+            "a".repeat(super::flow::MAX_FLOW_BYTES - 3)
+        );
         let many_lines = format!(
             "---\nmeta: [\n{}\n]\n---\npie\n  \"a\" : 1",
-            "  1,\n".repeat(65)
+            "  1,\n".repeat(super::flow::MAX_FLOW_LINES - 2) + "  1"
         );
         for bad in [
+            "unknown-kind\n  A-->B",
             "---\nmeta: {\n  a: 1,\n  a: 2\n}\n---\npie\n  \"a\" : 1",
+            "---\nmeta: [\n...\n]\n---\npie\n  \"a\" : 1",
+            "---\nmeta: [\n... tail\n]\n---\npie\n  \"a\" : 1",
+            "---\nouter:\n  meta: [\n 1\n  ]\n---\npie\n  \"a\" : 1",
+            "---\nnote: |\n   \n  bad\n---\npie\n  \"a\" : 1",
             "---\nitems:\n  -\n    bad line\n---\npie\n  \"a\" : 1",
             "---\nitems:\n  - a: 1\n      b: 2\n---\npie\n  \"a\" : 1",
             "---\nitems:\n  - !!str x\n---\npie\n  \"a\" : 1",
             "---\nitems:\n  - a: |\n---\npie\n  \"a\" : 1",
-            &long_flow,
+            &over_single,
+            &over_multi,
             &many_lines,
         ] {
             assert!(mermaid(bad).is_err(), "{bad}");

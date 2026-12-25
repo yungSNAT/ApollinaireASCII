@@ -10,24 +10,19 @@ pub(super) const MAX_FLOW_BYTES: usize = 4096;
 pub(super) const MAX_FLOW_LINES: usize = 64;
 const MAX_FLOW_DEPTH: usize = 16;
 
-/// Validate a YAML 1.2 double-quoted escape starting at `bytes[at] == b'\\'`, returning the
-/// byte count consumed (`2`, `4`, `6` or `10`) or `None` when the escape is invalid.
-pub(super) fn valid_double_escape(bytes: &[u8], at: usize) -> Option<usize> {
-    let esc = *bytes.get(at + 1)?;
-    match esc {
+/// Strip one valid YAML 1.2 double-quoted escape starting at `rest[0] == b'\\'`.
+pub(super) fn strip_double_escape(rest: &[u8]) -> Option<&[u8]> {
+    let (&esc, tail) = rest.get(1..)?.split_first()?;
+    let hex = match esc {
         b'"' | b'\\' | b'/' | b'b' | b'f' | b'n' | b'r' | b't' | b'0' | b'a' | b'v' | b'e'
-        | b' ' | b'_' | b'N' | b'L' | b'P' => Some(2),
-        b'x' => hex_run(bytes, at + 2, 2).then_some(4),
-        b'u' => hex_run(bytes, at + 2, 4).then_some(6),
-        b'U' => hex_run(bytes, at + 2, 8).then_some(10),
-        _ => None,
-    }
-}
-
-fn hex_run(bytes: &[u8], start: usize, len: usize) -> bool {
-    bytes
-        .get(start..start + len)
-        .is_some_and(|slice| slice.iter().all(u8::is_ascii_hexdigit))
+        | b' ' | b'_' | b'N' | b'L' | b'P' => 0,
+        b'x' => 2,
+        b'u' => 4,
+        b'U' => 8,
+        _ => return None,
+    };
+    let (digits, after) = tail.split_at_checked(hex)?;
+    digits.iter().all(u8::is_ascii_hexdigit).then_some(after)
 }
 
 pub(super) fn validate_single_flow(rest: &str) -> bool {
@@ -38,34 +33,34 @@ pub(super) fn validate_single_flow(rest: &str) -> bool {
     scan_flow_brackets(rest, &mut stack) && stack.is_empty() && validate_flow(rest)
 }
 
-fn step_quoted(bytes: &[u8], i: &mut usize, quote: &mut Option<u8>) -> bool {
-    let b = bytes[*i];
-    match *quote {
-        Some(b'"') if b == b'\\' => {
-            let Some(step) = valid_double_escape(bytes, *i) else {
+fn step_quoted(rest: &mut &[u8], quote: &mut Option<u8>) -> bool {
+    match (*quote, *rest) {
+        (Some(b'"'), [b'\\', ..]) => {
+            let Some(after) = strip_double_escape(rest) else {
                 return false;
             };
-            *i += step;
+            *rest = after;
             true
         }
-        Some(b'"') if b == b'"' => {
+        (Some(b'"'), [b'"', tail @ ..]) => {
             *quote = None;
-            *i += 1;
+            *rest = tail;
             true
         }
-        Some(b'\'') if b == b'\'' => {
-            if bytes.get(*i + 1) == Some(&b'\'') {
-                *i += 2;
-                return true;
-            }
+        (Some(b'\''), [b'\'', b'\'', tail @ ..]) => {
+            *rest = tail;
+            true
+        }
+        (Some(b'\''), [b'\'', tail @ ..]) => {
             *quote = None;
-            *i += 1;
+            *rest = tail;
             true
         }
-        _ => {
-            *i += 1;
+        (_, [_, tail @ ..]) => {
+            *rest = tail;
             true
         }
+        (_, []) => false,
     }
 }
 
@@ -73,28 +68,30 @@ fn step_quoted(bytes: &[u8], i: &mut usize, quote: &mut Option<u8>) -> bool {
 /// and trailing `#` comments. Returns `false` on unmatched closers, invalid escapes, unclosed
 /// quotes or stray tokens after the collection closes.
 pub(super) fn scan_flow_brackets(line: &str, stack: &mut Vec<u8>) -> bool {
-    let bytes = line.as_bytes();
-    let mut i = 0;
+    let mut rest = line.as_bytes();
     let mut quote: Option<u8> = None;
     let mut started = !stack.is_empty();
-    while i < bytes.len() {
+    let mut prev_space = true;
+    while !rest.is_empty() {
         if quote.is_some() {
-            if !step_quoted(bytes, &mut i, &mut quote) {
+            if !step_quoted(&mut rest, &mut quote) {
                 return false;
             }
+            prev_space = false;
             continue;
         }
-        let b = bytes[i];
+        let (&b, tail) = rest.split_first().expect("checked non-empty");
         if started && stack.is_empty() {
             if b == b' ' {
-                i += 1;
+                prev_space = true;
+                rest = tail;
                 continue;
             }
-            return b == b'#' && (i == 0 || bytes[i - 1] == b' ');
+            return b == b'#' && prev_space;
         }
         match b {
             b'"' | b'\'' => quote = Some(b),
-            b'#' if i == 0 || bytes[i - 1] == b' ' => break,
+            b'#' if prev_space => break,
             b'{' => {
                 started = true;
                 stack.push(b'}');
@@ -106,49 +103,39 @@ pub(super) fn scan_flow_brackets(line: &str, stack: &mut Vec<u8>) -> bool {
             b'}' | b']' if stack.pop() != Some(b) => return false,
             _ => {}
         }
-        i += 1;
+        prev_space = b == b' ';
+        rest = tail;
     }
     quote.is_none()
 }
 
 struct FlowParser<'a> {
-    src: &'a str,
-    bytes: &'a [u8],
-    pos: usize,
+    rest: &'a [u8],
+    prev_ws: bool,
 }
 
 pub(super) fn validate_flow(src: &str) -> bool {
     let mut parser = FlowParser {
-        src,
-        bytes: src.as_bytes(),
-        pos: 0,
+        rest: src.as_bytes(),
+        prev_ws: true,
     };
     parser.skip_ws_and_comments();
     if parser.parse_value(0).is_none() {
         return false;
     }
     parser.skip_ws_and_comments();
-    parser.pos == parser.bytes.len()
+    parser.rest.is_empty()
 }
 
 impl<'a> FlowParser<'a> {
-    fn peek(&self) -> Option<u8> {
-        self.bytes.get(self.pos).copied()
-    }
-
     fn skip_ws_and_comments(&mut self) {
-        while let Some(b) = self.peek() {
+        while let Some((&b, tail)) = self.rest.split_first() {
             if b == b' ' || b == b'\n' {
-                self.pos += 1;
-            } else if b == b'#'
-                && (self.pos == 0 || matches!(self.bytes[self.pos - 1], b' ' | b'\n'))
-            {
-                while let Some(c) = self.peek() {
-                    self.pos += 1;
-                    if c == b'\n' {
-                        break;
-                    }
-                }
+                self.prev_ws = true;
+                self.rest = tail;
+            } else if b == b'#' && self.prev_ws {
+                self.rest = tail.splitn(2, |&c| c == b'\n').nth(1).unwrap_or(&[]);
+                self.prev_ws = true;
             } else {
                 break;
             }
@@ -159,7 +146,7 @@ impl<'a> FlowParser<'a> {
         if depth > MAX_FLOW_DEPTH {
             return None;
         }
-        match self.peek()? {
+        match *self.rest.first()? {
             b'{' => self.parse_map(depth + 1),
             b'[' => self.parse_seq(depth + 1),
             b'"' => self.parse_double_quoted().map(|_| ()),
@@ -169,10 +156,12 @@ impl<'a> FlowParser<'a> {
     }
 
     fn parse_map(&mut self, depth: usize) -> Option<()> {
-        self.pos += 1;
+        self.rest = self.rest.get(1..)?;
+        self.prev_ws = false;
         self.skip_ws_and_comments();
-        if self.peek() == Some(b'}') {
-            self.pos += 1;
+        if let Some(tail) = self.rest.strip_prefix(b"}") {
+            self.rest = tail;
+            self.prev_ws = false;
             return Some(());
         }
         let mut seen: Vec<&'a str> = Vec::new();
@@ -183,26 +172,26 @@ impl<'a> FlowParser<'a> {
             }
             seen.push(key);
             self.skip_ws_and_comments();
-            if self.peek() != Some(b':') {
-                return None;
-            }
-            self.pos += 1;
-            if !quoted && !matches!(self.peek(), Some(b' ' | b'\n')) {
+            self.rest = self.rest.strip_prefix(b":")?;
+            self.prev_ws = false;
+            if !quoted && !matches!(self.rest.first(), Some(b' ' | b'\n')) {
                 return None;
             }
             self.skip_ws_and_comments();
             self.parse_value(depth)?;
             self.skip_ws_and_comments();
-            match self.peek() {
-                Some(b',') => {
-                    self.pos += 1;
+            match self.rest.split_first() {
+                Some((&b',', tail)) => {
+                    self.rest = tail;
+                    self.prev_ws = false;
                     self.skip_ws_and_comments();
-                    if self.peek() == Some(b'}') {
+                    if self.rest.starts_with(b"}") {
                         return None;
                     }
                 }
-                Some(b'}') => {
-                    self.pos += 1;
+                Some((&b'}', tail)) => {
+                    self.rest = tail;
+                    self.prev_ws = false;
                     return Some(());
                 }
                 _ => return None,
@@ -211,25 +200,29 @@ impl<'a> FlowParser<'a> {
     }
 
     fn parse_seq(&mut self, depth: usize) -> Option<()> {
-        self.pos += 1;
+        self.rest = self.rest.get(1..)?;
+        self.prev_ws = false;
         self.skip_ws_and_comments();
-        if self.peek() == Some(b']') {
-            self.pos += 1;
+        if let Some(tail) = self.rest.strip_prefix(b"]") {
+            self.rest = tail;
+            self.prev_ws = false;
             return Some(());
         }
         loop {
             self.parse_value(depth)?;
             self.skip_ws_and_comments();
-            match self.peek() {
-                Some(b',') => {
-                    self.pos += 1;
+            match self.rest.split_first() {
+                Some((&b',', tail)) => {
+                    self.rest = tail;
+                    self.prev_ws = false;
                     self.skip_ws_and_comments();
-                    if self.peek() == Some(b']') {
+                    if self.rest.starts_with(b"]") {
                         return None;
                     }
                 }
-                Some(b']') => {
-                    self.pos += 1;
+                Some((&b']', tail)) => {
+                    self.rest = tail;
+                    self.prev_ws = false;
                     return Some(());
                 }
                 _ => return None,
@@ -238,7 +231,7 @@ impl<'a> FlowParser<'a> {
     }
 
     fn parse_map_key(&mut self) -> Option<(&'a str, bool)> {
-        match self.peek()? {
+        match *self.rest.first()? {
             b'"' => {
                 let key = self.parse_double_quoted()?;
                 (!key.contains('\\')).then_some((key, true))
@@ -248,15 +241,17 @@ impl<'a> FlowParser<'a> {
                 (!key.contains("''")).then_some((key, true))
             }
             _ => {
-                let start = self.pos;
-                while let Some(b) = self.peek() {
+                let start = self.rest;
+                while let Some((&b, tail)) = self.rest.split_first() {
                     if b.is_ascii_alphanumeric() || b == b'_' || b == b'-' {
-                        self.pos += 1;
+                        self.rest = tail;
                     } else {
                         break;
                     }
                 }
-                let key = &self.src[start..self.pos];
+                self.prev_ws = false;
+                let len = start.len().checked_sub(self.rest.len())?;
+                let key = std::str::from_utf8(&start[..len]).ok()?;
                 (key.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_') && text_typed(key))
                     .then_some((key, false))
             }
@@ -264,56 +259,60 @@ impl<'a> FlowParser<'a> {
     }
 
     fn parse_double_quoted(&mut self) -> Option<&'a str> {
-        self.pos += 1;
-        let start = self.pos;
-        while let Some(b) = self.peek() {
+        let start = self.rest.get(1..)?;
+        let mut cur = start;
+        while let Some((&b, tail)) = cur.split_first() {
             if b == b'\n' {
                 return None;
             }
             if b == b'\\' {
-                self.pos += valid_double_escape(self.bytes, self.pos)?;
+                cur = strip_double_escape(cur)?;
                 continue;
             }
             if b == b'"' {
-                let text = &self.src[start..self.pos];
-                self.pos += 1;
-                return Some(text);
+                let len = start.len().checked_sub(cur.len())?;
+                self.rest = tail;
+                self.prev_ws = false;
+                return std::str::from_utf8(&start[..len]).ok();
             }
-            self.pos += 1;
+            cur = tail;
         }
         None
     }
 
     fn parse_single_quoted(&mut self) -> Option<&'a str> {
-        self.pos += 1;
-        let start = self.pos;
-        while let Some(b) = self.peek() {
+        let start = self.rest.get(1..)?;
+        let mut cur = start;
+        while let Some((&b, tail)) = cur.split_first() {
             if b == b'\n' {
                 return None;
             }
             if b == b'\'' {
-                if self.bytes.get(self.pos + 1) == Some(&b'\'') {
-                    self.pos += 2;
+                if let Some(after) = tail.strip_prefix(b"'") {
+                    cur = after;
                     continue;
                 }
-                let text = &self.src[start..self.pos];
-                self.pos += 1;
-                return Some(text);
+                let len = start.len().checked_sub(cur.len())?;
+                self.rest = tail;
+                self.prev_ws = false;
+                return std::str::from_utf8(&start[..len]).ok();
             }
-            self.pos += 1;
+            cur = tail;
         }
         None
     }
 
     fn parse_plain_scalar(&mut self) -> Option<()> {
-        let start = self.pos;
-        while let Some(b) = self.peek() {
+        let start = self.rest;
+        while let Some((&b, tail)) = self.rest.split_first() {
             if matches!(b, b' ' | b'\n' | b',' | b'[' | b']' | b'{' | b'}') {
                 break;
             }
-            self.pos += 1;
+            self.rest = tail;
         }
-        let tok = &self.src[start..self.pos];
+        self.prev_ws = false;
+        let len = start.len().checked_sub(self.rest.len())?;
+        let tok = std::str::from_utf8(&start[..len]).ok()?;
         let first = *tok.as_bytes().first()?;
         let dash_ok = first == b'-' && tok.as_bytes().get(1).is_some_and(u8::is_ascii_digit);
         if (!dash_ok && b"-?:,[]{}#&*!|>'\"%@`".contains(&first)) || tok.ends_with(':') {
@@ -329,12 +328,20 @@ mod tests {
 
     #[test]
     fn flow_validator_covers_escapes_quotes_comments_and_rejections() {
+        let exact_depth = format!(
+            "{}1{}",
+            "[".repeat(MAX_FLOW_DEPTH),
+            "]".repeat(MAX_FLOW_DEPTH)
+        );
+        let exact_bytes = format!("[{}]", "a".repeat(MAX_FLOW_BYTES - 2));
         for ok in [
             "{}",
             "[]",
-            "{ a: 1, \"b\": \"x\\n\\x41\\u0042\\U00000043\", 'c': 'it''s' }",
-            "[\n  # comment\n  -5,\n  \"ok\",\n  'ok'\n] # tail",
+            "{ a-b: \"\\x41z\", _c: \"\\u0042z\", d_1: \"\\U00000043z\", 'e': 'it''s' }",
+            "[\n  # comment\n  -5,\n  a1,\n  foo#bar,\n  \"ok\\n\",\n  'ok'\n]  # tail",
             "{ \"k\":1, 'm':2, nested: [ { x: true } ] }",
+            &exact_depth,
+            &exact_bytes,
         ] {
             let mut stack = Vec::new();
             for line in ok.lines() {
@@ -343,6 +350,16 @@ mod tests {
             assert!(stack.is_empty(), "{ok}");
             assert!(validate_flow(ok), "{ok}");
         }
+        assert!(validate_single_flow(&exact_bytes));
+        assert!(!validate_single_flow(&format!(
+            "[{}]",
+            "a".repeat(MAX_FLOW_BYTES - 1)
+        )));
+        assert!(!validate_single_flow("{ a: 1"));
+        assert!(!validate_single_flow("{ a: : }"));
+        let mut s = Vec::new();
+        assert!(scan_flow_brackets("# lead comment", &mut s));
+        assert!(!scan_flow_brackets("{ a: 1 }#nospace", &mut s));
         for bad_scan in [
             "{ a: \"\\q\" }",
             "{ a: \"unclosed }",
@@ -353,7 +370,11 @@ mod tests {
             let mut stack = Vec::new();
             assert!(!scan_flow_brackets(bad_scan, &mut stack), "{bad_scan}");
         }
-        let deep = format!("{}{}", "[".repeat(18), "]".repeat(18));
+        let deep = format!(
+            "{}1{}",
+            "[".repeat(MAX_FLOW_DEPTH + 1),
+            "]".repeat(MAX_FLOW_DEPTH + 1)
+        );
         for bad in [
             "",
             "{ a: 1, }",
@@ -367,14 +388,17 @@ mod tests {
             "{ a: \"x\ny\" }",
             "{ a: 'x\ny' }",
             "{ a: \"\\q\" }",
+            "{ a: \"\\x4g\" }",
             "{ a: \"unclosed",
             "{ a: 'unclosed",
             "{ a: 1 } extra",
+            "[-]",
+            "[-a]",
+            "[a:]",
             &deep,
         ] {
             assert!(!validate_flow(bad), "{bad}");
         }
         assert!(!validate_single_flow("plain"));
-        assert!(!validate_single_flow(&format!("[{}]", "1,".repeat(2500))));
     }
 }

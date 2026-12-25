@@ -560,10 +560,6 @@ const KINDS: &str = "a Mermaid diagram starts with flowchart, graph, sequenceDia
 
 pub(super) fn with_front_title(source: &str, render: Render) -> Result<crate::Frame> {
     let frame = render(source, None)?;
-    let trimmed = source.trim_start();
-    if !trimmed.starts_with("---") && !trimmed.starts_with("```") && !trimmed.starts_with("~~~") {
-        return Ok(frame);
-    }
     let mut front_title = None;
     let _ = mermaid_lines_with(
         source,

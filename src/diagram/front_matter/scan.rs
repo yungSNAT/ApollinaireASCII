@@ -3,27 +3,27 @@
 
 //! Line-level token and scalar scanners for YAML front matter.
 
-use super::flow::valid_double_escape;
+use super::flow::strip_double_escape;
 
 /// Whether Mermaid's cleanupText, which turns each `="text"` between a `<word` and the next
 /// `>` into `='text'`, may change line `number`, whether or not a `>` comes. `tag` carries over
 /// lines: `Some` inside a tag, holding the line of a `="` whose `"` has not come.
 pub(super) fn rewritten(number: usize, line: &str, tag: &mut Option<Option<usize>>) -> bool {
-    let bytes = line.as_bytes();
-    let mut at = 0;
-    while let Some(&byte) = bytes.get(at) {
-        let next = bytes.get(at + 1).copied().unwrap_or_default();
+    let mut rest = line.as_bytes();
+    while let Some((&byte, tail)) = rest.split_first() {
+        let next = tail.first().copied().unwrap_or_default();
         match (*tag, byte) {
             (None, b'<') if next.is_ascii_alphanumeric() || next == b'_' => *tag = Some(None),
             (Some(_), b'>') => *tag = None,
             (Some(None), b'=') if next == b'"' => {
                 *tag = Some(Some(number));
-                at += 1;
+                rest = tail.get(1..).unwrap_or(&[]);
+                continue;
             }
             (Some(Some(_)), b'"') => return true,
             _ => {}
         }
-        at += 1;
+        rest = tail;
     }
     false
 }
@@ -59,34 +59,38 @@ pub(super) fn scalar(rest: &str) -> Option<Option<&str>> {
     match rest.chars().next() {
         None | Some('#') => Some(None),
         Some('"') => {
-            let bytes = rest.as_bytes();
-            let mut i = 1;
-            while i < bytes.len() {
-                if bytes[i] == b'\\' {
-                    i += valid_double_escape(bytes, i)?;
+            let start = rest.as_bytes().get(1..)?;
+            let mut cur = start;
+            while let Some((&b, tail)) = cur.split_first() {
+                if b == b'\\' {
+                    cur = strip_double_escape(cur)?;
                     continue;
                 }
-                if bytes[i] == b'"' {
-                    return comment(rest[i + 1..].trim_end_matches(' '))
-                        .then_some(Some(&rest[1..i]));
+                if b == b'"' {
+                    let len = start.len().checked_sub(cur.len())?;
+                    let after = std::str::from_utf8(tail).ok()?.trim_end_matches(' ');
+                    return comment(after)
+                        .then_some(Some(std::str::from_utf8(&start[..len]).ok()?));
                 }
-                i += 1;
+                cur = tail;
             }
             None
         }
         Some('\'') => {
-            let bytes = rest.as_bytes();
-            let mut i = 1;
-            while i < bytes.len() {
-                if bytes[i] == b'\'' {
-                    if bytes.get(i + 1) == Some(&b'\'') {
-                        i += 2;
+            let start = rest.as_bytes().get(1..)?;
+            let mut cur = start;
+            while let Some((&b, tail)) = cur.split_first() {
+                if b == b'\'' {
+                    if let Some(after) = tail.strip_prefix(b"'") {
+                        cur = after;
                         continue;
                     }
-                    return comment(rest[i + 1..].trim_end_matches(' '))
-                        .then_some(Some(&rest[1..i]));
+                    let len = start.len().checked_sub(cur.len())?;
+                    let after = std::str::from_utf8(tail).ok()?.trim_end_matches(' ');
+                    return comment(after)
+                        .then_some(Some(std::str::from_utf8(&start[..len]).ok()?));
                 }
-                i += 1;
+                cur = tail;
             }
             None
         }
