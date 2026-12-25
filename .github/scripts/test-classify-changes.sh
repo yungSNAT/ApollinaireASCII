@@ -61,10 +61,14 @@ test_stream_allowlist() {
   assert_eq "docs and src sets formula=false" "$(classify_formula "$formula_list")" "false"
   assert_paths "allowed docs" "false" llms.txt SECURITY.md docs/CLI.md docs/VALIDATION.md \
     .github/assets/banner.svg .github/assets/badges/slsa.svg
+  assert_paths "formula-only skips code jobs" "false" Formula/apollinaire.rb
+  assert_paths "formula plus docs skips code jobs" "false" docs/CLI.md Formula/apollinaire.rb
   assert_paths "mixed docs and code" "true" llms.txt src/lib.rs
+  assert_paths "formula plus code runs full CI" "true" Formula/apollinaire.rb src/lib.rs
+  assert_paths "formula plus extra formula runs full CI" "true" Formula/apollinaire.rb Formula/other.rb
   local p
-  for p in README.md web/THIRD_PARTY_NOTICES.txt Formula/apollinaire.rb Cargo.toml \
-    .github/workflows/checks.yml .github/scripts/classify-changes.sh; do
+  for p in README.md web/THIRD_PARTY_NOTICES.txt Formula/other.rb Formula/sub/apollinaire.rb \
+    formula/apollinaire.rb Cargo.toml .github/workflows/checks.yml .github/scripts/classify-changes.sh; do
     assert_paths "excluded $p" "true" "$p"
   done
 }
@@ -156,7 +160,15 @@ test_git_diff_paths() {
   echo "# formula" >> "$repo/Formula/apollinaire.rb"
   git_clean -C "$repo" commit -q -am "formula edit"
   pr_formula="$(git_clean -C "$repo" rev-parse HEAD)"
-  assert_eq "Formula/ runs full CI" "$(run_classifier_in "$repo" pull_request success "$base_sha" "$pr_formula")" $'code=true\nformula=true'
+  assert_eq "Formula/apollinaire.rb runs formula CI only" "$(run_classifier_in "$repo" pull_request success "$base_sha" "$pr_formula")" $'code=false\nformula=true'
+
+  git_clean -C "$repo" checkout -q -b pr-formula-other "$base_sha"
+  echo "# extra" > "$repo/Formula/other.rb"
+  git_clean -C "$repo" add Formula/other.rb
+  git_clean -C "$repo" commit -q -m "extra formula"
+  local pr_formula_other
+  pr_formula_other="$(git_clean -C "$repo" rev-parse HEAD)"
+  assert_eq "unexpected Formula/ file runs full CI" "$(run_classifier_in "$repo" pull_request success "$base_sha" "$pr_formula_other")" $'code=true\nformula=true'
 }
 
 test_stream_allowlist

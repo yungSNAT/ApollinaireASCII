@@ -2,8 +2,9 @@
 set -euo pipefail
 
 # Classifies pull-request diffs for .github/workflows/checks.yml.
-# Emits code=false only when every changed path is a verified non-tested doc
-# with a Windows-safe path; every error, unknown event or unsafe path emits code=true.
+# Emits code=false only when every changed path is a verified non-tested doc or
+# Formula/apollinaire.rb (tested and measured by the homebrew job) with a
+# Windows-safe path; every error, unknown event or unsafe path emits code=true.
 
 is_windows_reserved_stem() {
   local stem="$1"
@@ -53,8 +54,10 @@ is_safe_path() {
 }
 
 # README.md is verified by tests/integration/readme.rs, web/THIRD_PARTY_NOTICES.txt by
-# tests/notices.rs, Formula/ by the homebrew job, and .github/scripts/ by CI,
-# so they all stay out of this allowlist.
+# tests/notices.rs, extra Formula/ files by full CI, and .github/scripts/ by CI,
+# so they all stay out of this allowlist. Formula/apollinaire.rb is handled
+# separately in classify_stream so formula-only PRs run homebrew and coverage
+# without the Rust/browser jobs.
 is_allowed_doc() {
   case "$1" in
     llms.txt|SECURITY.md|CONTRIBUTING.md|AGENTS.md|CITATION.cff|NOTICE|LICENSE.md|THIRD_PARTY_NOTICES.md|docs/*.md|.github/assets/*.svg)
@@ -87,7 +90,7 @@ classify_stream() {
   local LC_ALL=C
   while IFS= read -r -d '' path; do
     files=$((files + 1))
-    if ! is_safe_path "$path" || ! is_allowed_doc "$path"; then
+    if ! is_safe_path "$path" || { ! is_allowed_doc "$path" && [[ "$path" != "Formula/apollinaire.rb" ]]; }; then
       echo "true"
       return 0
     fi
