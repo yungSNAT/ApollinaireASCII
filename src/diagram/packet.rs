@@ -139,20 +139,14 @@ fn draw(title: Option<&str>, fields: &[Field], max_width: Option<usize>) -> Resu
     };
     let row_w = bits_per_row * cols_per_bit + 1;
     let total_rows = (fields.iter().map(|f| f.end).max().unwrap_or(0) / bits_per_row) + 1;
-    let estimated = total_rows.saturating_mul(2).saturating_add(2);
-    if estimated > MAX_HEIGHT {
-        return Err(format!(
-            "The packet diagram exceeds the {MAX_HEIGHT}-row limit"
-        ));
-    }
-    let mut lines: Vec<String> = Vec::with_capacity(estimated);
+    let mut lines: Vec<String> = Vec::new();
     if let Some(t) = title {
         super::push_wrapped(&mut lines, t, limit);
     }
     lines.push(build_packet_ruler(bits_per_row, cols_per_bit, row_w));
     let hrule = format!("+{}+", "-".repeat(row_w - 2));
     let mut flags = vec![(false, false); fields.len()];
-    for r in 0..total_rows {
+    for r in (0..total_rows).take(MAX_HEIGHT) {
         lines.push(hrule.clone());
         let spec = RowSpec {
             row_start: r * bits_per_row,
