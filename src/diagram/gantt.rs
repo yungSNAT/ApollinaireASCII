@@ -41,11 +41,11 @@ const DEFAULT_WIDTH: usize = 100;
 ///   `inclusiveEndDates` change task ends as Mermaid does; excluded days are not drawn.
 /// - Bars are drawn `=` for a task, `#` done, `>` active, `!` critical and `*` for a milestone,
 ///   with a legend for the kinds used. Display settings (`todayMarker`, `tickInterval`,
-///   `weekday` before a day name, `topAxis`), `click <id>` with `href "link"`, `call name()` or
+///   `weekday` before a day name), `click <id>` with `href "link"`, `call name()` or
 ///   one of each, `accTitle` and `accDescr` are skipped. A line starting `weekday` or `weekend`
-///   before anything but a whole day name is a task, and a `call` or `href "` outside a `click`
-///   line, a date at a statement's start and more text after `topAxis` or `inclusiveEndDates`
-///   are refused, as Mermaid's lexer reads them.
+///   before anything but a whole day name is a task, and `topAxis`, a `call` or `href "` outside
+///   a `click` line, a date at a statement's start and more text after `inclusiveEndDates`
+///   are refused, as Mermaid reads them.
 ///
 /// ```
 /// use apollinaire_ascii::diagram::gantt;
@@ -72,6 +72,12 @@ pub(super) fn gantt_fitted(source: &str, max_width: Option<usize>) -> Result<Fra
     super::mermaid_lines(source, |number, line| reader.line(number, line))?;
     if let Some(held) = &reader.held {
         return Err(format!("Line {}: {UNCLOSED}", held.line));
+    }
+    if reader.init_directives == 1
+        && reader.has_wrap
+        && let Some(line) = reader.one_word_init
+    {
+        return Err(format!("Line {line}: {INIT_WRAP}"));
     }
     if !reader.started {
         return Err("A Gantt chart starts with gantt".into());
@@ -118,6 +124,16 @@ struct Reader {
     /// come.
     open: Option<Hold>,
     held: Option<Held>,
+    /// True after a whitespace-only line outside `accDescr`: Mermaid's `\s+` spans across it and
+    /// any indent on the next line, exposing `%%{` to `open_directive`.
+    after_ws: bool,
+    /// Number of `init` or `initialize` directives seen across the diagram.
+    init_directives: usize,
+    /// Line of a one-word `init`/`initialize` directive, which Mermaid sets `.wrap` on and fails
+    /// when it is the only `init` directive beside `%%{wrap}%%`.
+    one_word_init: Option<usize>,
+    /// Whether any `%%{wrap}%%` directive appeared in the diagram.
+    has_wrap: bool,
 }
 
 /// A statement whose directive is not closed yet, with the lines read since.
@@ -201,8 +217,8 @@ fn click(number: usize, rest: &str) -> Result<()> {
     let refuse = |message: &str| Err(format!("Line {number}: {message}"));
     let rest = rest.trim_start();
     let mut clauses = rest.split_once(' ').map_or("", |(_, r)| r.trim_start());
-    // Whether a space came before `clauses`.
-    let mut spaced = true;
+    // Whether exactly 1 space came before `clauses` (`[^\}]\%\%*` eats 1 space before `%%{`).
+    let mut single_space = true;
     let (mut called, mut linked) = (false, false);
     // Whether a clause gave the parser a name or link token.
     let mut token = false;
@@ -224,7 +240,7 @@ fn click(number: usize, rest: &str) -> Result<()> {
                 return refuse(EMPTY_CLICK);
             }
             token |= open > 0;
-            spaced = after[close + 1..].starts_with(' ');
+            single_space = single_leading_space(&after[close + 1..]);
             clauses = after[close + 1..].trim_start();
         } else if word.eq_ignore_ascii_case("href") && !linked && after.starts_with('"') {
             linked = true;
@@ -234,13 +250,13 @@ fn click(number: usize, rest: &str) -> Result<()> {
                 );
             };
             token |= close > 0;
-            spaced = after[close + 2..].starts_with(' ');
+            single_space = single_leading_space(&after[close + 2..]);
             clauses = after[close + 2..].trim_start();
         } else if (called || linked)
             && !word.eq_ignore_ascii_case("call")
             && !word.eq_ignore_ascii_case("href")
         {
-            if only_comment(clauses, spaced) {
+            if only_comment(clauses, single_space) {
                 break;
             }
             return refuse(
@@ -264,6 +280,9 @@ fn click(number: usize, rest: &str) -> Result<()> {
 const UNCLOSED: &str = "Mermaid deletes a directive up to its first }%% or the end of the text, later lines included; end the directive with }%%";
 const WORD_DIRECTIVE: &str = "Mermaid ends a directive whose arguments start with a word after that word, leaving the rest of the arguments in the line; write the arguments in braces, as in %%{init: {}}%%";
 const LINE_END: &str = "this tool does not read %%{ at the end of a line, as Mermaid takes a word on the next line as the directive's name";
+const OPEN_DIRECTIVE: &str = "Mermaid reads %%{ without a directive name as an open directive after 2 or more spaces, after a whitespace line or before gantt; write a %% comment without { or name the directive";
+const TOP_AXIS: &str = "Mermaid fails on topAxis because its Gantt grammar calls TopAxis instead of enableTopAxis; remove topAxis";
+const INIT_WRAP: &str = "Mermaid fails when a lone one-word init directive sits beside %%{wrap}%% because it sets wrap on that string; write the init arguments in braces, as in %%{init: {}}%%";
 /// The most text a statement may hold with the later lines its directive runs over, so one
 /// cannot make this reader rescan the whole input for each line.
 const MAX_DIRECTIVE: usize = 64 * 1024;
@@ -273,12 +292,24 @@ const MAX_REREADS: usize = 16;
 const REREAD_LIMIT: &str = "this tool reads a statement again at most 16 times for the later lines of its directive; end the directive with }%% sooner";
 const LONG_DIRECTIVE: &str = "this tool reads a statement and the later lines of its directive over at most 64 KiB together; end the directive with }%% sooner";
 
+/// Summary of complete directives removed from one statement.
+#[derive(Default)]
+struct Directives {
+    inits: usize,
+    one_word_init: bool,
+    wrap: bool,
+}
+
 /// `text` with each directive Mermaid deletes cut out. A directive that needs a later line is
 /// recorded in `open` as the refusal for a text that ends first, and what is left of `text`
 /// is then not read.
-fn without_directives(number: usize, text: &str, open: &mut Option<Hold>) -> Result<String> {
+fn without_directives(
+    number: usize,
+    text: &str,
+    open: &mut Option<Hold>,
+) -> Result<(String, Directives)> {
     let word = |c: char| c.is_ascii_alphanumeric() || c == '_';
-    let (mut kept, mut text) = (String::new(), text);
+    let (mut kept, mut text, mut seen) = (String::new(), text, Directives::default());
     while let Some((at, body)) = text
         .match_indices("%%{")
         .map(|(at, _)| (at, &text[at + 3..]))
@@ -288,17 +319,27 @@ fn without_directives(number: usize, text: &str, open: &mut Option<Hold>) -> Res
             return Err(format!("Line {number}: {LINE_END}"));
         }
         kept.push_str(&text[..at]);
-        let args = body.trim_start().trim_start_matches(word).trim_start();
+        let trimmed = body.trim_start();
+        let name_end = trimmed.find(|c: char| !word(c)).unwrap_or(trimmed.len());
+        let name = &trimmed[..name_end];
+        let is_init = name.ends_with("init") || name.ends_with("initialize");
+        let is_wrap = name == "wrap";
+        let args = trimmed[name_end..].trim_start();
         let args = args.strip_prefix(':').map_or(args, str::trim_start);
         if args.starts_with(word) {
             let tail = args.trim_start_matches(word).trim_start();
             if tail.is_empty() {
                 *open = Some(Hold::Word);
-                return Ok(String::new());
+                return Ok((String::new(), Directives::default()));
             }
             let Some(after) = tail.strip_prefix("}%%") else {
                 return Err(format!("Line {number}: {WORD_DIRECTIVE}"));
             };
+            if is_init {
+                seen.inits += 1;
+                seen.one_word_init = true;
+            }
+            seen.wrap |= is_wrap;
             text = after;
             continue;
         }
@@ -308,19 +349,30 @@ fn without_directives(number: usize, text: &str, open: &mut Option<Hold>) -> Res
             } else {
                 Hold::Unclosed
             });
-            return Ok(String::new());
+            return Ok((String::new(), Directives::default()));
         };
+        if is_init {
+            seen.inits += 1;
+        }
+        seen.wrap |= is_wrap;
         text = &body[end + 3..];
     }
     kept.push_str(text);
-    Ok(kept)
+    Ok((kept, seen))
 }
 
-/// Whether `text`, the trimmed rest of a line after a token (`spaced` if a space came before
-/// it) with its directives deleted, is nothing Mermaid reads: the lexer skips a `%` comment,
-/// but reads `%%{` straight after a token as a directive's opening.
-fn only_comment(text: &str, spaced: bool) -> bool {
-    text.is_empty() || (text.starts_with('%') && (spaced || !text.starts_with("%%{")))
+/// Whether `after` starts with exactly 1 space before its next non-space character: Mermaid's
+/// `[^\}]\%\%*` skips `%%{` after 1 space, whilst 0 spaces or 2+ spaces (eaten by `\s+`) reach
+/// its `open_directive` rule.
+fn single_leading_space(after: &str) -> bool {
+    after.starts_with(' ') && !after[1..].starts_with(' ')
+}
+
+/// Whether `text`, the trimmed rest of a line after a token (`single_space` if exactly 1 space
+/// came before it) with its directives deleted, is nothing Mermaid reads: the lexer skips a `%`
+/// comment, but reads `%%{` without a single preceding space as an open directive.
+fn only_comment(text: &str, single_space: bool) -> bool {
+    text.is_empty() || (text.starts_with('%') && (single_space || !text.starts_with("%%{")))
 }
 
 /// `<callbackname>\([\s]*\)` and `<href>["]` return no token for an empty name or link.
@@ -378,7 +430,12 @@ impl Reader {
     }
 
     fn read_spaced(&mut self, number: usize, orig: &str) -> Result<()> {
-        let stripped = without_directives(number, orig, &mut self.open)?;
+        let (stripped, seen) = without_directives(number, orig, &mut self.open)?;
+        self.init_directives += seen.inits;
+        if seen.one_word_init {
+            self.one_word_init = Some(number);
+        }
+        self.has_wrap |= seen.wrap;
         if stripped.as_str() == orig {
             self.read_stripped(number, orig)
         } else {
@@ -388,14 +445,28 @@ impl Reader {
 
     fn read_stripped(&mut self, number: usize, line: &str) -> Result<()> {
         // Mermaid's Gantt lexer reads one statement a line: `;` ends no statement.
+        let indent = line.len() - line.trim_start().len();
         let stmt = line.trim();
-        if stmt.is_empty() || stmt.starts_with("%%") {
+        if stmt.is_empty() {
+            if !self.in_block && !line.is_empty() {
+                self.after_ws = true;
+            }
+            return Ok(());
+        }
+        if stmt.starts_with("%%") {
+            if !self.in_block
+                && stmt.starts_with("%%{")
+                && (!self.started || indent >= 2 || self.after_ws)
+            {
+                return Err(format!("Line {number}: {OPEN_DIRECTIVE}"));
+            }
             return Ok(());
         }
         if self.in_block {
             self.in_block = !stmt.contains('}');
             return Ok(());
         }
+        self.after_ws = false;
         if !self.started {
             if stmt != "gantt" {
                 return Err(format!("Line {number}: a Gantt chart starts with gantt"));
@@ -429,25 +500,30 @@ impl Reader {
                 "Line {number}: Mermaid reads a date at a statement's start as no statement; start a task's name with another word"
             ));
         }
-        // gantt.jison's `"topAxis"` and `"inclusiveEndDates"` end at a word boundary, and the
-        // rest of the line is the next statement unless it is a comment.
-        if let Some(setting) = ["topAxis", "inclusiveEndDates"]
-            .into_iter()
-            .find(|setting| {
-                stmt.get(..setting.len())
-                    .is_some_and(|head| head.eq_ignore_ascii_case(setting))
-                    && stmt[setting.len()..]
-                        .starts_with(|c: char| !c.is_ascii_alphanumeric() && c != '_')
-            })
+        // gantt.jison's `"topAxis"` ends at a word boundary and calls `yy.TopAxis()`, which
+        // `ganttDb` does not define (`enableTopAxis`), so Mermaid fails on every `topAxis` line.
+        if stmt
+            .get(..7)
+            .is_some_and(|head| head.eq_ignore_ascii_case("topAxis"))
+            && !stmt[7..].starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_')
         {
-            let after = &stmt[setting.len()..];
-            if !only_comment(after.trim_start(), after.starts_with(' ')) {
+            return Err(format!("Line {number}: {TOP_AXIS}"));
+        }
+        // gantt.jison's `"inclusiveEndDates"` ends at a word boundary, and the rest of the line
+        // is the next statement unless it is a comment.
+        if stmt
+            .get(..17)
+            .is_some_and(|head| head.eq_ignore_ascii_case("inclusiveEndDates"))
+            && stmt[17..].starts_with(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+        {
+            let after = &stmt[17..];
+            if !only_comment(after.trim_start(), single_leading_space(after)) {
                 return Err(format!(
                     "Line {number}: Mermaid reads {} as a setting; put the rest on its own line",
-                    &stmt[..setting.len()]
+                    &stmt[..17]
                 ));
             }
-            stmt = &stmt[..setting.len()];
+            stmt = &stmt[..17];
         }
         let (word, mut rest) = stmt
             .split_once([' ', '\t'])
@@ -468,7 +544,7 @@ impl Reader {
         });
         if let Some(day) = day {
             let after = &rest[day.len()..];
-            if !only_comment(after.trim_start(), after.starts_with(' ')) {
+            if !only_comment(after.trim_start(), single_leading_space(after)) {
                 return Err(format!(
                     "Line {number}: Mermaid reads {word} {} as a setting; put the rest on its own line",
                     &rest[..day.len()]
@@ -527,7 +603,7 @@ impl Reader {
                 self.sections.push(decode(number, rest)?);
             }
             "weekday" if day.is_some() => {}
-            "todaymarker" | "tickinterval" | "topaxis" => {}
+            "todaymarker" | "tickinterval" => {}
             _ => self.task(number, stmt)?,
         }
         Ok(())
