@@ -410,11 +410,10 @@ pub(super) fn layout_fitted(graph: &Graph, max_width: Option<usize>) -> Result<F
             links: base.links.iter().map(|e| e.wrapped(mid)).collect(),
         };
         match layout(&wrapped, Some(1)) {
-            Ok(frame) if frame.width() <= limit => {
-                best = Some(frame);
+            result if !too_wide(&result, limit) => {
+                best = result.ok().or(best);
                 lo = mid + 1;
             }
-            Err(err) if !err.contains("columns") => lo = mid + 1,
             _ => {
                 if mid == 1 {
                     break;
@@ -424,6 +423,18 @@ pub(super) fn layout_fitted(graph: &Graph, max_width: Option<usize>) -> Result<F
         }
     }
     best.ok_or_else(|| format!("The {} cannot fit within {limit} columns", graph.kind))
+}
+
+/// Whether only narrower text can fit: the drawing is over `limit` columns, or its error gives
+/// more columns than the canvas has. Any other error is about height, which wider text reduces.
+pub(super) fn too_wide(drawn: &Result<Frame>, limit: usize) -> bool {
+    match drawn {
+        Ok(frame) => frame.width() > limit,
+        Err(error) => error
+            .split_once(" columns")
+            .and_then(|(before, _)| before.rsplit(' ').next()?.parse().ok())
+            .is_some_and(|needed: usize| needed > MAX_WIDTH),
+    }
 }
 
 fn layout(graph: &Graph, gap_override: Option<i32>) -> Result<Frame> {
@@ -519,7 +530,31 @@ fn layout(graph: &Graph, gap_override: Option<i32>) -> Result<Frame> {
 
 #[cfg(test)]
 mod tests {
-    use super::wrap_lines;
+    use super::{too_wide, wrap_lines};
+
+    #[test]
+    fn only_a_width_over_the_canvas_asks_for_narrower_text() {
+        for (error, narrower) in [
+            (
+                "The class diagram needs at least 513 columns; the limit is 512",
+                true,
+            ),
+            (
+                "The flowchart needs 513 columns by 8 rows; the limit is 512 by 256",
+                true,
+            ),
+            (
+                "The flowchart needs 512 columns by 257 rows; the limit is 512 by 256",
+                false,
+            ),
+            (
+                "The flowchart needs at least 257 rows; the limit is 256",
+                false,
+            ),
+        ] {
+            assert_eq!(too_wide(&Err(error.into()), 80), narrower, "{error}");
+        }
+    }
 
     #[test]
     fn wrap_lines_keeps_one_line_for_text_of_only_spaces() {

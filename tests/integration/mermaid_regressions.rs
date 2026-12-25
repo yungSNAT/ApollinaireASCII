@@ -70,3 +70,40 @@ fn an_xy_chart_with_more_values_than_rows_is_refused_before_it_is_drawn() {
         "An XY chart has at most 256 values in a series"
     );
 }
+
+#[test]
+fn a_diagram_that_fits_a_width_also_fits_every_wider_one() {
+    // Text wrapped wider needs too many columns, not too few.
+    let messages: String = (0..5)
+        .map(|n| format!("P{n}->>P{}: {}\n", n + 1, vec!["word"; 60].join(" ")))
+        .collect();
+    let sequence = format!("sequenceDiagram\n{messages}");
+    // Text wrapped narrower needs too many rows, which wider text puts right.
+    let node = |name: char| format!("{name}[\"{}\"]\n", vec!["word"; 750].join(" "));
+    let nodes: String = "ABCD".chars().map(node).collect();
+    let graph = format!("graph TD\n{nodes}A --> C\nA --> D\nB --> C\nB --> D");
+    for source in [sequence, graph] {
+        for width in [100, 120, 200, 400, 512] {
+            let frame = mermaid_with_max_width(&source, width).unwrap();
+            assert!(frame.width() <= width, "{} > {width}", frame.width());
+        }
+    }
+    // 100 messages of 99 characters fit only on a line each.
+    let messages = format!("A->>B: {}\n", ["word"; 20].join(" ")).repeat(100);
+    let tall = format!("sequenceDiagram\n{messages}");
+    assert!(mermaid_with_max_width(&tall, 200).is_ok());
+    // One too tall at every width is refused.
+    let chain: String = (0..130).map(|n| format!("N{n} --> N{}\n", n + 1)).collect();
+    for (source, kind) in [
+        (format!("graph TD\n{chain}"), "flowchart"),
+        (
+            format!("sequenceDiagram\n{}", "A->>B: hi\n".repeat(251)),
+            "sequence diagram",
+        ),
+    ] {
+        assert_eq!(
+            mermaid_with_max_width(&source, 80).unwrap_err(),
+            format!("The {kind} cannot fit within 80 columns")
+        );
+    }
+}

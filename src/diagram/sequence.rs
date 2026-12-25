@@ -4,7 +4,7 @@
 //! Mermaid sequence diagrams drawn as participant boxes over lifelines, with messages as
 //! arrows between them; see [`sequence`].
 
-use super::graph::{check_max_width, truncate_ascii, wrap_lines};
+use super::graph::{check_max_width, too_wide, truncate_ascii, wrap_lines};
 use crate::{Canvas, Frame, MAX_HEIGHT, MAX_INPUT_BYTES, MAX_WIDTH, Result};
 
 mod read;
@@ -253,17 +253,16 @@ fn render(reader: Reader, max_width: Option<usize>) -> Result<Frame> {
     while lo <= hi {
         let mid = lo + (hi - lo) / 2;
         match layout(&WrappedDiagram::from_diagram(&diagram, Some(mid)), 1) {
-            Ok(frame) if frame.width() <= limit => {
-                best = Some(frame);
+            result if !too_wide(&result, limit) => {
+                best = result.ok().or(best);
                 lo = mid + 1;
             }
-            Ok(_) => {
+            _ => {
                 if mid == 1 {
                     break;
                 }
                 hi = mid - 1;
             }
-            Err(_) => lo = mid + 1,
         }
     }
     best.ok_or_else(|| format!("The sequence diagram cannot fit within {limit} columns"))
