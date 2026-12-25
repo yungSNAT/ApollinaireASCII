@@ -10,8 +10,8 @@ pub(super) const MAX_FLOW_BYTES: usize = 4096;
 pub(super) const MAX_FLOW_LINES: usize = 64;
 const MAX_FLOW_DEPTH: usize = 16;
 
-/// Strip one valid YAML 1.2 double-quoted escape starting immediately after `b'\\'`.
-pub(super) fn strip_double_escape(after_slash: &[u8]) -> Option<&[u8]> {
+/// Number of bytes consumed from `after_slash` by one valid YAML 1.2 double-quoted escape.
+pub(super) fn strip_double_escape(after_slash: &[u8]) -> Option<usize> {
     let (&esc, tail) = after_slash.split_first()?;
     let hex = match esc {
         b'"' | b'\\' | b'/' | b'b' | b'f' | b'n' | b'r' | b't' | b'0' | b'a' | b'v' | b'e'
@@ -21,8 +21,8 @@ pub(super) fn strip_double_escape(after_slash: &[u8]) -> Option<&[u8]> {
         b'U' => 8,
         _ => return None,
     };
-    let (digits, after) = tail.split_at_checked(hex)?;
-    digits.iter().all(u8::is_ascii_hexdigit).then_some(after)
+    let (digits, _) = tail.split_at_checked(hex)?;
+    digits.iter().all(u8::is_ascii_hexdigit).then_some(1 + hex)
 }
 
 pub(super) fn validate_single_flow(rest: &str) -> bool {
@@ -33,22 +33,22 @@ pub(super) fn validate_single_flow(rest: &str) -> bool {
     scan_flow_brackets(rest, &mut stack) && stack.is_empty() && validate_flow(rest)
 }
 
-fn step_quoted<'a>(b: u8, tail: &'a [u8], quote: &mut Option<u8>) -> Option<&'a [u8]> {
+fn step_quoted(b: u8, tail: &[u8], quote: &mut Option<u8>) -> Option<usize> {
     match (*quote, b) {
         (Some(b'"'), b'\\') => strip_double_escape(tail),
         (Some(b'"'), b'"') => {
             *quote = None;
-            Some(tail)
+            Some(0)
         }
         (Some(b'\''), b'\'') => {
-            if let Some(after) = tail.strip_prefix(b"'") {
-                Some(after)
+            if tail.starts_with(b"'") {
+                Some(1)
             } else {
                 *quote = None;
-                Some(tail)
+                Some(0)
             }
         }
-        _ => Some(tail),
+        _ => Some(0),
     }
 }
 
@@ -62,10 +62,10 @@ pub(super) fn scan_flow_brackets(line: &str, stack: &mut Vec<u8>) -> bool {
     let mut prev_space = true;
     while let Some((&b, tail)) = rest.split_first() {
         if quote.is_some() {
-            let Some(after) = step_quoted(b, tail, &mut quote) else {
+            let Some(skip) = step_quoted(b, tail, &mut quote) else {
                 return false;
             };
-            rest = after;
+            rest = tail.get(skip..).unwrap_or(&[]);
             prev_space = false;
             continue;
         }
@@ -254,7 +254,8 @@ impl<'a> FlowParser<'a> {
                 return None;
             }
             if b == b'\\' {
-                cur = strip_double_escape(tail)?;
+                let skip = strip_double_escape(tail)?;
+                cur = tail.get(skip..)?;
                 continue;
             }
             if b == b'"' {
@@ -316,6 +317,9 @@ mod tests {
 
     #[test]
     fn flow_validator_covers_escapes_quotes_comments_and_rejections() {
+        assert_eq!(strip_double_escape(b"x41z"), Some(3));
+        assert_eq!(strip_double_escape(b"u0042z"), Some(5));
+        assert_eq!(strip_double_escape(b"nz"), Some(1));
         let exact_depth = format!(
             "{}1{}",
             "[".repeat(MAX_FLOW_DEPTH),

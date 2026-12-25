@@ -63,7 +63,8 @@ pub(super) fn scalar(rest: &str) -> Option<Option<&str>> {
             let mut cur = start;
             while let Some((&b, tail)) = cur.split_first() {
                 if b == b'\\' {
-                    cur = strip_double_escape(tail)?;
+                    let skip = strip_double_escape(tail)?;
+                    cur = tail.get(skip..)?;
                     continue;
                 }
                 if b == b'"' {
@@ -157,10 +158,14 @@ mod tests {
         for ok in [
             "---\nmeta: { color: foo#bar }\n---\npie\n  \"a\" : 1",
             "---\n_meta: ok\n---\npie\n  \"a\" : 1",
-            "---\nitems:\n- a\nnext: 1\n---\npie\n  \"a\" : 1",
         ] {
             assert!(mermaid(ok).is_ok(), "{ok}");
         }
+
+        let after_seq = mermaid("---\nitems:\n- a\ntitle: Pets\n---\npie\n  \"a\" : 1")
+            .unwrap()
+            .text();
+        assert_eq!(after_seq.lines().next().map(str::trim_end), Some("Pets"));
 
         let titled = mermaid("---\nempty:\ntitle: Pets\n---\npie\n  \"a\" : 1")
             .unwrap()
