@@ -91,23 +91,20 @@ fn join_row(parts: &[Track]) -> Track {
 fn pack_seq_rows(parts: &[Track], cap: usize, nested: bool) -> Vec<Track> {
     let pad = if nested { 2 } else { 0 };
     let mut rows = Vec::new();
-    let mut start = 0;
-    while start < parts.len() {
-        let left = if rows.is_empty() { 0 } else { pad };
-        let mut end = start + 1;
-        let mut width = left + parts[start].width();
-        while end < parts.len() {
-            let right = if end + 1 < parts.len() { pad } else { 0 };
-            let next_w = width + 2 + parts[end].width();
-            if next_w + right > cap {
-                break;
-            }
+    let mut row_start = 0;
+    let mut width = parts[0].width();
+    for (idx, part) in parts.iter().enumerate().skip(1) {
+        let right = if idx + 1 < parts.len() { pad } else { 0 };
+        let next_w = width + 2 + part.width();
+        if next_w + right <= cap {
             width = next_w;
-            end += 1;
+        } else {
+            rows.push(join_row(&parts[row_start..idx]));
+            row_start = idx;
+            width = pad + part.width();
         }
-        rows.push(join_row(&parts[start..end]));
-        start = end;
     }
+    rows.push(join_row(&parts[row_start..]));
     rows
 }
 

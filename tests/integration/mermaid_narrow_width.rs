@@ -346,13 +346,14 @@ fn covers_narrow_wrapping_fallbacks_and_exact_width_boundaries() {
     );
 
     let nested = mermaid_with_max_width(
-        "railroad\nr = optional(sequence(choice(nonterminal('a'), nonterminal('b')), nonterminal('cc'), nonterminal('dd'))) ;",
+        "railroad\nr = optional(sequence(choice(nonterminal('a'), nonterminal('b')), nonterminal('cc'), nonterminal('dd'), nonterminal('ee'))) ;",
         26,
     )
     .unwrap();
     let nt = nested.text();
     assert!(
-        nested.width() <= 26 && nt.contains("->") && nt.contains(">-"),
+        nested.width() <= 26 && nt.contains("->") && nt.contains(">-[cc]--[dd]")
+            || nt.contains(">-[dd]--[ee]"),
         "{nt}"
     );
 
