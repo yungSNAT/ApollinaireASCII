@@ -73,8 +73,8 @@ impl Layered {
         project.fits()?;
         Ok(project)
     }
-    /// [`new`](Self::new) without the size check, for the parser: a parsed project's JSON is
-    /// no longer than the input it came from.
+    /// [`new`](Self::new) without the size check, for the parser, whose input was within the
+    /// limit. Saving writes defaults the input left out, so its JSON can be a little longer.
     pub(crate) fn parsed(layers: Vec<Layer>) -> Result<Self> {
         if layers.is_empty() || layers.len() > MAX_LAYERS {
             return Err(format!("A project needs 1..={MAX_LAYERS} layers"));

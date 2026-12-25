@@ -525,12 +525,12 @@ pub fn check_link(path: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Write `content` to a new file beside the file `path` names, following a symbolic link, then
-/// rename it over that file, so a failed write or rename leaves the original as it was. An
-/// existing file's permission bits carry over; its ACLs, extended attributes and owner do not.
 /// Held for the whole of a save, so a hangup waits for the save to finish before exiting.
 static SAVING: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
+/// Write `content` to a new file beside the file `path` names, following a symbolic link, then
+/// rename it over that file, so a failed write or rename leaves the original as it was. An
+/// existing file's permission bits carry over; its ACLs, extended attributes and owner do not.
 fn replace_file(path: &Path, content: &str) -> Result<()> {
     let _saving = SAVING
         .lock()

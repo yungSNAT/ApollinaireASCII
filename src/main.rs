@@ -1325,8 +1325,8 @@ fn output_name(input: &Path) -> String {
         clean
     }
 }
-/// Read a file, or stdin for `-`, refusing more than `limit` bytes. A file whose size is
-/// already over the limit is refused before any of it is read.
+/// The options that would show artwork a conversion drew blank: dark ink on a transparent
+/// background, composited onto black.
 fn blank_on_transparent_hint(
     bytes: &[u8],
     animation: &Animation,
@@ -1359,6 +1359,8 @@ fn blank_on_transparent_hint(
     })
 }
 
+/// Read a file, or stdin for `-`, refusing more than `limit` bytes. A file whose size is
+/// already over the limit is refused before any of it is read.
 fn read_bounded(path: &Path, limit: usize) -> Result<Vec<u8>> {
     let stdin = path == Path::new("-");
     let name = if stdin {
