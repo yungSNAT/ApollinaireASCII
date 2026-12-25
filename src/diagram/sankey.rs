@@ -71,8 +71,7 @@ fn parse_csv_row(number: usize, line: &str) -> Result<[(String, &str); 3]> {
     loop {
         if let Some(&(open, '"')) = chars.peek() {
             chars.next();
-            let start = open + 1;
-            let mut end = start;
+            let mut end = open;
             let mut field = String::new();
             let mut closed = false;
             while let Some((at, ch)) = chars.next() {
@@ -92,7 +91,7 @@ fn parse_csv_row(number: usize, line: &str) -> Result<[(String, &str); 3]> {
             if !closed {
                 return Err(format!("Line {number}: unclosed quote in sankey row"));
             }
-            fields.push((field, &line[start..end]));
+            fields.push((field, &line[open..end]));
             match chars.next() {
                 None => break,
                 Some((_, ',')) => continue,

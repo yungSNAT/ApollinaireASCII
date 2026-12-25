@@ -441,6 +441,7 @@ fn entities_are_text_and_as_reads_in_any_case() {
     // `#59` outside flowcharts too; ending the line with `;` keeps the entity intact.
     for source in [
         "sequenceDiagram\n  A->>B: style x:#59;",
+        "sequenceDiagram\n  A->>B: style x:fill#59;",
         "sequenceDiagram\n  A->>B: classDef x:#quot;",
         "sequenceDiagram\n\tA->>B: style x:#59;",
         "sequenceDiagram\n  loop style x:#59;\n    A->>B: hi\n  end",
@@ -509,7 +510,7 @@ fn entities_are_text_and_as_reads_in_any_case() {
         refused("sequenceDiagram\n  A->>B: #55296;"),
         "Line 2: remove #55296;, which names no character (Mermaid draws U+FFFD)"
     );
-    for entity in ["#9829;", "#heart;"] {
+    for entity in ["#9829;", "#heart;", "#x;"] {
         assert_eq!(
             refused(&format!("sequenceDiagram\n  A->>B: {entity}")),
             format!("Line 2: {entity} is not an entity for a printable ASCII character")

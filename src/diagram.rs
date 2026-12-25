@@ -437,8 +437,7 @@ pub(super) fn parse_kind_lines(
     let mut block_line = 0;
     mermaid_lines(source, |number, raw| {
         let owned;
-        let expanded = expand_tabs && raw.contains('\t');
-        let line = if expanded {
+        let line = if expand_tabs {
             owned = raw.replace('\t', "  ");
             owned.as_str()
         } else {
@@ -457,7 +456,7 @@ pub(super) fn parse_kind_lines(
             return Err(format!("Line {number}: expected {}", headers.join(" or ")));
         }
         let indent = line.len() - line.trim_start().len();
-        if expanded {
+        if expand_tabs {
             visit_line(number, line, &mut |n, l| on_body(n, indent, l.trim()))
         } else {
             on_body(number, indent, trimmed)
@@ -797,26 +796,31 @@ fn decode(number: usize, text: &str) -> Result<String> {
 pub(super) fn decode_span(number: usize, text: &str, source: &str) -> Result<String> {
     CURRENT_LINE.with(|cell| {
         let borrow = cell.borrow();
-        let drop_ctx = borrow.as_ref().filter(|ctx| ctx.number == number);
-        if let Some(ctx) = drop_ctx {
-            let ptr = source.as_ptr().addr();
-            if ptr >= ctx.start && ptr.saturating_add(source.len()) <= ctx.start + ctx.len {
-                let base = ptr - ctx.start;
-                if ctx
-                    .dropped()
-                    .iter()
-                    .any(|at| (base..base + source.len()).contains(at))
-                {
-                    if let Some(code) = first_hex_entity(text) {
-                        return Err(format!(
-                            "Line {number}: write {code} in decimal; Mermaid draws no hexadecimal code as its character"
-                        ));
-                    }
-                    return Err(format!(
-                        "Line {number}: Mermaid's style or classDef rewrite drops the ; in this text; end the line with ;"
-                    ));
-                }
-            }
+        let dropped = borrow.as_ref().is_some_and(|ctx| {
+            ctx.number == number
+                && source
+                    .as_ptr()
+                    .addr()
+                    .checked_sub(ctx.start)
+                    .is_some_and(|base| {
+                        ctx.raw.len().checked_sub(base).is_some_and(|rem| {
+                            source.len() <= rem
+                                && ctx
+                                    .dropped()
+                                    .iter()
+                                    .any(|at| (base..base + source.len()).contains(at))
+                        })
+                    })
+        });
+        if dropped {
+            return match first_hex_entity(text) {
+                Some(code) => Err(format!(
+                    "Line {number}: write {code} in decimal; Mermaid draws no hexadecimal code as its character"
+                )),
+                None => Err(format!(
+                    "Line {number}: Mermaid's style or classDef rewrite drops the ; in this text; end the line with ;"
+                )),
+            };
         }
         decode_entities(text).map_err(|error| format!("Line {number}: {error}"))
     })
@@ -882,7 +886,6 @@ pub(super) fn dropped_semicolons(line: &str) -> Vec<usize> {
 struct LineDrop {
     number: usize,
     start: usize,
-    len: usize,
     raw: String,
     dropped: std::cell::OnceCell<Vec<usize>>,
 }
@@ -910,13 +913,9 @@ pub(super) fn visit_line<'a>(
     text: &'a str,
     statement: &mut impl FnMut(usize, &'a str) -> Result<()>,
 ) -> Result<()> {
-    let drop_ctx = (text.contains(';')
-        && text.contains('#')
-        && (text.contains("style") || text.contains("classDef")))
-    .then(|| LineDrop {
+    let drop_ctx = text.contains(';').then(|| LineDrop {
         number,
         start: text.as_ptr().addr(),
-        len: text.len(),
         raw: text.to_owned(),
         dropped: std::cell::OnceCell::new(),
     });
@@ -1479,5 +1478,31 @@ mod streaming_and_chart_tests {
         }
         huge.push_str("  C --> D[unterminated");
         assert!(mermaid_best_effort(&huge, None).is_err());
+    }
+
+    #[test]
+    fn line_guard_restores_context_and_decode_span_checks_bounds() {
+        let buf = String::from("  style x:#59;extra");
+        let line = &buf[2..14];
+        visit_line(2, line, &mut |number, text| {
+            // Subslice of `line` triggers dropped-semicolon refusal.
+            assert!(decode_span(number, text, text).is_err());
+            // Slice starting before `line` (ptr < ctx.start) is outside `line`.
+            assert_eq!(
+                decode_span(number, &buf[..14], &buf[..14]).unwrap(),
+                "  style x:;"
+            );
+            // Slice extending past `line` (source.len() > ctx.raw.len() - base) is outside `line`.
+            assert_eq!(
+                decode_span(number, &buf[2..], &buf[2..]).unwrap(),
+                "style x:;extra"
+            );
+            // Slice starting past `line` (base > ctx.raw.len()) is outside `line`.
+            assert_eq!(decode_span(number, &buf[15..], &buf[15..]).unwrap(), "xtra");
+            Ok(())
+        })
+        .unwrap();
+        // After `visit_line` drops `LineGuard`, `CURRENT_LINE` is cleared.
+        assert_eq!(decode_span(2, line, line).unwrap(), "style x:;");
     }
 }

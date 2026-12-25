@@ -466,12 +466,12 @@ C4Deployment
     #[test]
     fn preserves_paths_alongside_escaped_quotes() {
         assert_eq!(
-            split_args(1, r"s, \\server\share, app")
-                .unwrap()
-                .into_iter()
-                .map(|(v, _)| v)
-                .collect::<Vec<_>>(),
-            ["s", r"\\server\share", "app"]
+            split_args(1, r"s, \\server\share, app").unwrap(),
+            [
+                ("s".to_owned(), "s"),
+                (r"\\server\share".to_owned(), r"\\server\share"),
+                ("app".to_owned(), "app"),
+            ]
         );
         assert_eq!(strip_inline_comment("Bob's %% gone"), "Bob's");
         assert_eq!(strip_inline_comment("A '50%%' %% gone"), "A '50%%'");

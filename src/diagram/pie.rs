@@ -157,7 +157,7 @@ impl Reader {
 
     fn slice(&mut self, number: usize, stmt: &str) -> Result<()> {
         let (label, rest) = quoted(number, stmt)?;
-        let span = &stmt[1..stmt.len() - rest.len() - 1];
+        let span = &stmt[..stmt.len() - rest.len()];
         let label = super::decode_span(number, &label, span)?;
         let value = rest
             .trim_start()
