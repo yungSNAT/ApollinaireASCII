@@ -330,7 +330,7 @@ mod tests {
             "{}",
             "[]",
             "{ a-b: \"\\x41z\", _c: \"\\u0042z\", d_1: \"\\U00000043z\", 'e': 'it''s' }",
-            "[\n  # comment\n  -5,\n  a1,\n  foo#bar,\n  \"ok\\n\",\n  'ok'\n]  # tail",
+            "[\n  # comment with { and \"\n  -5,\n  a1,\n  foo#bar,\n  \"ok\\n\",\n  'ok'\n]  # tail",
             "{ \"k\":1, 'm':2, nested: [ { x: true } ] }",
             &exact_depth,
             &exact_bytes,
@@ -367,6 +367,11 @@ mod tests {
             "[".repeat(MAX_FLOW_DEPTH + 1),
             "]".repeat(MAX_FLOW_DEPTH + 1)
         );
+        let deep_map = format!(
+            "{}1{}",
+            "{ a: ".repeat(MAX_FLOW_DEPTH + 1),
+            " }".repeat(MAX_FLOW_DEPTH + 1)
+        );
         for bad in [
             "",
             "{ a: 1, }",
@@ -375,6 +380,8 @@ mod tests {
             "{ a:1 }",
             "{ a: 1 b: 2 }",
             "{ 1: 2 }",
+            "{ true: 1 }",
+            "{ -a: 1 }",
             "{ \"a\\nb\": 1 }",
             "{ 'a''b': 1 }",
             "{ a: \"x\ny\" }",
@@ -388,6 +395,7 @@ mod tests {
             "[-a]",
             "[a:]",
             &deep,
+            &deep_map,
         ] {
             assert!(!validate_flow(bad), "{bad}");
         }
