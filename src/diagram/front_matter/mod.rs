@@ -4,12 +4,16 @@
 //! YAML front matter reader matching Mermaid 12.3.0's `matchFrontMatter` and js-yaml's
 //! `JSON_SCHEMA` for the subset of YAML it admits.
 
+mod flow;
+mod scan;
+
 use crate::Result;
+use flow::{
+    MAX_FLOW_BYTES, MAX_FLOW_LINES, scan_flow_brackets, validate_flow, validate_single_flow,
+};
+use scan::{block_scalar, key_value, plain_line, rewritten, scalar, text_typed, yaml_printable};
 
 const MAX_MAPPING_DEPTH: usize = 16;
-const MAX_FLOW_DEPTH: usize = 16;
-const MAX_FLOW_BYTES: usize = 4096;
-const MAX_FLOW_LINES: usize = 64;
 
 const NOT_READ: &str = "front matter is read only as block key: value lines";
 const OWN_LINE: &str = "mainBranchName is read only on its own line under config: and gitGraph:";
@@ -47,9 +51,10 @@ pub(super) fn front_matter_indent(line: &str) -> Option<&str> {
 ///   `:`); or a scalar in single quotes (with `''` escapes) or double quotes (with valid YAML 1.2
 ///   escapes), closed on the line.
 /// - Or a value on an unused setting (outside `config:` itself and `config.gitGraph`) is a
-///   strictly validated single-line or multi-line flow collection (`{...}` or `[...]`) or a block
-///   sequence (`- ...`) of scalars, single-line flows or flat mappings with unique keys; neither
-///   may contain `mainBranchName`, tags, anchors, aliases, merge keys or invalid escapes.
+///   strictly validated single-line or multi-line flow collection (`{...}` or `[...]`, up to
+///   4 KiB, 64 lines and 16 levels deep) or a block sequence (`- ...`) of scalars, single-line
+///   flows or flat mappings with unique keys; neither may contain `mainBranchName`, tags,
+///   anchors, aliases, merge keys or invalid escapes.
 /// - Or a value is a block scalar (`|` or `>`) or a plain scalar over several lines after `key:`
 ///   with no value, read past as text under the same character rules.
 /// - Mappings nest by indent, up to 16 deep; keys of one mapping share one indent and are not
@@ -208,7 +213,9 @@ impl<'a> FrontState<'a> {
             let start_line = flow.start_line;
             let buf = std::mem::take(&mut flow.buf);
             self.flow = None;
-            validate_flow(&buf).map_err(|()| format!("Line {start_line}: {NOT_READ}"))?;
+            if !validate_flow(&buf) {
+                return Err(format!("Line {start_line}: {NOT_READ}"));
+            }
         }
         Ok(true)
     }
@@ -387,7 +394,9 @@ impl<'a> FrontState<'a> {
                 return Err(format!("Line {number}: {NOT_READ}"));
             }
             if stack.is_empty() {
-                return validate_flow(rest).map_err(|()| format!("Line {number}: {NOT_READ}"));
+                return validate_flow(rest)
+                    .then_some(())
+                    .ok_or_else(|| format!("Line {number}: {NOT_READ}"));
             }
             self.flow = Some(FlowBuf {
                 start_line: number,
@@ -458,446 +467,39 @@ fn parse_seq_item_start<'a>(number: usize, depth: usize, content: &'a str) -> Re
     Err(format!("Line {number}: {NOT_READ}"))
 }
 
-fn validate_single_flow(rest: &str) -> bool {
-    if !rest.starts_with(['{', '[']) || rest.len() > MAX_FLOW_BYTES {
-        return false;
-    }
-    let mut stack = Vec::new();
-    scan_flow_brackets(rest, &mut stack) && stack.is_empty() && validate_flow(rest).is_ok()
-}
+#[cfg(test)]
+mod tests {
+    use crate::diagram::mermaid;
 
-/// Validate a YAML 1.2 double-quoted escape starting at `bytes[at] == b'\\'`, returning the
-/// byte count consumed (`2`, `4`, `6` or `10`) or `None` when the escape is invalid.
-fn valid_double_escape(bytes: &[u8], at: usize) -> Option<usize> {
-    let esc = *bytes.get(at + 1)?;
-    match esc {
-        b'"' | b'\\' | b'/' | b'b' | b'f' | b'n' | b'r' | b't' | b'0' | b'a' | b'v' | b'e'
-        | b' ' | b'_' | b'N' | b'L' | b'P' => Some(2),
-        b'x' => hex_run(bytes, at + 2, 2).then_some(4),
-        b'u' => hex_run(bytes, at + 2, 4).then_some(6),
-        b'U' => hex_run(bytes, at + 2, 8).then_some(10),
-        _ => None,
-    }
-}
+    #[test]
+    fn sequence_items_multiline_flows_and_depth_limits_are_checked() {
+        let ok_seq = "---\nitems:\n  # comment\n  -\n    a: 1\n    b: { x: 2 }\n\n  - { y: [1, 2] }\n  - c: \"hi\"\n    d: 'ok'\n---\npie\n  \"a\" : 1";
+        assert!(mermaid(ok_seq).is_ok());
 
-fn hex_run(bytes: &[u8], start: usize, len: usize) -> bool {
-    bytes
-        .get(start..start + len)
-        .is_some_and(|slice| slice.iter().all(u8::is_ascii_hexdigit))
-}
-
-/// Advance flow-collection bracket stack (`{}` / `[]`) across one line, skipping quoted strings
-/// and trailing `#` comments. Returns `false` on unmatched closers, invalid escapes, unclosed
-/// quotes or stray tokens after the collection closes.
-fn scan_flow_brackets(line: &str, stack: &mut Vec<u8>) -> bool {
-    let bytes = line.as_bytes();
-    let mut i = 0;
-    let mut quote: Option<u8> = None;
-    let mut started = !stack.is_empty();
-    while i < bytes.len() {
-        let b = bytes[i];
-        match quote {
-            Some(b'"') if b == b'\\' => {
-                let Some(step) = valid_double_escape(bytes, i) else {
-                    return false;
-                };
-                i += step;
-                continue;
-            }
-            Some(b'"') if b == b'"' => quote = None,
-            Some(b'\'') if b == b'\'' => {
-                if bytes.get(i + 1) == Some(&b'\'') {
-                    i += 2;
-                    continue;
-                }
-                quote = None;
-            }
-            Some(_) => {}
-            None => {
-                if started && stack.is_empty() {
-                    if b == b' ' {
-                        i += 1;
-                        continue;
-                    }
-                    return b == b'#' && (i == 0 || bytes[i - 1] == b' ');
-                }
-                match b {
-                    b'"' | b'\'' => quote = Some(b),
-                    b'#' if i == 0 || bytes[i - 1] == b' ' => break,
-                    b'{' => {
-                        started = true;
-                        stack.push(b'}');
-                    }
-                    b'[' => {
-                        started = true;
-                        stack.push(b']');
-                    }
-                    b'}' | b']' if stack.pop() != Some(b) => return false,
-                    _ => {}
-                }
-            }
+        let mut deep_map = String::from("---\n");
+        for i in 0..17 {
+            deep_map.push_str(&"  ".repeat(i));
+            deep_map.push_str(&format!("k{i}:\n"));
         }
-        i += 1;
-    }
-    quote.is_none()
-}
+        deep_map.push_str(&"  ".repeat(17));
+        deep_map.push_str("v: 1\n---\npie\n  \"a\" : 1");
+        assert!(mermaid(&deep_map).is_err());
 
-struct FlowParser<'a> {
-    src: &'a str,
-    bytes: &'a [u8],
-    pos: usize,
-}
-
-fn validate_flow(src: &str) -> std::result::Result<(), ()> {
-    let mut parser = FlowParser {
-        src,
-        bytes: src.as_bytes(),
-        pos: 0,
-    };
-    parser.skip_ws_and_comments();
-    parser.parse_value(0)?;
-    parser.skip_ws_and_comments();
-    (parser.pos == parser.bytes.len()).then_some(()).ok_or(())
-}
-
-impl<'a> FlowParser<'a> {
-    fn peek(&self) -> Option<u8> {
-        self.bytes.get(self.pos).copied()
-    }
-
-    fn skip_ws_and_comments(&mut self) {
-        while let Some(b) = self.peek() {
-            if b == b' ' || b == b'\n' {
-                self.pos += 1;
-            } else if b == b'#'
-                && (self.pos == 0 || matches!(self.bytes[self.pos - 1], b' ' | b'\n'))
-            {
-                while let Some(c) = self.peek() {
-                    self.pos += 1;
-                    if c == b'\n' {
-                        break;
-                    }
-                }
-            } else {
-                break;
-            }
+        let long_flow = format!("---\nmeta: [{}]\n---\npie\n  \"a\" : 1", "1,".repeat(2500));
+        let many_lines = format!(
+            "---\nmeta: [\n{}\n]\n---\npie\n  \"a\" : 1",
+            "  1,\n".repeat(65)
+        );
+        for bad in [
+            "---\nmeta: {\n  a: 1,\n  a: 2\n}\n---\npie\n  \"a\" : 1",
+            "---\nitems:\n  -\n    bad line\n---\npie\n  \"a\" : 1",
+            "---\nitems:\n  - a: 1\n      b: 2\n---\npie\n  \"a\" : 1",
+            "---\nitems:\n  - !!str x\n---\npie\n  \"a\" : 1",
+            "---\nitems:\n  - a: |\n---\npie\n  \"a\" : 1",
+            &long_flow,
+            &many_lines,
+        ] {
+            assert!(mermaid(bad).is_err(), "{bad}");
         }
     }
-
-    fn parse_value(&mut self, depth: usize) -> std::result::Result<(), ()> {
-        if depth > MAX_FLOW_DEPTH {
-            return Err(());
-        }
-        match self.peek().ok_or(())? {
-            b'{' => self.parse_map(depth + 1),
-            b'[' => self.parse_seq(depth + 1),
-            b'"' => self.parse_double_quoted().map(|_| ()),
-            b'\'' => self.parse_single_quoted().map(|_| ()),
-            _ => self.parse_plain_scalar(),
-        }
-    }
-
-    fn parse_map(&mut self, depth: usize) -> std::result::Result<(), ()> {
-        self.pos += 1;
-        self.skip_ws_and_comments();
-        if self.peek() == Some(b'}') {
-            self.pos += 1;
-            return Ok(());
-        }
-        let mut seen: Vec<&'a str> = Vec::new();
-        loop {
-            let (key, quoted) = self.parse_map_key()?;
-            if key == "mainBranchName" || seen.contains(&key) {
-                return Err(());
-            }
-            seen.push(key);
-            self.skip_ws_and_comments();
-            if self.peek() != Some(b':') {
-                return Err(());
-            }
-            self.pos += 1;
-            if !quoted && !matches!(self.peek(), Some(b' ' | b'\n' | b'{' | b'[')) {
-                return Err(());
-            }
-            self.skip_ws_and_comments();
-            self.parse_value(depth)?;
-            self.skip_ws_and_comments();
-            match self.peek() {
-                Some(b',') => {
-                    self.pos += 1;
-                    self.skip_ws_and_comments();
-                    if self.peek() == Some(b'}') {
-                        return Err(());
-                    }
-                }
-                Some(b'}') => {
-                    self.pos += 1;
-                    return Ok(());
-                }
-                _ => return Err(()),
-            }
-        }
-    }
-
-    fn parse_seq(&mut self, depth: usize) -> std::result::Result<(), ()> {
-        self.pos += 1;
-        self.skip_ws_and_comments();
-        if self.peek() == Some(b']') {
-            self.pos += 1;
-            return Ok(());
-        }
-        loop {
-            self.parse_value(depth)?;
-            self.skip_ws_and_comments();
-            match self.peek() {
-                Some(b',') => {
-                    self.pos += 1;
-                    self.skip_ws_and_comments();
-                    if self.peek() == Some(b']') {
-                        return Err(());
-                    }
-                }
-                Some(b']') => {
-                    self.pos += 1;
-                    return Ok(());
-                }
-                _ => return Err(()),
-            }
-        }
-    }
-
-    fn parse_map_key(&mut self) -> std::result::Result<(&'a str, bool), ()> {
-        match self.peek().ok_or(())? {
-            b'"' => {
-                let key = self.parse_double_quoted()?;
-                if key.contains('\\') {
-                    return Err(());
-                }
-                Ok((key, true))
-            }
-            b'\'' => {
-                let key = self.parse_single_quoted()?;
-                if key.contains("''") {
-                    return Err(());
-                }
-                Ok((key, true))
-            }
-            _ => {
-                let start = self.pos;
-                while let Some(b) = self.peek() {
-                    if b.is_ascii_alphanumeric() || b == b'_' || b == b'-' {
-                        self.pos += 1;
-                    } else {
-                        break;
-                    }
-                }
-                let key = &self.src[start..self.pos];
-                if key.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_') && text_typed(key)
-                {
-                    Ok((key, false))
-                } else {
-                    Err(())
-                }
-            }
-        }
-    }
-
-    fn parse_double_quoted(&mut self) -> std::result::Result<&'a str, ()> {
-        self.pos += 1;
-        let start = self.pos;
-        while let Some(b) = self.peek() {
-            if b == b'\n' {
-                return Err(());
-            }
-            if b == b'\\' {
-                let step = valid_double_escape(self.bytes, self.pos).ok_or(())?;
-                self.pos += step;
-                continue;
-            }
-            if b == b'"' {
-                let text = &self.src[start..self.pos];
-                self.pos += 1;
-                return Ok(text);
-            }
-            self.pos += 1;
-        }
-        Err(())
-    }
-
-    fn parse_single_quoted(&mut self) -> std::result::Result<&'a str, ()> {
-        self.pos += 1;
-        let start = self.pos;
-        while let Some(b) = self.peek() {
-            if b == b'\n' {
-                return Err(());
-            }
-            if b == b'\'' {
-                if self.bytes.get(self.pos + 1) == Some(&b'\'') {
-                    self.pos += 2;
-                    continue;
-                }
-                let text = &self.src[start..self.pos];
-                self.pos += 1;
-                return Ok(text);
-            }
-            self.pos += 1;
-        }
-        Err(())
-    }
-
-    fn parse_plain_scalar(&mut self) -> std::result::Result<(), ()> {
-        let start = self.pos;
-        while let Some(b) = self.peek() {
-            if matches!(b, b' ' | b'\n' | b',' | b'[' | b']' | b'{' | b'}') {
-                break;
-            }
-            self.pos += 1;
-        }
-        let tok = &self.src[start..self.pos];
-        let first = tok.as_bytes().first().copied().ok_or(())?;
-        let dash_ok = first == b'-' && tok.as_bytes().get(1).is_some_and(u8::is_ascii_digit);
-        if (!dash_ok && b"-?:,[]{}#&*!|>'\"%@`".contains(&first)) || tok.ends_with(':') {
-            return Err(());
-        }
-        Ok(())
-    }
-}
-
-/// Whether Mermaid's cleanupText, which turns each `="text"` between a `<word` and the next
-/// `>` into `='text'`, may change line `number`, whether or not a `>` comes. `tag` carries over
-/// lines: `Some` inside a tag, holding the line of a `="` whose `"` has not come.
-fn rewritten(number: usize, line: &str, tag: &mut Option<Option<usize>>) -> bool {
-    let bytes = line.as_bytes();
-    let mut at = 0;
-    while let Some(&byte) = bytes.get(at) {
-        let next = bytes.get(at + 1).copied().unwrap_or_default();
-        match (*tag, byte) {
-            (None, b'<') if next.is_ascii_alphanumeric() || next == b'_' => *tag = Some(None),
-            (Some(_), b'>') => *tag = None,
-            (Some(None), b'=') if next == b'"' => {
-                *tag = Some(Some(number));
-                at += 1;
-            }
-            (Some(Some(_)), b'"') => return true,
-            _ => {}
-        }
-        at += 1;
-    }
-    false
-}
-
-/// Whether js-yaml reads a character in front matter as printable text.
-fn yaml_printable(c: char) -> bool {
-    !c.is_control()
-        && !matches!(
-            c,
-            '\u{85}' | '\u{2028}' | '\u{2029}' | '\u{feff}' | '\u{fffe}' | '\u{ffff}'
-        )
-}
-
-/// A front matter line's key and the text after its `:` (and the spaces after that), or `None`
-/// when the line does not start with a key.
-fn key_value(content: &str) -> Option<(&str, &str)> {
-    let end = content
-        .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '-'))
-        .unwrap_or(content.len());
-    let (key, rest) = content.split_at(end);
-    let rest = rest.strip_prefix(':')?;
-    // A null or boolean word is not a text key, so 2 of them can be one key.
-    (key.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
-        && text_typed(key)
-        && (rest.is_empty() || rest.starts_with(' ')))
-    .then_some((key, rest.trim_start_matches(' ')))
-}
-
-/// A value: `Some(None)` when there is none (at most a comment), `Some(Some(text))` for a plain
-/// scalar or a quoted one without its quotes, or `None` when it is outside the grammar.
-fn scalar(rest: &str) -> Option<Option<&str>> {
-    let comment = |after: &str| after.is_empty() || after.starts_with(" #");
-    match rest.chars().next() {
-        None | Some('#') => Some(None),
-        Some('"') => {
-            let bytes = rest.as_bytes();
-            let mut i = 1;
-            while i < bytes.len() {
-                if bytes[i] == b'\\' {
-                    i += valid_double_escape(bytes, i)?;
-                    continue;
-                }
-                if bytes[i] == b'"' {
-                    return comment(rest[i + 1..].trim_end_matches(' '))
-                        .then_some(Some(&rest[1..i]));
-                }
-                i += 1;
-            }
-            None
-        }
-        Some('\'') => {
-            let bytes = rest.as_bytes();
-            let mut i = 1;
-            while i < bytes.len() {
-                if bytes[i] == b'\'' {
-                    if bytes.get(i + 1) == Some(&b'\'') {
-                        i += 2;
-                        continue;
-                    }
-                    return comment(rest[i + 1..].trim_end_matches(' '))
-                        .then_some(Some(&rest[1..i]));
-                }
-                i += 1;
-            }
-            None
-        }
-        Some(first) => {
-            let text = rest
-                .find(" #")
-                .map_or(rest, |at| rest[..at].trim_end_matches(' '));
-            let dash_ok = first == '-'
-                && rest
-                    .as_bytes()
-                    .get(1)
-                    .is_some_and(|b| !b.is_ascii_whitespace());
-            ((dash_ok || !"-?:,[]{}#&*!|>'\"%@`".contains(first))
-                && !text.contains(": ")
-                && !text.ends_with(':'))
-            .then_some(Some(text))
-        }
-    }
-}
-
-/// Whether a line of a plain scalar over several lines is text js-yaml reads into it: a plain
-/// one-line value (so not a comment) with no ` #`, which would end the scalar.
-fn plain_line(content: &str) -> bool {
-    !content.starts_with(['\'', '"'])
-        && !content.contains(" #")
-        && matches!(scalar(content), Some(Some(_)))
-}
-
-/// A block scalar's header (`|` or `>`, at most one chomping indicator `-` or `+` and one
-/// indentation indicator 1 to 9 in either order, and at most a comment): `Some` with the
-/// indentation indicator, or `None` when the value is not one.
-fn block_scalar(rest: &str) -> Option<Option<usize>> {
-    let header = rest.strip_prefix(['|', '>'])?;
-    let header = header
-        .find(" #")
-        .map_or(header, |at| header[..at].trim_end_matches(' '));
-    let (mut chomp, mut indent) = (false, None);
-    for c in header.chars() {
-        match c {
-            '-' | '+' if !chomp => chomp = true,
-            '1'..='9' if indent.is_none() => indent = Some(c as usize - '0' as usize),
-            _ => return None,
-        }
-    }
-    Some(indent)
-}
-
-/// Whether js-yaml's `JSON_SCHEMA` reads a plain scalar as text: its null, boolean, integer
-/// and float forms are the listed words or start with a digit, `-`, `+` or `.`.
-fn text_typed(plain: &str) -> bool {
-    !plain.starts_with(|c: char| c.is_ascii_digit() || "+-.".contains(c))
-        && ![
-            "~", "null", "Null", "NULL", "true", "True", "TRUE", "false", "False", "FALSE",
-        ]
-        .contains(&plain)
 }

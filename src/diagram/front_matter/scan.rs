@@ -1,0 +1,145 @@
+// Copyright 2026 Ryan Duguid
+// SPDX-License-Identifier: MIT
+
+//! Line-level token and scalar scanners for YAML front matter.
+
+use super::flow::valid_double_escape;
+
+/// Whether Mermaid's cleanupText, which turns each `="text"` between a `<word` and the next
+/// `>` into `='text'`, may change line `number`, whether or not a `>` comes. `tag` carries over
+/// lines: `Some` inside a tag, holding the line of a `="` whose `"` has not come.
+pub(super) fn rewritten(number: usize, line: &str, tag: &mut Option<Option<usize>>) -> bool {
+    let bytes = line.as_bytes();
+    let mut at = 0;
+    while let Some(&byte) = bytes.get(at) {
+        let next = bytes.get(at + 1).copied().unwrap_or_default();
+        match (*tag, byte) {
+            (None, b'<') if next.is_ascii_alphanumeric() || next == b'_' => *tag = Some(None),
+            (Some(_), b'>') => *tag = None,
+            (Some(None), b'=') if next == b'"' => {
+                *tag = Some(Some(number));
+                at += 1;
+            }
+            (Some(Some(_)), b'"') => return true,
+            _ => {}
+        }
+        at += 1;
+    }
+    false
+}
+
+/// Whether js-yaml reads a character in front matter as printable text.
+pub(super) fn yaml_printable(c: char) -> bool {
+    !c.is_control()
+        && !matches!(
+            c,
+            '\u{85}' | '\u{2028}' | '\u{2029}' | '\u{feff}' | '\u{fffe}' | '\u{ffff}'
+        )
+}
+
+/// A front matter line's key and the text after its `:` (and the spaces after that), or `None`
+/// when the line does not start with a key.
+pub(super) fn key_value(content: &str) -> Option<(&str, &str)> {
+    let end = content
+        .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '-'))
+        .unwrap_or(content.len());
+    let (key, rest) = content.split_at(end);
+    let rest = rest.strip_prefix(':')?;
+    // A null or boolean word is not a text key, so 2 of them can be one key.
+    (key.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
+        && text_typed(key)
+        && (rest.is_empty() || rest.starts_with(' ')))
+    .then_some((key, rest.trim_start_matches(' ')))
+}
+
+/// A value: `Some(None)` when there is none (at most a comment), `Some(Some(text))` for a plain
+/// scalar or a quoted one without its quotes, or `None` when it is outside the grammar.
+pub(super) fn scalar(rest: &str) -> Option<Option<&str>> {
+    let comment = |after: &str| after.is_empty() || after.starts_with(" #");
+    match rest.chars().next() {
+        None | Some('#') => Some(None),
+        Some('"') => {
+            let bytes = rest.as_bytes();
+            let mut i = 1;
+            while i < bytes.len() {
+                if bytes[i] == b'\\' {
+                    i += valid_double_escape(bytes, i)?;
+                    continue;
+                }
+                if bytes[i] == b'"' {
+                    return comment(rest[i + 1..].trim_end_matches(' '))
+                        .then_some(Some(&rest[1..i]));
+                }
+                i += 1;
+            }
+            None
+        }
+        Some('\'') => {
+            let bytes = rest.as_bytes();
+            let mut i = 1;
+            while i < bytes.len() {
+                if bytes[i] == b'\'' {
+                    if bytes.get(i + 1) == Some(&b'\'') {
+                        i += 2;
+                        continue;
+                    }
+                    return comment(rest[i + 1..].trim_end_matches(' '))
+                        .then_some(Some(&rest[1..i]));
+                }
+                i += 1;
+            }
+            None
+        }
+        Some(first) => {
+            let text = rest
+                .find(" #")
+                .map_or(rest, |at| rest[..at].trim_end_matches(' '));
+            let dash_ok = first == '-'
+                && rest
+                    .as_bytes()
+                    .get(1)
+                    .is_some_and(|b| !b.is_ascii_whitespace());
+            ((dash_ok || !"-?:,[]{}#&*!|>'\"%@`".contains(first))
+                && !text.contains(": ")
+                && !text.ends_with(':'))
+            .then_some(Some(text))
+        }
+    }
+}
+
+/// Whether a line of a plain scalar over several lines is text js-yaml reads into it: a plain
+/// one-line value (so not a comment) with no ` #`, which would end the scalar.
+pub(super) fn plain_line(content: &str) -> bool {
+    !content.starts_with(['\'', '"'])
+        && !content.contains(" #")
+        && matches!(scalar(content), Some(Some(_)))
+}
+
+/// A block scalar's header (`|` or `>`, at most one chomping indicator `-` or `+` and one
+/// indentation indicator 1 to 9 in either order, and at most a comment): `Some` with the
+/// indentation indicator, or `None` when the value is not one.
+pub(super) fn block_scalar(rest: &str) -> Option<Option<usize>> {
+    let header = rest.strip_prefix(['|', '>'])?;
+    let header = header
+        .find(" #")
+        .map_or(header, |at| header[..at].trim_end_matches(' '));
+    let (mut chomp, mut indent) = (false, None);
+    for c in header.chars() {
+        match c {
+            '-' | '+' if !chomp => chomp = true,
+            '1'..='9' if indent.is_none() => indent = Some(c as usize - '0' as usize),
+            _ => return None,
+        }
+    }
+    Some(indent)
+}
+
+/// Whether js-yaml's `JSON_SCHEMA` reads a plain scalar as text: its null, boolean, integer
+/// and float forms are the listed words or start with a digit, `-`, `+` or `.`.
+pub(super) fn text_typed(plain: &str) -> bool {
+    !plain.starts_with(|c: char| c.is_ascii_digit() || "+-.".contains(c))
+        && ![
+            "~", "null", "Null", "NULL", "true", "True", "TRUE", "false", "False", "FALSE",
+        ]
+        .contains(&plain)
+}

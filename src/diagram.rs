@@ -565,7 +565,7 @@ pub(super) fn with_front_title(source: &str, render: Render) -> Result<crate::Fr
         return Ok(frame);
     }
     let mut front_title = None;
-    mermaid_lines_with(
+    let _ = mermaid_lines_with(
         source,
         |_, path, value| {
             if path == ["title"] {
@@ -574,7 +574,7 @@ pub(super) fn with_front_title(source: &str, render: Render) -> Result<crate::Fr
             Ok(())
         },
         |_, _| Ok(()),
-    )?;
+    );
     prepend_title(frame, front_title, None, "diagram")
 }
 
