@@ -175,40 +175,48 @@ impl Reader {
         }
         if let Some(rest) = stmt.strip_prefix("actor ") {
             let (clean, stereo) = strip_suffixes(rest);
-            let (id, label) = parse_id_and_label(number, clean)?;
             let tag = stereo.unwrap_or_else(|| "actor".into());
-            self.upsert_node(number, &id, &label, Some(&tag))?;
+            self.upsert_node(number, clean, Some(&tag))?;
             return Ok(());
         }
         if self.try_edge(number, stmt)? {
             return Ok(());
         }
         let (clean, stereo) = strip_suffixes(stmt);
-        let (id, label) = parse_id_and_label(number, clean)?;
-        self.upsert_node(number, &id, &label, stereo.as_deref())?;
+        self.upsert_node(number, clean, stereo.as_deref())?;
         Ok(())
     }
 
-    fn upsert_node(
-        &mut self,
-        number: usize,
-        id: &str,
-        label: &str,
-        stereo: Option<&str>,
-    ) -> Result<usize> {
+    fn upsert_node(&mut self, number: usize, raw: &str, stereo: Option<&str>) -> Result<usize> {
+        let (id, label) = parse_id_and_label(number, raw)?;
         if id.is_empty() || label.is_empty() {
             return Err(format!("Line {number}: usecase node name cannot be empty"));
+        }
+        if raw.trim() == id
+            && let Some((idx, label_row)) = self.ids.get_mut(&id)
+        {
+            // Only named again: the label stays, and so does what this mention does not give.
+            let header = &mut self.nodes[*idx].sections[0];
+            if let Some(tag) = stereo {
+                header.splice(..*label_row, [format!("<<{tag}>>")]);
+                *label_row = 1;
+            }
+            if let Some(boundary) = self.boundaries.last() {
+                header.truncate(*label_row + 1);
+                header.push(format!("[{boundary}]"));
+            }
+            return Ok(*idx);
         }
         let mut header = Vec::new();
         if let Some(tag) = stereo {
             header.push(format!("<<{tag}>>"));
         }
         let row = header.len();
-        header.push(label.to_string());
+        header.push(label);
         if let Some(boundary) = self.boundaries.last() {
             header.push(format!("[{boundary}]"));
         }
-        if let Some((idx, label_row)) = self.ids.get_mut(id) {
+        if let Some((idx, label_row)) = self.ids.get_mut(&id) {
             self.nodes[*idx].sections[0] = header;
             *label_row = row;
             return Ok(*idx);
@@ -219,7 +227,7 @@ impl Reader {
             ));
         }
         let idx = self.nodes.len();
-        self.ids.insert(id.to_string(), (idx, row));
+        self.ids.insert(id, (idx, row));
         self.nodes.push(BoxNode {
             sections: vec![header],
             self_loop: None,
@@ -240,7 +248,7 @@ impl Reader {
             }
             return Ok(idx);
         }
-        self.upsert_node(number, &id, &label, None)
+        self.upsert_node(number, raw, None)
     }
 
     fn try_edge(&mut self, number: usize, stmt: &str) -> Result<bool> {

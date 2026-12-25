@@ -107,3 +107,69 @@ fn a_diagram_that_fits_a_width_also_fits_every_wider_one() {
         );
     }
 }
+
+#[test]
+fn a_use_case_named_again_keeps_its_label() {
+    let labelled = "usecase\nCheckout(\"Place order\") <<main>>\n";
+    let shop = "systemBoundary Shop\nCheckout\nend\n";
+    let bounded = draw(&format!("{labelled}{shop}"));
+    for text in ["<<main>>", "Place order", "[Shop]"] {
+        assert!(bounded.contains(text), "{bounded}");
+    }
+    // Named once more outside a boundary, nothing changes.
+    assert_eq!(draw(&format!("{labelled}Checkout")), draw(labelled));
+    assert_eq!(draw(&format!("{labelled}{shop}Checkout")), bounded);
+    // A stereotype given later is added, or replaces the old one.
+    let tagged = draw("usecase\nCheckout(\"Place order\") <<core>>");
+    assert_eq!(draw(&format!("{labelled}Checkout <<core>>")), tagged);
+    let untagged = "usecase\nCheckout(\"Place order\")\nCheckout <<core>>";
+    assert_eq!(draw(untagged), tagged);
+    let later = "usecase\nCheckout(\"Place order\")\nCheckout <<main>>\n";
+    assert_eq!(draw(&format!("{later}{shop}")), bounded);
+    let actor = "usecase\nactor C(\"Big customer\")\n";
+    assert_eq!(draw(&format!("{actor}actor C")), draw(actor));
+    // A new label still replaces the old one, even when it is the name itself.
+    for label in ["Pay", "Checkout"] {
+        let renamed = draw(&format!("{labelled}Checkout(\"{label}\")"));
+        assert!(renamed.contains(label) && !renamed.contains("Place order"));
+    }
+}
+
+#[test]
+fn packet_fields_that_share_a_bit_are_refused() {
+    let packet = |fields: &str| mermaid(&format!("packet\n{fields}"));
+    for (fields, ranges) in [
+        ("0-7: a\n4-11: b", "0-7 and 4-11"),
+        ("0-7: a\n7: b", "0-7 and 7-7"),
+        ("8-15: a\n0-8: b", "0-8 and 8-15"),
+        ("3: a\n3: b", "3-3 and 3-3"),
+    ] {
+        assert_eq!(
+            packet(fields).unwrap_err(),
+            format!("The packet fields at bits {ranges} overlap")
+        );
+    }
+    // Fields may still leave a gap or come in any order.
+    assert_eq!(packet("0-7: a\n8: b"), packet("8: b\n0-7: a"));
+    assert!(packet("0-7: a\n12-15: b").is_ok());
+}
+
+#[test]
+fn a_treemap_value_may_follow_a_comma() {
+    assert_eq!(
+        draw("treemap\n\"Eng\", 60\n\"Ops\": 40"),
+        draw("treemap\n\"Eng\": 60\n\"Ops\": 40")
+    );
+}
+
+#[test]
+fn dots_before_a_dotted_links_end_belong_to_the_link() {
+    assert_eq!(
+        draw("graph LR\nA -. text ..-> B"),
+        draw("graph LR\nA -..->|text| B")
+    );
+    assert_eq!(
+        draw("graph LR\nA -. wait... .-> B"),
+        draw("graph LR\nA -.->|wait...| B")
+    );
+}

@@ -919,7 +919,11 @@ fn text_link(c: &mut Cursor, kind: u8, column: usize) -> Result<(Option<String>,
     let text = match read_quoted(c, &[mark], false, unclosed)? {
         Some(quoted) => quoted,
         None => {
-            let end = c.rest().find(mark).ok_or_else(|| unclosed(c))?;
+            let mut end = c.rest().find(mark).ok_or_else(|| unclosed(c))?;
+            if kind == b'.' {
+                // `..->` is a longer link, not text ending in a dot.
+                end = c.rest()[..end].trim_end_matches('.').len();
+            }
             let plain = c.rest()[..end].trim().to_string();
             c.at += end;
             plain

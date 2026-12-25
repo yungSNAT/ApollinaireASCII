@@ -95,6 +95,16 @@ pub(super) fn packet_fitted(source: &str, max_width: Option<usize>) -> Result<Fr
     if fields.is_empty() {
         return Err("A packet diagram needs at least one bit field".into());
     }
+    let mut ranges: Vec<_> = fields.iter().map(|f| (f.start, f.end)).collect();
+    ranges.sort_unstable();
+    for pair in ranges.windows(2) {
+        let [(a, b), (c, d)] = [pair[0], pair[1]];
+        if c <= b {
+            return Err(format!(
+                "The packet fields at bits {a}-{b} and {c}-{d} overlap"
+            ));
+        }
+    }
     draw(title.as_deref(), &fields, max_width)
 }
 

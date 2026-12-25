@@ -86,7 +86,7 @@ fn parse_entry(number: usize, text: &str) -> Result<(String, Option<f64>)> {
         };
         let label = &rest[..end];
         let tail = rest[end + 1..].trim();
-        if let Some(num_str) = tail.strip_prefix(':') {
+        if let Some(num_str) = tail.strip_prefix([':', ',']) {
             (label, Some(parse_weight(number, num_str.trim())?))
         } else {
             (label, None)
