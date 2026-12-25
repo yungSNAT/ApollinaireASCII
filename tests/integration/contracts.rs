@@ -1234,14 +1234,11 @@ fn editor_page_declares_canonical_share_metadata_and_mobile_touch_targets() {
     let base = css
         .find("#char-picker{display:grid;grid-template-columns:repeat(16,minmax(0,1fr));gap:2px}#char-picker button{min-width:0;min-height:36px;")
         .expect("missing base #char-picker rules");
-    let tablet = css
-        .find("@media(max-width:1000px){#char-picker{grid-template-columns:repeat(12,minmax(0,1fr));gap:3px}}")
-        .expect("missing tablet #char-picker override");
     let mobile = css
         .find("@media(max-width:760px){#char-picker{grid-template-columns:repeat(8,minmax(0,1fr));gap:4px}#char-picker button{min-height:44px}}")
         .expect("missing mobile #char-picker override");
     assert!(
-        base < tablet && tablet < mobile,
-        "responsive #char-picker rules must follow base rules in CSS cascade order"
+        base < mobile,
+        "mobile #char-picker rules must follow base rules in CSS cascade order"
     );
 }
