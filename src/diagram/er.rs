@@ -38,7 +38,7 @@ const RIGHT_CARDS: &[&str] = &["||", "o|", "|o", "|{", "}|", "o{", "}o"];
 /// # Ok::<(), String>(())
 /// ```
 pub fn er_diagram(source: &str) -> Result<Frame> {
-    er_diagram_fitted(source, None)
+    super::with_front_title(source, er_diagram_fitted)
 }
 
 pub(super) fn er_diagram_fitted(source: &str, max_width: Option<usize>) -> Result<Frame> {

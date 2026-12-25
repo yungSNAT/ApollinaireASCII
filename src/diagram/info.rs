@@ -18,7 +18,7 @@ use crate::{Frame, Result};
 /// # Ok::<(), String>(())
 /// ```
 pub fn info(source: &str) -> Result<Frame> {
-    info_fitted(source, None)
+    super::with_front_title(source, info_fitted)
 }
 
 pub(super) fn info_fitted(source: &str, max_width: Option<usize>) -> Result<Frame> {

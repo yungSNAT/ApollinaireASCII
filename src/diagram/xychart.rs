@@ -10,7 +10,7 @@ const BAR_WIDTH: usize = 30;
 
 /// Draw a Mermaid `xychart-beta` diagram in printable ASCII.
 pub fn xy_chart(source: &str) -> Result<Frame> {
-    xychart_fitted(source, None)
+    super::with_front_title(source, xychart_fitted)
 }
 
 pub(super) fn xychart_fitted(source: &str, max_width: Option<usize>) -> Result<Frame> {

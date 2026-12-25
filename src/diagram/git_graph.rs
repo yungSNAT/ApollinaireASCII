@@ -56,7 +56,7 @@ const MAX_BRANCHES: usize = MAX_WIDTH / LANE;
 /// # Ok::<(), String>(())
 /// ```
 pub fn git_graph(source: &str) -> Result<Frame> {
-    git_graph_fitted(source, None)
+    super::with_front_title(source, git_graph_fitted)
 }
 
 pub(super) fn git_graph_fitted(source: &str, max_width: Option<usize>) -> Result<Frame> {

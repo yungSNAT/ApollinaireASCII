@@ -1,7 +1,8 @@
 // Copyright 2026 Ryan Duguid
 // SPDX-License-Identifier: MIT
 
-//! Parser for Mermaid `architecture-beta` statements, groups, services, junctions and edges.
+//! Parser for Mermaid `architecture` (`architecture-beta`) statements, groups, services,
+//! junctions and edges.
 
 use super::super::grid::{Cursor, EndMark, MermaidScanner, Side, decode_text};
 use super::super::mermaid_lines;
@@ -30,9 +31,14 @@ pub(super) fn parse_with_ids(source: &str) -> Result<(ArchDoc, HashMap<String, E
         if header_line.is_none() {
             let rest = line
                 .strip_prefix("architecture-beta")
-                .ok_or_else(|| format!("Line {number}: expected architecture-beta"))?;
+                .or_else(|| line.strip_prefix("architecture"))
+                .ok_or_else(|| {
+                    format!("Line {number}: expected architecture-beta or architecture")
+                })?;
             if !rest.is_empty() && !rest.starts_with([' ', '\t']) {
-                return Err(format!("Line {number}: expected architecture-beta"));
+                return Err(format!(
+                    "Line {number}: expected architecture-beta or architecture"
+                ));
             }
             header_line = Some(number);
             let rest = rest.trim();

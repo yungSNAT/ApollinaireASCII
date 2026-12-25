@@ -2353,7 +2353,7 @@ fn diagram_capabilities_lists_the_dispatched_families_without_reading_input() {
         ("journey", &["journey"], "  section Morning\n  Make tea: 5: Me"),
         ("mindmap", &["mindmap"], "  root"),
         ("block", &["block", "block-beta"], "  a"),
-        ("architecture", &["architecture-beta"], "  service api[API]"),
+        ("architecture", &["architecture-beta", "architecture"], "  service api[API]"),
         ("quadrant", &["quadrantChart"], "  Item A: [0.2, 0.8]"),
         ("xychart", &["xychart-beta", "xychart"], "  x-axis [A, B]\n  bar [10, 20]"),
         ("kanban", &["kanban"], "  todo[Todo]\n    t1[Write tests]"),

@@ -24,7 +24,7 @@ const MAX_REGIONS: usize = 64;
 /// # Ok::<(), String>(())
 /// ```
 pub fn venn(source: &str) -> Result<Frame> {
-    venn_fitted(source, None)
+    super::with_front_title(source, venn_fitted)
 }
 
 pub(super) fn venn_fitted(source: &str, max_width: Option<usize>) -> Result<Frame> {
