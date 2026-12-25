@@ -30,7 +30,7 @@ use crate::{Frame, Result};
 /// # Ok::<(), String>(())
 /// ```
 pub fn agentflow(source: &str) -> Result<Frame> {
-    agentflow_fitted(source, None)
+    super::with_front_title(source, agentflow_fitted)
 }
 
 pub(super) fn agentflow_fitted(source: &str, max_width: Option<usize>) -> Result<Frame> {

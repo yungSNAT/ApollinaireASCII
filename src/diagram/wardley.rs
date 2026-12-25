@@ -33,7 +33,7 @@ const MARKERS: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
 /// # Ok::<(), String>(())
 /// ```
 pub fn wardley(source: &str) -> Result<Frame> {
-    wardley_fitted(source, None)
+    super::with_front_title(source, wardley_fitted)
 }
 
 pub(super) fn wardley_fitted(source: &str, max_width: Option<usize>) -> Result<Frame> {

@@ -22,7 +22,7 @@ const MAX_NESTING: usize = 64;
 /// # Ok::<(), String>(())
 /// ```
 pub fn tree_view(source: &str) -> Result<Frame> {
-    tree_view_fitted(source, None)
+    super::with_front_title(source, tree_view_fitted)
 }
 
 pub(super) fn tree_view_fitted(source: &str, max_width: Option<usize>) -> Result<Frame> {

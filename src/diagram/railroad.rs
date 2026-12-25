@@ -30,7 +30,7 @@ const MAX_NODES: usize = 512;
 /// # Ok::<(), String>(())
 /// ```
 pub fn railroad(source: &str) -> Result<Frame> {
-    railroad_fitted(source, None)
+    super::with_front_title(source, railroad_fitted)
 }
 
 pub(super) fn railroad_fitted(source: &str, max_width: Option<usize>) -> Result<Frame> {
