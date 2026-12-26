@@ -4,7 +4,7 @@
 //! Mermaid pie charts (`pie`) drawn as one proportional bar per slice; see [`pie`].
 
 use super::decode;
-use super::graph::wrap_lines;
+use super::graph::{too_tall, wrap_lines_checked};
 use crate::{Frame, MAX_HEIGHT, MAX_INPUT_BYTES, MAX_WIDTH, Result};
 
 /// Columns of a bar standing for the whole pie.
@@ -241,20 +241,6 @@ fn without_comment(text: &str) -> &str {
     text.split_once("%%").map_or(text, |(before, _)| before)
 }
 
-fn too_tall() -> String {
-    format!("The pie chart needs more than {MAX_HEIGHT} rows; a drawing has at most {MAX_HEIGHT}")
-}
-
-/// `text` wrapped to `width`; refused, before any row is made, when it needs more rows than a
-/// drawing has.
-fn wrapped(text: &str, width: usize) -> Result<Vec<String>> {
-    let filled = text.bytes().filter(|&b| b != b' ').count();
-    if filled.div_ceil(width) > MAX_HEIGHT {
-        return Err(too_tall());
-    }
-    Ok(wrap_lines(text, width))
-}
-
 fn draw(reader: &Reader, max_width: Option<usize>) -> Result<Frame> {
     if max_width.is_some_and(|width| width < AFTER_LABEL + 2) {
         return Err(format!(
@@ -285,7 +271,7 @@ fn draw(reader: &Reader, max_width: Option<usize>) -> Result<Frame> {
 
     let mut lines: Vec<String> = Vec::new();
     if let Some(title) = &reader.title {
-        lines.extend(wrapped(title, width)?);
+        lines.extend(wrap_lines_checked(title, width, "pie chart")?);
         lines.push(String::new());
     }
     for (slice, label) in reader.slices.iter().zip(&labels) {
@@ -306,9 +292,12 @@ fn draw(reader: &Reader, max_width: Option<usize>) -> Result<Frame> {
             ".".repeat(bar - filled)
         );
         if lines.len() > MAX_HEIGHT {
-            return Err(too_tall());
+            return Err(too_tall("pie chart"));
         }
-        for (row, part) in wrapped(label, label_width)?.into_iter().enumerate() {
+        for (row, part) in wrap_lines_checked(label, label_width, "pie chart")?
+            .into_iter()
+            .enumerate()
+        {
             if row == 0 {
                 lines.push(format!("{part:<label_width$} {drawn}"));
             } else {

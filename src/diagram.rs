@@ -167,7 +167,7 @@ pub struct BestEffort {
 }
 
 /// Opt-in best-effort streaming prefix renderer: tries strict [`mermaid_fitted`] first,
-/// then trims trailing incomplete lines (up to 256 steps) until the longest valid prefix
+/// then trims trailing incomplete lines (up to 64 steps) until the longest valid prefix
 /// renders, returning structured [`ParseWarning`] diagnostics.
 pub fn mermaid_best_effort(source: &str, max_width: Option<usize>) -> Result<BestEffort> {
     match mermaid_fitted(source, max_width) {

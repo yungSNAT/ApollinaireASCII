@@ -42,26 +42,14 @@ pub(super) fn kanban_fitted(source: &str, max_width: Option<usize>) -> Result<Fr
             if label.is_empty() {
                 return Err(format!("Line {number}: empty kanban entry"));
             }
-            match col_indent {
-                None => {
-                    col_indent = Some(indent);
-                    columns.push(Column {
-                        title: label,
-                        cards: Vec::new(),
-                    });
-                }
-                Some(base) if indent <= base => {
-                    col_indent = Some(indent);
-                    columns.push(Column {
-                        title: label,
-                        cards: Vec::new(),
-                    });
-                }
-                Some(_) => {
-                    if let Some(col) = columns.last_mut() {
-                        col.cards.push(label);
-                    }
-                }
+            if col_indent.is_none_or(|base| indent <= base) {
+                col_indent = Some(indent);
+                columns.push(Column {
+                    title: label,
+                    cards: Vec::new(),
+                });
+            } else if let Some(col) = columns.last_mut() {
+                col.cards.push(label);
             }
             Ok(())
         },
@@ -258,6 +246,20 @@ kanban
         let text = frame.text();
         assert!(text.contains("Alpha"));
         assert!(text.contains("Beta"));
+    }
+
+    #[test]
+    fn outdented_heading_starts_a_new_column() {
+        let src = "kanban\n    a[Alpha]\n      c1[First]\n  b[Beta]\n    c2[Second]";
+        let frame = kanban(src).expect("valid outdented kanban columns");
+        let text = frame.text();
+        let header = text
+            .lines()
+            .find(|l| l.contains("Alpha"))
+            .expect("Alpha column header");
+        assert!(header.contains("Beta"));
+        assert!(text.contains("First") && text.contains("Second"));
+        assert!(!text.contains("(empty)"));
     }
 
     #[test]
