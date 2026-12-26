@@ -460,6 +460,7 @@ impl Reader {
             {
                 return Err(format!("Line {number}: {OPEN_DIRECTIVE}"));
             }
+            self.after_ws = false;
             return Ok(());
         }
         if self.in_block {

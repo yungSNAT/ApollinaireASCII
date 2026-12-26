@@ -988,8 +988,9 @@ fn directives_before_gantt_and_after_comments_follow_mermaid() {
         // a truly empty line before ` %%{}%%` leaves 1 space; `%%{!` and `%% ... }` inside
         // `accDescr {` stay comments/text without closing the block.
         "gantt\n%%{}%%\n %%{}%%\n\n %%{}%%\n  accDescr {\n  %%{!\n  %% note with }\n  still in block\n  }\n  T :2026-01-01, 1d",
-        // A real statement clears a preceding whitespace-only line before `%%{}%%`.
+        // A real statement or ordinary comment clears a preceding whitespace-only line before `%%{}%%`.
         "gantt\n  \n  T :2026-01-01, 1d\n %%{}%%",
+        "gantt\n \n%% note\n%%{}%%\n  T :2026-01-01, 1d",
         // 2 `init` directives merge into an object, and `INIT`/`WRAP` do not match Mermaid's
         // case-sensitive `detectInit` / `wrap` checks.
         "gantt\n  %%{init: foo}%%\n  %%{init: {}}%%\n  %%{wrap}%%\n  T :2026-01-01, 1d",
