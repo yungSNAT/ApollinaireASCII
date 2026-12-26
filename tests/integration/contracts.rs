@@ -1302,3 +1302,51 @@ fn served_pages_name_an_icon() {
     let player = export::html(&Animation::still(Frame::from_text("a").unwrap()));
     assert!(player.contains(icon), "HTML player");
 }
+
+#[test]
+fn editor_page_declares_canonical_share_metadata_and_mobile_touch_targets() {
+    let html = include_str!("../../web/index.html");
+    for required in [
+        r#"<link rel="canonical" href="https://yungsnat.github.io/ApollinaireASCII/">"#,
+        r#"<meta property="og:type" content="website">"#,
+        r#"<meta property="og:url" content="https://yungsnat.github.io/ApollinaireASCII/">"#,
+        r#"<meta property="og:title" content="ApollinaireASCII | Art made of characters">"#,
+        r#"<meta property="og:description" content="Make static ASCII art, block letters and animated ASCII. Edit and export real, selectable text.">"#,
+        r#"<meta property="og:image" content="https://yungsnat.github.io/ApollinaireASCII/share.png">"#,
+        r#"<meta property="og:image:width" content="1200">"#,
+        r#"<meta property="og:image:height" content="630">"#,
+        r#"<meta property="og:image:alt" content="ApollinaireASCII: Static art, lettering and animation in real ASCII text.">"#,
+        r#"<meta name="twitter:card" content="summary_large_image">"#,
+        r#"<meta name="twitter:title" content="ApollinaireASCII | Art made of characters">"#,
+        r#"<meta name="twitter:description" content="Make static ASCII art, block letters and animated ASCII. Edit and export real, selectable text.">"#,
+        r#"<meta name="twitter:image" content="https://yungsnat.github.io/ApollinaireASCII/share.png">"#,
+        r#"<meta name="twitter:image:alt" content="ApollinaireASCII: Static art, lettering and animation in real ASCII text.">"#,
+    ] {
+        assert!(html.contains(required), "missing {required}");
+    }
+    let png = include_bytes!("../../web/share.png");
+    assert!(png.len() >= 24, "truncated PNG");
+    assert!(png.starts_with(b"\x89PNG\r\n\x1a\n"), "invalid PNG header");
+    assert_eq!(&png[12..16], b"IHDR", "missing PNG IHDR chunk");
+    let width = u32::from_be_bytes(png[16..20].try_into().unwrap());
+    let height = u32::from_be_bytes(png[20..24].try_into().unwrap());
+    assert_eq!((width, height), (1200, 630));
+
+    let css = include_str!("../../web/style.css");
+    assert!(css.contains(".check input{width:24px;height:24px;"));
+    assert!(
+        css.contains(
+            ".masthead a,footer a{display:inline-flex;align-items:center;min-height:44px}"
+        )
+    );
+    let base = css
+        .find("#char-picker{display:grid;grid-template-columns:repeat(16,minmax(0,1fr));gap:2px}#char-picker button{min-width:0;min-height:36px;")
+        .expect("missing base #char-picker rules");
+    let mobile = css
+        .find("@media(max-width:760px){#char-picker{grid-template-columns:repeat(8,minmax(0,1fr));gap:4px}#char-picker button{min-height:44px}}")
+        .expect("missing mobile #char-picker override");
+    assert!(
+        base < mobile,
+        "mobile #char-picker rules must follow base rules in CSS cascade order"
+    );
+}

@@ -20,6 +20,7 @@ const FAMILIES: &[&str] = &[
     "mindmap\n  root",
     "block\n  A",
     "architecture-beta\n  service a[A]",
+    "architecture\n  service a[A]",
 ];
 
 /// Front matter as Mermaid's own test fixtures write it: a description (here with a byte outside
@@ -64,21 +65,65 @@ fn front_matter_is_refused_when_unclosed_titled_or_not_first() {
             "The front matter opened on line 1 is not closed",
         ),
         (
-            "---\ntitle: Pets\n---\npie\n  \"a\" : 1",
-            "Line 2: a title in front matter is not drawn",
-        ),
-        (
             "---\n\"title\" : Pets\n---\npie\n  \"a\" : 1",
             "Line 2: front matter is read only as block key: value lines",
         ),
-        // A top-level flow mapping is not read; a title less indented than the opening is one.
+        // A top-level flow mapping is not read; non-ASCII or empty titles are refused.
         (
             "---\n{title: Pets}\n---\npie\n  \"a\" : 1",
             "Line 2: front matter is read only as block key: value lines",
         ),
         (
-            "  ---\ntitle: Pets\n  ---\npie\n  \"a\" : 1",
-            "Line 2: a title in front matter is not drawn",
+            "---\ntitle: Caf\u{e9}\n---\npie\n  \"a\" : 1",
+            "Line 2: title in front matter must be a single-line printable ASCII string",
+        ),
+        (
+            "---\ntitle: \"\"\n---\npie\n  \"a\" : 1",
+            "Line 2: title in front matter must be a single-line printable ASCII string",
+        ),
+        (
+            "---\ntitle: \"   \"\n---\npie\n  \"a\" : 1",
+            "Line 2: title in front matter must be a single-line printable ASCII string",
+        ),
+        (
+            "---\ntitle: \"Pets\u{a0}\"\n---\npie\n  \"a\" : 1",
+            "Line 2: title in front matter must be a single-line printable ASCII string",
+        ),
+        (
+            "---\ntitle: \"\u{2003}Pets\"\n---\npie\n  \"a\" : 1",
+            "Line 2: title in front matter must be a single-line printable ASCII string",
+        ),
+        (
+            "---\ntitle: \"a\\nb\"\n---\npie\n  \"a\" : 1",
+            "Line 2: title in front matter must be a single-line printable ASCII string",
+        ),
+        (
+            "---\ntitle: 'it''s'\n---\npie\n  \"a\" : 1",
+            "Line 2: title in front matter must be a single-line printable ASCII string",
+        ),
+        (
+            "---\ntitle: null\n---\npie\n  \"a\" : 1",
+            "Line 2: title in front matter must be a single-line printable ASCII string",
+        ),
+        (
+            "---\ntitle: ~\n---\npie\n  \"a\" : 1",
+            "Line 2: title in front matter must be a single-line printable ASCII string",
+        ),
+        (
+            "---\ntitle: true\n---\npie\n  \"a\" : 1",
+            "Line 2: title in front matter must be a single-line printable ASCII string",
+        ),
+        (
+            "---\ntitle: 1.0\n---\npie\n  \"a\" : 1",
+            "Line 2: title in front matter must be a single-line printable ASCII string",
+        ),
+        (
+            "---\ntitle: 0x10\n---\npie\n  \"a\" : 1",
+            "Line 2: title in front matter must be a single-line printable ASCII string",
+        ),
+        (
+            "---\ntitle: -5\n---\npie\n  \"a\" : 1",
+            "Line 2: title in front matter must be a single-line printable ASCII string",
         ),
         // Any other form that may name a title is outside the grammar.
         (
@@ -113,6 +158,35 @@ fn front_matter_is_refused_when_unclosed_titled_or_not_first() {
     ] {
         assert_eq!(mermaid(source).unwrap_err(), error, "{source:?}");
     }
+    // A top-level title in front matter is printed above the diagram in both mermaid() and direct
+    // family entry points; quoted titles preserve spaces and string-typed values.
+    let titled_src = "---\ntitle: Pets\n---\npie\n  \"a\" : 1";
+    let titled = mermaid(titled_src).unwrap().text();
+    assert_eq!(titled.lines().next().map(str::trim_end), Some("Pets"));
+    assert_eq!(
+        apollinaire_ascii::diagram::pie(titled_src).unwrap().text(),
+        titled
+    );
+    assert_eq!(
+        mermaid("  ---\n  title: \"Pets\"\n  ---\npie\n  \"a\" : 1")
+            .unwrap()
+            .text(),
+        titled
+    );
+    let quoted_num = mermaid("---\ntitle: \"1.0\"\n---\npie\n  \"a\" : 1")
+        .unwrap()
+        .text();
+    assert_eq!(quoted_num.lines().next().map(str::trim_end), Some("1.0"));
+    let spaced = mermaid("---\ntitle: \" Pets \"\n---\npie\n  \"a\" : 1")
+        .unwrap()
+        .text();
+    assert!(spaced.lines().next().unwrap().starts_with(" Pets "));
+    let with_inner = mermaid("---\ntitle: Front\n---\npie title Inner\n  \"a\" : 1")
+        .unwrap()
+        .text();
+    let mut rows = with_inner.lines().map(str::trim_end);
+    assert_eq!(rows.next(), Some("Front"));
+    assert_eq!(rows.next(), Some("Inner"));
     // A nested title is a setting, and a family's own title statement still draws.
     let nested = "---\nconfig:\n  title: x\n---\npie title Pets\n  \"a\" : 1";
     assert_eq!(
@@ -182,7 +256,7 @@ fn front_matter_names_the_main_branch_of_a_git_graph_as_a_directive_does() {
 const NOT_READ: &str = "front matter is read only as block key: value lines";
 const OWN_LINE: &str = "mainBranchName is read only on its own line under config: and gitGraph:";
 const PLAIN: &str = "mainBranchName is read only as a plain or quoted name on its line";
-const TITLE: &str = "a title in front matter is not drawn";
+const TITLE: &str = "title in front matter must be a single-line printable ASCII string";
 const REPEAT: &str = "a key repeated in front matter is not YAML";
 
 /// The front matter grammar `front_matter` in `src/diagram.rs` states, in 2 parts: forms it
@@ -302,6 +376,20 @@ fn front_matter_is_read_only_in_its_grammar() {
         (format!("note: >\n  1 < 2 x=\"y\" > z\n{}", block("trunk")), "trunk"),
         (format!("note: >\n  <a b=c d\"e\"> f\n{}", block("trunk")), "trunk"),
         ("# <a\nconfig:\n  gitGraph:\n    mainBranchName: \"x\" # >".into(), "x"),
+        // Deeper config nesting, sequences, flow collections, negative numbers and escaped quotes
+        // on unused settings are read past without breaking gitGraph extraction.
+        (
+            "config:\n  themeVariables:\n    xyChart:\n      backgroundColor: \"#fff\"\n  palette:\n    - \"#ff0000\"\n    - \"#00ff00\"\n  padding: -5\n  xAxis: [Jan, Feb, Mar]\n  options: { showBits: true }\n  gitGraph:\n    mainBranchName: trunk"
+                .to_string(),
+            "trunk",
+        ),
+        (
+            format!(
+                "description: \"a \\\"b\\\"\"\nnote: 'it''s'\nmeta: {{ theme: dark }}\nconfig2:\n  multi: [\n    1,\n    2\n  ]\n{}",
+                block("trunk")
+            ),
+            "trunk",
+        ),
     ];
     let refused: Vec<(String, usize, &str)> = vec![
         // Round 8 and round 9 inputs, verbatim (the reviewer's c01 to c19, c22, c24 and c30).
@@ -377,16 +465,60 @@ fn front_matter_is_read_only_in_its_grammar() {
         ),
         ("d: &a mainBranchName".into(), 2, NOT_READ),
         (under("    \"mainBranch\\u004eame\": trunk"), 4, NOT_READ),
-        // A top-level title, and other lines outside the grammar.
-        ("title: Pets".into(), 2, TITLE),
+        // Other lines outside the grammar.
         ("config:\n  look: a: b".into(), 3, NOT_READ),
-        ("description: \"a \\\"b\\\"\"".into(), 2, NOT_READ),
         ("config:\n  <<: {theme: dark}".into(), 3, NOT_READ),
         ("config :\n  look: x".into(), 2, NOT_READ),
         ("1st: x".into(), 2, NOT_READ),
         ("a: 1\n  b: 2".into(), 3, NOT_READ),
         ("  a: 1\nb: 2".into(), 3, NOT_READ),
-        ("config:\n  a:\n    b:\n      c: 1".into(), 5, NOT_READ),
+        (
+            "config: {\n  gitGraph: { mainBranchName: trunk }\n}".into(),
+            2,
+            NOT_READ,
+        ),
+        ("config: { theme: dark }".into(), 2, NOT_READ),
+        ("meta: { a: [1} ]".into(), 2, NOT_READ),
+        ("meta: { a: 1 } extra".into(), 2, NOT_READ),
+        ("meta: { a: !!map {} }".into(), 2, NOT_READ),
+        ("meta: { a: &x 1 }".into(), 2, NOT_READ),
+        ("meta: { a: *x }".into(), 2, NOT_READ),
+        ("meta: { a: b: c }".into(), 2, NOT_READ),
+        ("meta: { a: 1, a: 2 }".into(), 2, NOT_READ),
+        ("meta: [1 2]".into(), 2, NOT_READ),
+        ("meta: \"\\q\"".into(), 2, NOT_READ),
+        ("meta: \"\\uZZZZ\"".into(), 2, NOT_READ),
+        ("meta: { mainBranchName: trunk }".into(), 2, NOT_READ),
+        (
+            "config:\n  x: { mainBranchName: trunk }".into(),
+            3,
+            NOT_READ,
+        ),
+        ("items:\n  - mainBranchName: trunk".into(), 3, OWN_LINE),
+        ("items:\n  - a\n    b: 1".into(), 4, NOT_READ),
+        ("items:\n  - a: 1\n    a: 2".into(), 4, REPEAT),
+        (
+            "config:\n  gitGraph:\n    nested:\n      deep: [1, 2]".into(),
+            5,
+            NOT_READ,
+        ),
+        (
+            "config:\n  meta: [\n    1\n... # end\n  ]".into(),
+            5,
+            NOT_READ,
+        ),
+        (
+            "config:\n  meta: [\n    1\n--- # start\n  ]".into(),
+            5,
+            NOT_READ,
+        ),
+        ("config:\n  meta: {\n    a: 1\n}".into(), 5, NOT_READ),
+        (
+            format!("items:\n  - \"x\n{}\n  y: \"", block("trunk")),
+            3,
+            NOT_READ,
+        ),
+        ("config:\n  unclosed: [1, 2".into(), 3, NOT_READ),
         (block("tr\n      unk"), 5, NOT_READ),
         ("a: 1\t".into(), 2, NOT_READ),
         ("a: x\u{2028}y".into(), 2, NOT_READ),

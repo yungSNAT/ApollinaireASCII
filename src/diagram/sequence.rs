@@ -195,7 +195,7 @@ impl WrappedDiagram {
 /// # Ok::<(), String>(())
 /// ```
 pub fn sequence(source: &str) -> Result<Frame> {
-    sequence_fitted(source, None)
+    super::with_front_title(source, sequence_fitted)
 }
 
 pub(super) fn sequence_fitted(source: &str, max_width: Option<usize>) -> Result<Frame> {

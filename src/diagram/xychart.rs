@@ -4,13 +4,13 @@
 //! Mermaid XY charts (`xychart-beta` / `xychart`) rendered as ASCII bar/line plots.
 
 use super::{clean_quoted, decode};
-use crate::{Frame, MAX_HEIGHT, MAX_INPUT_BYTES, MAX_WIDTH, Result};
+use crate::{Frame, MAX_HEIGHT, MAX_INPUT_BYTES, Result};
 
 const BAR_WIDTH: usize = 30;
 
 /// Draw a Mermaid `xychart-beta` diagram in printable ASCII.
 pub fn xy_chart(source: &str) -> Result<Frame> {
-    xychart_fitted(source, None)
+    super::with_front_title(source, xychart_fitted)
 }
 
 pub(super) fn xychart_fitted(source: &str, max_width: Option<usize>) -> Result<Frame> {
@@ -182,24 +182,75 @@ fn parse_num_list(number: usize, rest: &str) -> Result<Vec<f64>> {
     Ok(out)
 }
 
+#[derive(Clone, Copy)]
+struct RowLayout {
+    lo: f64,
+    span: f64,
+    label_w: usize,
+    bar_w: usize,
+    cap: usize,
+}
+
+fn push_xy_row(lines: &mut Vec<String>, series: &[Series], idx: usize, lbl: &str, lay: RowLayout) {
+    let mut bar_buf = vec!['.'; lay.bar_w];
+    let mut vals = Vec::new();
+    for s in series {
+        if let Some(&v) = s.values.get(idx) {
+            let frac = ((v - lay.lo) / lay.span).clamp(0.0, 1.0);
+            let fill = (frac * lay.bar_w as f64).round() as usize;
+            match s.kind {
+                SeriesKind::Bar => {
+                    for cell in bar_buf.iter_mut().take(fill.min(lay.bar_w)) {
+                        *cell = '#';
+                    }
+                }
+                SeriesKind::Line => {
+                    let pos = fill.saturating_sub(1);
+                    bar_buf[pos] = '*';
+                }
+            }
+            vals.push(format!("{v:.1}"));
+        }
+    }
+    let bar_str: String = bar_buf.into_iter().collect();
+    let val_str = vals.join("/");
+    let wrapped_lbl = super::graph::wrap_lines(lbl, lay.label_w);
+    let inline = format!(
+        "{:>w$} | {bar_str} {val_str}",
+        wrapped_lbl[0],
+        w = lay.label_w
+    );
+    let inline_fits = inline.chars().count() <= lay.cap;
+    lines.push(if inline_fits {
+        inline
+    } else {
+        format!("{:>w$} | {bar_str}", wrapped_lbl[0], w = lay.label_w)
+    });
+    for cont in &wrapped_lbl[1..] {
+        lines.push(format!("{cont:>w$} |", w = lay.label_w));
+    }
+    if !inline_fits {
+        let indent = lay.label_w + 3;
+        let room = lay.cap - indent;
+        for part in super::graph::wrap_lines(&val_str, room) {
+            lines.push(format!("{:indent$}{part}", ""));
+        }
+    }
+}
+
 fn draw(r: &Reader, max_width: Option<usize>) -> Result<Frame> {
-    let cap = max_width.unwrap_or(MAX_WIDTH).min(MAX_WIDTH);
+    let cap = super::check_min_width(max_width, 10, "xychart")?;
     let mut lo = r.y_min.unwrap_or(0.0);
     let mut hi = r.y_max.unwrap_or(f64::NEG_INFINITY);
     for s in &r.series {
         for &v in &s.values {
-            if v < lo {
-                lo = v;
-            }
-            if v > hi {
-                hi = v;
-            }
+            lo = lo.min(v);
+            hi = hi.max(v);
         }
     }
     if !hi.is_finite() || hi <= lo {
         hi = lo + 1.0;
     }
-    let span = hi - lo;
     let count = r.series.iter().map(|s| s.values.len()).max().unwrap_or(0);
     // Each value takes a row.
     if count > MAX_HEIGHT {
@@ -215,51 +266,33 @@ fn draw(r: &Reader, max_width: Option<usize>) -> Result<Frame> {
                 .unwrap_or_else(|| (i + 1).to_string())
         })
         .collect();
+    let max_label_w = (cap - 10).clamp(1, 16);
     let label_w = labels
         .iter()
         .map(|l| l.chars().count())
         .max()
         .unwrap_or(1)
-        .min(16);
-    let bar_w = BAR_WIDTH.min(cap.saturating_sub(label_w + 14)).max(6);
+        .min(max_label_w);
+    let bar_w = BAR_WIDTH.min(cap.saturating_sub(label_w + 14)).max(1);
+    let lay = RowLayout {
+        lo,
+        span: hi - lo,
+        label_w,
+        bar_w,
+        cap,
+    };
 
     let mut lines = Vec::new();
     if let Some(title) = &r.title {
-        lines.push(title.clone());
+        super::push_wrapped(&mut lines, title, cap);
     }
     if let Some(yl) = &r.y_label {
-        lines.push(format!("{yl} ({lo:.1}..{hi:.1})"));
+        super::push_wrapped(&mut lines, &format!("{yl} ({lo:.1}..{hi:.1})"), cap);
     }
     for (idx, lbl) in labels.iter().enumerate() {
-        let mut row = format!("{lbl:>label_w$} | ");
-        let mut bar_buf = vec!['.'; bar_w];
-        let mut vals = Vec::new();
-        for s in &r.series {
-            if let Some(&v) = s.values.get(idx) {
-                let frac = ((v - lo) / span).clamp(0.0, 1.0);
-                let fill = (frac * bar_w as f64).round() as usize;
-                match s.kind {
-                    SeriesKind::Bar => {
-                        for cell in bar_buf.iter_mut().take(fill.min(bar_w)) {
-                            *cell = '#';
-                        }
-                    }
-                    SeriesKind::Line => {
-                        let pos = fill.saturating_sub(1).min(bar_w.saturating_sub(1));
-                        bar_buf[pos] = '*';
-                    }
-                }
-                vals.push(format!("{v:.1}"));
-            }
-        }
-        let bar_str: String = bar_buf.into_iter().collect();
-        row.push_str(&bar_str);
-        row.push(' ');
-        row.push_str(&vals.join("/"));
-        lines.push(row);
+        push_xy_row(&mut lines, &r.series, idx, lbl, lay);
     }
-    super::clip_lines(&mut lines, max_width);
-    Frame::from_text_padded(&lines.join("\n"))
+    super::lines_to_frame(lines, max_width, "xychart")
 }
 
 #[cfg(test)]
@@ -283,6 +316,35 @@ xychart-beta
         assert!(text.contains("Q1 |"), "{text}");
         assert!(text.contains('#'), "{text}");
         assert!(text.contains('*'), "{text}");
+
+        let shifted = xy_chart(
+            "xychart-beta\n  x-axis [Q1, Q2]\n  y-axis \"Temp\" 10 --> 30\n  bar [15, 25]\n  line [20, 30]\n",
+        )
+        .unwrap();
+        let st = shifted.text();
+        assert!(
+            st.contains("Q1 | ########......*............... 15.0/20.0"),
+            "{st}"
+        );
+
+        let mid = xychart_fitted(
+            "xychart-beta\n  x-axis [Q1, Q2]\n  y-axis 0 --> 100\n  bar [50, 100]\n",
+            Some(36),
+        )
+        .unwrap();
+        let mt = mid.text();
+        assert!(mt.contains("Q1 | ##########.......... 50.0"), "{mt}");
+
+        let narrow = xychart_fitted(
+            "xychart-beta\n  x-axis [Item1]\n  y-axis 0 --> 100\n  bar [25]\n  line [75]\n",
+            Some(17),
+        )
+        .unwrap();
+        let nt = narrow.text();
+        assert!(
+            nt.lines().any(|l| l.trim_end() == "        25.0/75.0"),
+            "{nt}"
+        );
     }
 
     #[test]

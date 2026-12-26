@@ -256,6 +256,10 @@ fn utf8_ansi_art_maps_each_character_back_to_its_cp437_glyph() {
         "Byte 2: U+20AC has no CP437 glyph"
     );
     assert_eq!(
+        read("a.utf8.ans", "♫✀".as_bytes()).unwrap_err(),
+        "Byte 4: U+2700 has no CP437 glyph"
+    );
+    assert_eq!(
         read("a.utf8.ans", b"a\xffb").unwrap_err(),
         "Byte 2: the art is not UTF-8"
     );

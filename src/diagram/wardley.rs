@@ -7,7 +7,7 @@
 use std::collections::{HashMap, HashSet};
 
 use super::{clean_quoted, parse_title, split_unquoted, strip_inline_comment};
-use crate::{Frame, MAX_WIDTH, Result};
+use crate::{Frame, Result};
 
 const PLOT_W: usize = 48;
 const PLOT_H: usize = 13;
@@ -33,7 +33,7 @@ const MARKERS: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
 /// # Ok::<(), String>(())
 /// ```
 pub fn wardley(source: &str) -> Result<Frame> {
-    wardley_fitted(source, None)
+    super::with_front_title(source, wardley_fitted)
 }
 
 pub(super) fn wardley_fitted(source: &str, max_width: Option<usize>) -> Result<Frame> {
@@ -457,14 +457,14 @@ fn build_plot(r: &Reader, inner_w: usize) -> (Vec<Vec<char>>, Vec<String>) {
 }
 
 fn draw(r: &Reader, max_width: Option<usize>) -> Result<Frame> {
-    let cap = max_width.unwrap_or(MAX_WIDTH).min(MAX_WIDTH);
-    let inner_w = PLOT_W.min(cap.saturating_sub(2)).max(1);
+    let cap = super::check_min_width(max_width, 3, "wardley map")?;
+    let inner_w = PLOT_W.min(cap - 2);
     let (grid, legend) = build_plot(r, inner_w);
     let mut lines = Vec::new();
     if let Some(title) = &r.title {
-        lines.push(title.clone());
+        super::push_wrapped(&mut lines, title, cap);
     }
-    lines.push("^ Visible".into());
+    super::push_wrapped(&mut lines, "^ Visible", cap);
     let border = format!("+{}+", "-".repeat(inner_w));
     lines.push(border.clone());
     for row in grid {
@@ -472,10 +472,12 @@ fn draw(r: &Reader, max_width: Option<usize>) -> Result<Frame> {
         lines.push(format!("|{text}|"));
     }
     lines.push(border);
-    lines.push(format!("  {} ->", r.stages.join(" | ")));
-    lines.extend(legend);
+    super::push_wrapped(&mut lines, &format!("  {} ->", r.stages.join(" | ")), cap);
+    for entry in legend {
+        super::push_wrapped(&mut lines, &entry, cap);
+    }
     if !r.links.is_empty() {
-        lines.push("Dependencies:".into());
+        super::push_wrapped(&mut lines, "Dependencies:", cap);
         for Link {
             from,
             arrow,
@@ -483,10 +485,11 @@ fn draw(r: &Reader, max_width: Option<usize>) -> Result<Frame> {
             label,
         } in &r.links
         {
-            lines.push(match label {
+            let line = match label {
                 Some(text) => format!("  {from} {arrow} {to} ({text})"),
                 None => format!("  {from} {arrow} {to}"),
-            });
+            };
+            super::push_wrapped(&mut lines, &line, cap);
         }
     }
     super::lines_to_frame(lines, max_width, "wardley map")

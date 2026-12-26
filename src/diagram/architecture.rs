@@ -1,8 +1,8 @@
 // Copyright 2026 Ryan Duguid
 // SPDX-License-Identifier: MIT
 
-//! Mermaid `architecture-beta` diagrams laid out with nested groups and ports in printable ASCII;
-//! see [`architecture`].
+//! Mermaid `architecture` (`architecture-beta`) diagrams laid out with nested groups and ports in
+//! printable ASCII; see [`architecture`].
 
 use super::grid::{EndMark, Side};
 use crate::{Frame, MAX_INPUT_BYTES, Result};
@@ -15,11 +15,11 @@ const MAX_ITEMS: usize = 1024;
 const MAX_EDGES: usize = 4096;
 pub(super) const MAX_ALIGN_PAIRS: usize = 4096;
 
-/// Lay out a Mermaid `architecture-beta` diagram as groups, services, junctions and directional
-/// links in printable ASCII.
+/// Lay out a Mermaid `architecture` (`architecture-beta`) diagram as groups, services, junctions
+/// and directional links in printable ASCII.
 ///
-/// The source starts with `architecture-beta` and may sit inside one Markdown code block fenced with
-/// ```` ``` ```` or `~~~` and YAML front matter.
+/// The source starts with `architecture` or `architecture-beta` and may sit inside one Markdown
+/// code block fenced with ```` ``` ```` or `~~~` and YAML front matter.
 ///
 /// ```
 /// use apollinaire_ascii::diagram::architecture;
@@ -29,7 +29,7 @@ pub(super) const MAX_ALIGN_PAIRS: usize = 4096;
 /// # Ok::<(), String>(())
 /// ```
 pub fn architecture(source: &str) -> Result<Frame> {
-    architecture_fitted(source, None)
+    super::with_front_title(source, architecture_fitted)
 }
 
 pub(super) fn architecture_fitted(source: &str, max_width: Option<usize>) -> Result<Frame> {

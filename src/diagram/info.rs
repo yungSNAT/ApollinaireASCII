@@ -18,7 +18,7 @@ use crate::{Frame, Result};
 /// # Ok::<(), String>(())
 /// ```
 pub fn info(source: &str) -> Result<Frame> {
-    info_fitted(source, None)
+    super::with_front_title(source, info_fitted)
 }
 
 pub(super) fn info_fitted(source: &str, max_width: Option<usize>) -> Result<Frame> {
@@ -38,15 +38,18 @@ pub(super) fn info_fitted(source: &str, max_width: Option<usize>) -> Result<Fram
             ))
         },
     )?;
+    let cap = super::check_min_width(max_width, 5, "info diagram")?;
     let mut rows = vec![format!("ApollinaireASCII v{}", env!("CARGO_PKG_VERSION"))];
     if show_info {
         rows.push(format!("Mermaid families: {}", super::FAMILIES.len()));
     }
-    let inner = rows.iter().map(String::len).max().unwrap_or(1);
+    let inner = rows.iter().map(String::len).max().unwrap_or(1).min(cap - 4);
     let border = format!("+{}+", "-".repeat(inner + 2));
     let mut lines = vec![border.clone()];
     for row in rows {
-        lines.push(format!("| {row:<inner$} |"));
+        for part in super::graph::wrap_lines(&row, inner) {
+            lines.push(format!("| {part:<inner$} |"));
+        }
     }
     lines.push(border);
     super::lines_to_frame(lines, max_width, "info diagram")
@@ -77,7 +80,7 @@ mod tests {
     #[test]
     fn respects_max_width_and_rejects_unknown_statements() {
         let fitted = mermaid_with_max_width("info\n  showInfo", 12).unwrap();
-        assert!(fitted.width() <= 12);
+        assert_eq!(fitted.width(), 12);
         assert!(info("flowchart LR\n  A-->B").is_err());
         assert!(info("info\n  unknownDirective").is_err());
     }
