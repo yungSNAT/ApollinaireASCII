@@ -260,9 +260,8 @@ const TITLE: &str = "title in front matter must be a single-line printable ASCII
 const REPEAT: &str = "a key repeated in front matter is not YAML";
 
 /// The front matter grammar `front_matter` in `src/diagram.rs` states, in 2 parts: forms it
-/// accepts, with the main branch each draws (`main` when nothing names it), as Mermaid 12.3.0
-/// reads them (js-yaml, `JSON_SCHEMA`); and forms it refuses, with the line and error, among
-/// them every input an independent review found read wrongly in rounds 8 and 9, verbatim.
+/// accepts as Mermaid 12.3.0 (js-yaml, `JSON_SCHEMA`) reads them, with the branch (default `main`),
+/// and verbatim refusals with their line and error.
 #[test]
 fn front_matter_is_read_only_in_its_grammar() {
     let git = "gitGraph\n  commit\n  branch dev\n  commit";
@@ -392,7 +391,6 @@ fn front_matter_is_read_only_in_its_grammar() {
         ),
     ];
     let refused: Vec<(String, usize, &str)> = vec![
-        // Round 8 and round 9 inputs, verbatim (the reviewer's c01 to c19, c22, c24 and c30).
         ("---\nconfig:\n  gitGraph: {\n    x: 1, mainBranchName: trunk\n  }\n---\ngitGraph\n  commit\n".into(), 3, NOT_READ),
         ("---\nconfig:\n  gitGraph: !!map {mainBranchName: trunk}\n---\ngitGraph\n  commit\n".into(), 3, NOT_READ),
         ("---\nconfig:\n  gitGraph:\n    x: \"a\n      mainBranchName: trunk\n      b\"\n---\ngitGraph\n  commit\n".into(), 4, NOT_READ),
@@ -415,7 +413,6 @@ fn front_matter_is_read_only_in_its_grammar() {
         ("---\nconfig:\n  gitGraph:\n    \"mainBranchName\":trunk\n---\ngitGraph\n  commit\n".into(), 4, NOT_READ),
         ("---\nconfig:\n  gitGraph:\n    x: a\n      mainBranchName: trunk\n---\ngitGraph\n  commit\n".into(), 5, NOT_READ),
         ("---\nx: 1\n...\nconfig:\n  gitGraph:\n    mainBranchName: trunk\n---\ngitGraph\n  commit\n".into(), 3, NOT_READ),
-        // Round 10 inputs, verbatim (the reviewer's p01 to p07).
         ("---\nnull: a\nNull: b\nconfig:\n  gitGraph:\n    mainBranchName: trunk\n---\ngitGraph\n  commit\n".into(), 2, NOT_READ),
         ("---\ntrue: a\nTRUE: b\nconfig:\n  gitGraph:\n    mainBranchName: trunk\n---\ngitGraph\n  commit\n".into(), 2, NOT_READ),
         ("---\n  ---\nconfig:\n  gitGraph:\n    mainBranchName: trunk\n---\ngitGraph\n  commit\n".into(), 2, NOT_READ),

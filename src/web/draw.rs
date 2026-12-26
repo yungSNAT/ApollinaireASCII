@@ -302,10 +302,8 @@ impl App {
         let picker = node::<web_sys::HtmlSelectElement>("art-stamp")?;
         picker.set_text_content(None);
         if self.drawing.stamps.is_empty() {
-            let option = document()
-                .create_element("option")
-                .map_err(|_| "Cannot list stamps")?;
-            option.set_text_content(Some("No stamps yet"));
+            let option =
+                super::element("option", "No stamps yet").map_err(|_| "Cannot list stamps")?;
             picker
                 .append_child(&option)
                 .map_err(|_| "Cannot list stamps")?;
