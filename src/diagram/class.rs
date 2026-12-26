@@ -5,8 +5,8 @@
 //! relationships; see [`class_diagram`].
 
 use super::graph::{
-    BoxNode, Edge, EndMark, Flow, Graph, MAX_LINKS, MAX_NODES, count_entry, direction_statement,
-    layout_fitted,
+    BoxNode, Edge, EndMark, Flow, Graph, MAX_LINKS, MAX_NODES, block_part, count_entry,
+    direction_statement, layout_fitted,
 };
 use super::{decode, split_statements};
 use crate::{Frame, MAX_INPUT_BYTES, Result};
@@ -242,14 +242,12 @@ impl Reader {
                 continue;
             }
             if let Some((class_id, _)) = self.open_block {
-                if let Some(before) = stmt.strip_suffix('}') {
-                    let inner = before.trim();
-                    if !inner.is_empty() {
-                        self.add_member(number, class_id, inner)?;
-                    }
+                let (inner, closed) = block_part(stmt);
+                if let Some(inner) = inner {
+                    self.add_member(number, class_id, inner)?;
+                }
+                if closed {
                     self.open_block = None;
-                } else {
-                    self.add_member(number, class_id, stmt)?;
                 }
                 continue;
             }
@@ -350,14 +348,11 @@ impl Reader {
             self.classes[id].label = label;
         }
         if let Some(tail) = body {
-            if let Some(inner) = tail.strip_suffix('}') {
-                if !inner.trim().is_empty() {
-                    self.add_member(number, id, inner)?;
-                }
-            } else {
-                if !tail.is_empty() {
-                    self.add_member(number, id, tail)?;
-                }
+            let (inner, closed) = block_part(tail);
+            if let Some(inner) = inner {
+                self.add_member(number, id, inner)?;
+            }
+            if !closed {
                 self.open_block = Some((id, number));
             }
         }
