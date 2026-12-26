@@ -53,7 +53,7 @@ const REL_TYPES: &[(&str, bool)] = &[
 /// # Ok::<(), String>(())
 /// ```
 pub fn requirement_diagram(source: &str) -> Result<Frame> {
-    requirement_fitted(source, None)
+    super::with_front_title(source, requirement_fitted)
 }
 
 pub(super) fn requirement_fitted(source: &str, max_width: Option<usize>) -> Result<Frame> {

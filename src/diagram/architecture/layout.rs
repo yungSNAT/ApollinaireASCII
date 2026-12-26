@@ -1,7 +1,8 @@
 // Copyright 2026 Ryan Duguid
 // SPDX-License-Identifier: MIT
 
-//! Hierarchical grid layout and placement for Mermaid `architecture-beta` diagrams.
+//! Hierarchical grid layout and placement for Mermaid `architecture` (`architecture-beta`)
+//! diagrams.
 
 use super::super::grid::{
     BoxItem, GridEdge, GridScene, GridSpec, Rect, Stroke, checked_span, container_bounds,

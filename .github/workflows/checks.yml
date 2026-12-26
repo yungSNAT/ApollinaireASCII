@@ -21,10 +21,10 @@ env:
   CARGO_INCREMENTAL: 0
 
 jobs:
-  # Classifies pull-request diffs so pure documentation PRs skip the heavy Rust
-  # compile/coverage/browser/editor jobs while keeping every required check name
-  # stable. Pushes to master, manual runs and any uncertain or failing
-  # classification run full CI.
+  # Classifies pull-request diffs so pure documentation and Formula/apollinaire.rb
+  # PRs skip the heavy Rust compile/coverage/browser/editor jobs while keeping
+  # every required check name stable. Pushes to master, manual runs and any
+  # uncertain or failing classification run full CI.
   changes:
     name: detect changes
     runs-on: ubuntu-latest
@@ -35,6 +35,9 @@ jobs:
     outputs:
       code: ${{ steps.detect.outputs.code }}
       formula: ${{ steps.detect.outputs.formula }}
+      code_exports: ${{ steps.detect.outputs.code_exports }}
+      editors: ${{ steps.detect.outputs.editors }}
+      mermaid_corpus: ${{ steps.detect.outputs.mermaid_corpus }}
     steps:
       - name: Check out repository for pull request diff
         id: checkout
@@ -53,12 +56,18 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
-          if [ "$EVENT_NAME" != "pull_request" ] || [ "$CHECKOUT_OUTCOME" != "success" ]; then
+          emit_all() {
             {
               echo "code=true"
               echo "formula=true"
+              echo "code_exports=true"
+              echo "editors=true"
+              echo "mermaid_corpus=true"
             } >> "$GITHUB_OUTPUT"
             exit 0
+          }
+          if [ "$EVENT_NAME" != "pull_request" ] || [ "$CHECKOUT_OUTCOME" != "success" ]; then
+            emit_all
           fi
           # Execute only the trusted base-branch classifier; if the base lacks it
           # or this PR touches it, fail closed to full CI without running PR code.
@@ -67,36 +76,20 @@ jobs:
             base_ref="HEAD^1"
             if ! git diff --quiet HEAD^1 HEAD -- "$script_path" 2>/dev/null ||
                ! git diff --quiet HEAD^1...HEAD^2 -- "$script_path" 2>/dev/null; then
-              {
-                echo "code=true"
-                echo "formula=true"
-              } >> "$GITHUB_OUTPUT"
-              exit 0
+              emit_all
             fi
           elif [ -n "$BASE_SHA" ] && [ -n "$HEAD_SHA" ]; then
             base_ref="$BASE_SHA"
             if ! git diff --quiet "${BASE_SHA}...${HEAD_SHA}" -- "$script_path" 2>/dev/null; then
-              {
-                echo "code=true"
-                echo "formula=true"
-              } >> "$GITHUB_OUTPUT"
-              exit 0
+              emit_all
             fi
           else
-            {
-              echo "code=true"
-              echo "formula=true"
-            } >> "$GITHUB_OUTPUT"
-            exit 0
+            emit_all
           fi
           base_script="$(mktemp)"
           trap 'rm -f "$base_script"' EXIT
           if ! git show "${base_ref}:${script_path}" > "$base_script" 2>/dev/null || [ ! -s "$base_script" ]; then
-            {
-              echo "code=true"
-              echo "formula=true"
-            } >> "$GITHUB_OUTPUT"
-            exit 0
+            emit_all
           fi
           bash "$base_script"
 
@@ -124,9 +117,10 @@ jobs:
       - run: actionlint
 
   # Non-matrix per-OS jobs keep required check names (`native (ubuntu-latest)` and
-  # `native (windows-latest)`) stable even when skipped on a docs-only PR; a
-  # skipped matrix job would collapse to the literal template string instead.
-  # Keeping the `native` job ID preserves the coverage-floor job reference.
+  # `native (windows-latest)`) stable even when skipped on a docs-only or
+  # formula-only PR; a skipped matrix job would collapse to the literal template
+  # string instead. Keeping the `native` job ID preserves the coverage-floor job
+  # reference.
   native:
     name: native (ubuntu-latest)
     needs: [changes]
@@ -153,7 +147,7 @@ jobs:
         run: rustup component add llvm-tools
       - name: Install the pinned cargo-llvm-cov
         if: runner.os == 'Linux'
-        uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
+        uses: taiki-e/install-action@22bcfa50df7492e061fabef284e558f934ac863e # v2.91.9
         with:
           tool: cargo-llvm-cov@0.9.4
           fallback: none
@@ -193,46 +187,6 @@ jobs:
           cargo llvm-cov --locked --manifest-path xtask/Cargo.toml --lcov --output-path xtask.lcov
           printf '\n' >> coverage-rust.lcov
           cat xtask.lcov >> coverage-rust.lcov
-      # The shared coverage reader imports one artifact, coverage-rust. Include
-      # the formula's Ruby line counts in it so formula-only changes are measured.
-      - name: Get the tap's formula coverage helpers
-        if: runner.os == 'Linux'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: yungSNAT/homebrew-tap
-          ref: d85ad96351166735104c5c61cf04643e18444f06
-          path: .tap-coverage
-          sparse-checkout: .github/coverage
-          sparse-checkout-cone-mode: false
-          persist-credentials: false
-      - name: Measure the formula on all 4 targets and test the Linux install
-        if: runner.os == 'Linux'
-        env:
-          HOMEBREW_NO_AUTO_UPDATE: 1
-          HOMEBREW_NO_ANALYTICS: 1
-        run: |
-          eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
-          helpers="$GITHUB_WORKSPACE/.tap-coverage/.github/coverage"
-          version=$(sed -nE 's/^  version "([0-9]+\.[0-9]+\.[0-9]+)"$/\1/p' Formula/apollinaire.rb)
-          test -n "$version"
-          curl --proto '=https' --tlsv1.2 -fsSL "https://github.com/$GITHUB_REPOSITORY/releases/download/v$version/apollinaire.rb" |
-            cmp - Formula/apollinaire.rb
-          brew tap-new --no-git yungsnat/tap
-          cp Formula/apollinaire.rb "$(brew --repository yungsnat/tap)/Formula/"
-          brew trust yungsnat/tap
-          cache=$(brew --cache)
-          mkdir -p "$cache"
-          mkdir "$cache/formula-coverage"
-          for os in macos linux; do
-            for arch in arm intel; do
-              brew ruby -- "$helpers/assets.rb" "$os" "$arch" apollinaire
-            done
-          done
-          brew ruby -- "$helpers/run.rb" install yungsnat/tap/apollinaire
-          brew ruby -- "$helpers/run.rb" test yungsnat/tap/apollinaire
-          brew ruby -- "$helpers/report.rb" "$RUNNER_TEMP/formula.lcov"
-          printf '\n' >> coverage-rust.lcov
-          cat "$RUNNER_TEMP/formula.lcov" >> coverage-rust.lcov
       - name: Keep the coverage report for the Codecov upload
         if: runner.os == 'Linux'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -308,38 +262,67 @@ jobs:
         run: cargo test --locked --release --test conpty -- --ignored --nocapture the_editor_works
 
   # The shared SonarCloud reader imports one artifact, coverage-rust. Bundle the
-  # Rust+formula LCOV from native with the npm CLI LCOV from browser into it.
+  # Rust LCOV from native, the npm CLI LCOV from browser and the formula LCOV
+  # from homebrew into it (or only formula LCOV on formula-only PRs).
   coverage:
     name: bundle coverage reports
-    needs: [changes, native, browser]
+    needs: [changes, native, browser, homebrew, homebrew-latest]
     if: >-
       !cancelled() &&
-      needs.native.result == 'success' &&
-      needs.browser.result == 'success'
+      ((needs.native.result == 'success' && needs.browser.result == 'success' &&
+        (needs.homebrew.result == 'success' || needs.homebrew.result == 'skipped')) ||
+       (github.event_name == 'pull_request' && needs.changes.result == 'success' &&
+        needs.changes.outputs.code == 'false' && needs.changes.outputs.formula == 'true' &&
+        needs.native.result == 'skipped' && needs.browser.result == 'skipped' &&
+        needs.homebrew.result == 'success' && needs.homebrew-latest.result == 'success'))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - if: needs.native.result == 'success'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: coverage-native
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - if: needs.browser.result == 'success'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: coverage-npm
+      - if: needs.homebrew.result == 'success'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: coverage-formula
+      - name: Assemble coverage bundle
+        run: |
+          set -euo pipefail
+          mkdir -p coverage-bundle
+          if [ -f coverage-rust.lcov ]; then
+            cp coverage-rust.lcov coverage-bundle/coverage-rust.lcov
+            if [ -f formula.lcov ]; then
+              printf '\n' >> coverage-bundle/coverage-rust.lcov
+              cat formula.lcov >> coverage-bundle/coverage-rust.lcov
+            fi
+          elif [ -f formula.lcov ]; then
+            cp formula.lcov coverage-bundle/coverage-rust.lcov
+          else
+            echo "::error::No native or formula LCOV report found"
+            exit 1
+          fi
+          if [ -f coverage-npm.lcov ]; then
+            cp coverage-npm.lcov coverage-bundle/coverage-npm.lcov
+          fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: coverage-rust
-          path: |
-            coverage-rust.lcov
-            coverage-npm.lcov
+          path: coverage-bundle
+          if-no-files-found: error
           retention-days: 1
 
   # The upload runs apart from the tests so the OIDC token is never available
-  # while test code runs. On a confirmed docs-only PR where the native jobs were
-  # intentionally skipped, send an empty-upload notification so codecov/patch
-  # does not hang.
+  # while test code runs. On a confirmed docs-only PR where the native and
+  # homebrew jobs were intentionally skipped, send an empty-upload notification
+  # so codecov/patch does not hang.
   codecov:
     name: upload coverage to Codecov
-    needs: [changes, native, native-windows, browser, coverage]
+    needs: [changes, native, native-windows, browser, homebrew, coverage]
     if: >-
       !cancelled() &&
       (github.event_name == 'push' ||
@@ -348,7 +331,9 @@ jobs:
        (github.event_name == 'pull_request' && needs.changes.result == 'success' &&
         needs.changes.outputs.code == 'false' &&
         needs.native.result == 'skipped' && needs.native-windows.result == 'skipped' &&
-        needs.browser.result == 'skipped'))
+        needs.browser.result == 'skipped' &&
+        ((needs.changes.outputs.formula == 'true' && needs.coverage.result == 'success') ||
+         (needs.changes.outputs.formula == 'false' && needs.homebrew.result == 'skipped'))))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     # A Codecov outage must not turn the tests badge red.
@@ -365,16 +350,16 @@ jobs:
         with:
           name: coverage-rust
       - if: needs.coverage.result == 'success'
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
         with:
           use_oidc: true
           version: v11.3.2
-          files: coverage-rust.lcov,coverage-npm.lcov
+          files: ${{ needs.browser.result == 'success' && 'coverage-rust.lcov,coverage-npm.lcov' || 'coverage-rust.lcov' }}
           disable_search: true
           fail_ci_if_error: true
       - name: Notify Codecov of docs-only skip
-        if: needs.native.result == 'skipped'
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        if: needs.native.result == 'skipped' && needs.homebrew.result == 'skipped'
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
         with:
           use_oidc: true
           version: v11.3.2
@@ -386,7 +371,7 @@ jobs:
   # permissions and no secrets, keeping OIDC authentication intact for master and same-repo PRs.
   codecov-fork:
     name: upload fork coverage to Codecov
-    needs: [changes, native, native-windows, browser, coverage]
+    needs: [changes, native, native-windows, browser, homebrew, coverage]
     if: >-
       !cancelled() &&
       github.event_name == 'pull_request' &&
@@ -394,7 +379,9 @@ jobs:
       ((needs.coverage.result == 'success' && needs.native-windows.result == 'success') ||
        (needs.changes.result == 'success' && needs.changes.outputs.code == 'false' &&
         needs.native.result == 'skipped' && needs.native-windows.result == 'skipped' &&
-        needs.browser.result == 'skipped'))
+        needs.browser.result == 'skipped' &&
+        ((needs.changes.outputs.formula == 'true' && needs.coverage.result == 'success') ||
+         (needs.changes.outputs.formula == 'false' && needs.homebrew.result == 'skipped'))))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     continue-on-error: true
@@ -409,16 +396,16 @@ jobs:
         with:
           name: coverage-rust
       - if: needs.coverage.result == 'success'
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
         with:
           use_oidc: false
           version: v11.3.2
-          files: coverage-rust.lcov,coverage-npm.lcov
+          files: ${{ needs.browser.result == 'success' && 'coverage-rust.lcov,coverage-npm.lcov' || 'coverage-rust.lcov' }}
           disable_search: true
           fail_ci_if_error: true
       - name: Notify Codecov of docs-only skip
-        if: needs.native.result == 'skipped'
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        if: needs.native.result == 'skipped' && needs.homebrew.result == 'skipped'
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
         with:
           use_oidc: false
           version: v11.3.2
@@ -433,7 +420,7 @@ jobs:
   # Non-required matrix check (not in ruleset); skipping on docs-only PRs does not block merges.
   code-exports:
     needs: [changes]
-    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.code != 'false') }}
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.code_exports != 'false') }}
     strategy:
       fail-fast: false
       matrix:
@@ -485,7 +472,7 @@ jobs:
   # with no reason or unread input, and prints only those diagrams and whether it passed.
   mermaid-corpus:
     needs: [changes]
-    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.code != 'false') }}
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.mermaid_corpus != 'false') }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     defaults:
@@ -517,7 +504,7 @@ jobs:
   # Non-required matrix check (not in ruleset); skipping on docs-only PRs does not block merges.
   editors:
     needs: [changes]
-    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.code != 'false') }}
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.editors != 'false') }}
     strategy:
       fail-fast: false
       matrix:
@@ -617,8 +604,34 @@ jobs:
       - run: cargo build --locked --bin apollinaire
       - run: cargo run --locked --quiet --manifest-path xtask/Cargo.toml -- editors "target/debug/apollinaire"
 
-  # Formula/ makes this repository a Homebrew tap, as the README says: check it is the latest
-  # release's formula, install the release it names and run the formula's test.
+  # The tap serves the latest release: after each release, a pull request copies
+  # the release's apollinaire.rb into Formula/. Keeping this freshness gate
+  # separate from homebrew lets master and code PRs keep uploading coverage
+  # during the short post-release window before the formula sync merges.
+  homebrew-latest:
+    name: formula matches latest release
+    needs: [changes]
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.formula != 'false') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: Formula/apollinaire.rb
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Formula/ is the latest release's formula
+        run: |
+          curl --proto '=https' --tlsv1.2 -fsSLo "$RUNNER_TEMP/latest.rb" "https://github.com/$GITHUB_REPOSITORY/releases/latest/download/apollinaire.rb"
+          if ! cmp -s "$RUNNER_TEMP/latest.rb" Formula/apollinaire.rb; then
+            echo "::error file=Formula/apollinaire.rb::Not the latest release's apollinaire.rb: copy it from https://github.com/$GITHUB_REPOSITORY/releases/latest"
+            diff "$RUNNER_TEMP/latest.rb" Formula/apollinaire.rb
+            exit 1
+          fi
+
+  # Formula/ makes this repository a Homebrew tap, as the README says: verify the
+  # formula matches its declared release, measure all 4 targets and test the Linux
+  # install once (without duplicating Homebrew work inside native).
   homebrew:
     needs: [changes]
     if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.formula != 'false') }}
@@ -631,22 +644,55 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # The tap serves the latest release: after each release, a pull request copies the
-      # release's apollinaire.rb into Formula/. Until that merges, this check fails.
-      - name: Formula/ is the latest release's formula
+      - name: Formula/ matches its declared release
         run: |
-          curl --proto '=https' --tlsv1.2 -fsSLo "$RUNNER_TEMP/latest.rb" "https://github.com/$GITHUB_REPOSITORY/releases/latest/download/apollinaire.rb"
-          if ! cmp -s "$RUNNER_TEMP/latest.rb" Formula/apollinaire.rb; then
-            echo "::error file=Formula/apollinaire.rb::Not the latest release's apollinaire.rb: copy it from https://github.com/$GITHUB_REPOSITORY/releases/latest"
-            diff "$RUNNER_TEMP/latest.rb" Formula/apollinaire.rb
-            exit 1
-          fi
-      - run: |
+          set -euo pipefail
+          version=$(sed -nE 's/^  version "([0-9]+\.[0-9]+\.[0-9]+)"$/\1/p' Formula/apollinaire.rb)
+          test -n "$version"
+          curl --proto '=https' --tlsv1.2 -fsSL "https://github.com/$GITHUB_REPOSITORY/releases/download/v$version/apollinaire.rb" |
+            cmp - Formula/apollinaire.rb
+      - name: Get the tap's formula coverage helpers
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: yungSNAT/homebrew-tap
+          ref: d85ad96351166735104c5c61cf04643e18444f06
+          path: .tap-coverage
+          sparse-checkout: .github/coverage
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Measure the formula on all 4 targets and test the Linux install
+        run: |
+          set -euo pipefail
           eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
           brew tap yungsnat/apollinaire "$GITHUB_WORKSPACE"
-          brew install yungsnat/apollinaire/apollinaire
-          brew test yungsnat/apollinaire/apollinaire
+          brew trust yungsnat/apollinaire
+          brew info yungsnat/apollinaire/apollinaire >/dev/null
+          brew untap yungsnat/apollinaire
+          helpers="$GITHUB_WORKSPACE/.tap-coverage/.github/coverage"
+          brew tap-new --no-git yungsnat/tap
+          cp Formula/apollinaire.rb "$(brew --repository yungsnat/tap)/Formula/"
+          brew trust yungsnat/tap
+          cache=$(brew --cache)
+          mkdir -p "$cache/formula-coverage"
+          for os in macos linux; do
+            for arch in arm intel; do
+              brew ruby -- "$helpers/assets.rb" "$os" "$arch" apollinaire
+            done
+          done
+          brew ruby -- "$helpers/run.rb" install yungsnat/tap/apollinaire
+          brew ruby -- "$helpers/run.rb" test yungsnat/tap/apollinaire
           apollinaire art ghost
+          brew ruby -- "$helpers/report.rb" "$RUNNER_TEMP/formula.lcov"
+          awk -F'[:,]' '/^SF:/ { file = substr($0, 4) }
+            /^DA:/ { lines++; if ($3 == 0) { print file ":" $2; missed = 1 } }
+            END { exit missed || !lines }' "$RUNNER_TEMP/formula.lcov"
+      - name: Keep the formula coverage report for bundling
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-formula
+          path: ${{ runner.temp }}/formula.lcov
+          if-no-files-found: error
+          retention-days: 1
 
   browser:
     needs: [changes]

@@ -552,9 +552,7 @@ fn saved_art_stamp_library_is_bounded_and_removal_keeps_artwork() {
     assert_eq!(element::<Element>("art-stamp").child_element_count(), 16);
     let picker = element::<HtmlSelectElement>("art-stamp");
     picker.set_value("0");
-    picker
-        .dispatch_event(&web_sys::Event::new("change").unwrap())
-        .unwrap();
+    change_event("art-stamp");
     tool("stamp-art");
     drag(&[(0, 0)]);
     assert_eq!(art(), "A", "choosing an earlier stamp uses that grid");
@@ -1311,16 +1309,12 @@ async fn the_converter_turns_a_3d_model_into_a_looping_animation() {
 fn preset(name: &str) {
     let picker = element::<HtmlSelectElement>("preset");
     picker.set_value(name);
-    picker
-        .dispatch_event(&web_sys::Event::new("change").unwrap())
-        .unwrap();
+    change_event("preset");
 }
 /// Choose a file in the Open control as a user would, then wait for the read to finish.
 async fn open(name: &str, contents: impl AsRef<[u8]>) -> String {
     choose("open-file", name, contents.as_ref());
-    element::<HtmlInputElement>("open-file")
-        .dispatch_event(&web_sys::Event::new("change").unwrap())
-        .unwrap();
+    change_event("open-file");
     for _ in 0..500 {
         // Clipboard messages can replace the status whilst the file is still loading.
         if enabled("generate") {
@@ -2279,9 +2273,7 @@ async fn conversion_freeze() {
         for _ in 0..RUNS {
             choose("open-file", "bench.json", json.as_bytes());
             let started = now();
-            element::<HtmlInputElement>("open-file")
-                .dispatch_event(&web_sys::Event::new("change").unwrap())
-                .unwrap();
+            change_event("open-file");
             runs.push(longest_freeze(started).await);
             assert!(status().contains("File opened"), "{}", status());
         }
@@ -2519,9 +2511,7 @@ fn errors_say_so_name_the_field_by_its_label_and_stay_in_view() {
     set_value("frames", "80");
 
     choose("font-file", "large.flf", &vec![b'a'; 1024 * 1024 + 1]);
-    element::<HtmlInputElement>("font-file")
-        .dispatch_event(&web_sys::Event::new("change").unwrap())
-        .unwrap();
+    change_event("font-file");
     assert_eq!(status(), "Error: File exceeds the 1 MiB input limit");
     blank(4, 1);
     assert_eq!(region.get_attribute("data-kind").as_deref(), Some("info"));
@@ -3598,9 +3588,7 @@ mod tdf_fixture;
 
 async fn choose_font(name: &str, bytes: &[u8]) -> String {
     choose("font-file", name, bytes);
-    element::<HtmlInputElement>("font-file")
-        .dispatch_event(&web_sys::Event::new("change").unwrap())
-        .unwrap();
+    change_event("font-file");
     for _ in 0..500 {
         if enabled("generate") {
             return status();
@@ -3636,8 +3624,7 @@ fn enter_letters_mode(message: &str) {
     blank(12, 4);
     let mode = element::<HtmlSelectElement>("mode");
     mode.set_value("letters");
-    mode.dispatch_event(&web_sys::Event::new("change").unwrap())
-        .unwrap();
+    change_event("mode");
     element::<HtmlTextAreaElement>("message").set_value(message);
 }
 
@@ -3683,9 +3670,7 @@ async fn uploading_multi_font_thedraw_tdf_bundle_and_clearing_on_flf() {
     assert!(first_art.contains("# #") && first_art.contains("#_#"));
 
     picker.set_value("1");
-    picker
-        .dispatch_event(&web_sys::Event::new("change").unwrap())
-        .unwrap();
+    change_event("tdf-font");
     click("generate");
     let second_art = art();
     assert!(second_art.contains(". .") && second_art.contains("..."));
@@ -3712,9 +3697,7 @@ async fn unnamed_thedraw_font_has_a_number_and_can_be_selected() {
     let picker = element::<HtmlSelectElement>("tdf-font");
     assert_eq!(picker.text_content().as_deref(), Some("1: BlockyFont 2"));
     picker.set_value("1");
-    picker
-        .dispatch_event(&web_sys::Event::new("change").unwrap())
-        .unwrap();
+    change_event("tdf-font");
     click("generate");
     assert!(art().contains("HI!"));
     blank(4, 1);

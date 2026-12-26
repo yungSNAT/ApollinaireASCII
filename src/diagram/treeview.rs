@@ -22,7 +22,7 @@ const MAX_NESTING: usize = 64;
 /// # Ok::<(), String>(())
 /// ```
 pub fn tree_view(source: &str) -> Result<Frame> {
-    tree_view_fitted(source, None)
+    super::with_front_title(source, tree_view_fitted)
 }
 
 pub(super) fn tree_view_fitted(source: &str, max_width: Option<usize>) -> Result<Frame> {
@@ -66,22 +66,37 @@ struct TreeNode {
     children: Vec<TreeNode>,
 }
 
-fn render_children(children: &[TreeNode], prefix: &str, out: &mut Vec<String>) {
+fn render_children(children: &[TreeNode], prefix: &str, cap: usize, out: &mut Vec<String>) {
     let last_idx = children.len().saturating_sub(1);
     for (idx, child) in children.iter().enumerate() {
         let is_last = idx == last_idx;
         let branch = if is_last { "`-- " } else { "|-- " };
-        out.push(format!("{prefix}{branch}{}", child.label));
+        let lead = format!("{prefix}{branch}");
         let next_prefix = format!("{prefix}{}", if is_last { "    " } else { "|   " });
-        render_children(&child.children, &next_prefix, out);
+        if let Some(room) = cap
+            .checked_sub(lead.len())
+            .and_then(std::num::NonZeroUsize::new)
+        {
+            for (line_idx, part) in super::graph::wrap_lines(&child.label, room.get())
+                .into_iter()
+                .enumerate()
+            {
+                let p = if line_idx == 0 { &lead } else { &next_prefix };
+                out.push(format!("{p}{part}"));
+            }
+        } else {
+            super::push_wrapped(out, &format!("{lead}{}", child.label), cap);
+        }
+        render_children(&child.children, &next_prefix, cap, out);
     }
 }
 
 fn draw(roots: &[TreeNode], max_width: Option<usize>) -> Result<Frame> {
+    let cap = max_width.unwrap_or(crate::MAX_WIDTH).min(crate::MAX_WIDTH);
     let mut lines = Vec::new();
     for root in roots {
-        lines.push(root.label.clone());
-        render_children(&root.children, "", &mut lines);
+        super::push_wrapped(&mut lines, &root.label, cap);
+        render_children(&root.children, "", cap, &mut lines);
     }
     super::lines_to_frame(lines, max_width, "treeView diagram")
 }
