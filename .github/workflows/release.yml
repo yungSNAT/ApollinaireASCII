@@ -383,6 +383,7 @@ jobs:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    environment: npm
     permissions:
       actions: read # Find and download the tarball from the checks.yml run.
       contents: read
