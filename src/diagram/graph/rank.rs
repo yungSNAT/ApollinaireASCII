@@ -298,15 +298,19 @@ fn number_order(order: &[Vec<usize>], place: &mut [usize]) {
 fn fenwick_add(bit: &mut [usize], mut index: usize) {
     while index < bit.len() {
         bit[index] += 1;
-        index += index.isolate_lowest_one();
+        let parent = index + index.isolate_lowest_one();
+        debug_assert!(parent > index);
+        index = parent;
     }
 }
 
 fn fenwick_sum(bit: &[usize], mut index: usize) -> usize {
     let mut sum = 0;
-    while index > 0 {
+    while index != 0 {
         sum += bit[index];
-        index -= index.isolate_lowest_one();
+        let prefix = index - index.isolate_lowest_one();
+        debug_assert!(prefix < index);
+        index = prefix;
     }
     sum
 }
@@ -321,22 +325,15 @@ fn channel_crossings(ends: &mut [(usize, usize)], bit: &mut Vec<usize>) -> usize
     bit.resize(max_lower + 2, 0);
     let mut crossed = 0usize;
     let mut inserted = 0usize;
-    let mut start = 0usize;
-    while start < ends.len() {
-        let upper = ends[start].0;
-        let mut end = start + 1;
-        while end < ends.len() && ends[end].0 == upper {
-            end += 1;
-        }
-        // Query the whole equal-`upper` group before inserting so shared-source edges never cross.
-        for &(_, lower) in &ends[start..end] {
+    for group in ends.chunk_by(|a, b| a.0 == b.0) {
+        // Query before inserting so edges sharing a source never cross each other.
+        for &(_, lower) in group {
             crossed += inserted - fenwick_sum(bit, lower + 1);
         }
-        for &(_, lower) in &ends[start..end] {
+        for &(_, lower) in group {
             fenwick_add(bit, lower + 1);
         }
-        inserted += end - start;
-        start = end;
+        inserted += group.len();
     }
     crossed
 }

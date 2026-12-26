@@ -121,7 +121,8 @@ fn invalid_ranges_and_destinations_leave_the_project_unchanged() {
 fn duplicating_over_any_project_budget_fails_atomically() {
     for (frame, count, duration) in [
         (Frame::from_text("A").unwrap(), MAX_FRAMES, 10),
-        (Frame::blank(512, 256).unwrap(), 61, 10),
+        // Exactly 8,000,000 cells must fit before the extra frame is added.
+        (Frame::blank(400, 250).unwrap(), 80, 10),
         (Frame::from_text("A").unwrap(), 60, 60_000),
     ] {
         let mut p = Animation::new(
