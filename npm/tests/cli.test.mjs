@@ -149,7 +149,9 @@ test('runCli covers help, version, capabilities and CLI validation errors', asyn
 
   const verIo = capture();
   assert.equal(await runCli(['--version'], verIo), 0);
-  assert.match(verIo.out, /^apollinaire \d+\.\d+\.\d+\n$/);
+  // A release bumps Cargo.toml, which the WASM reports, and the npm package with it.
+  const pkg = JSON.parse(fs.readFileSync(path.resolve(TESTS_DIR, '..', 'package.json'), 'utf8'));
+  assert.equal(verIo.out, `apollinaire ${pkg.version}\n`);
 
   const capsIo = capture();
   assert.equal(await runCli(['diagram', '--capabilities'], capsIo), 0);

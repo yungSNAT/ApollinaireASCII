@@ -3,22 +3,25 @@
   "version": "0.12.2",
   "description": "Local Node/WASM CLI for ApollinaireASCII Mermaid diagrams",
   "license": "MIT",
-  "private": true,
   "type": "module",
   "bin": {
-    "apollinaire": "./bin/apollinaire.mjs"
+    "apollinaire": "bin/apollinaire.mjs"
   },
   "files": [
     "bin/",
     "lib/",
-    "pkg/"
+    "pkg/",
+    "LICENSES/",
+    "THIRD_PARTY_NOTICES.md",
+    "DEPENDENCY_NOTICES.txt"
   ],
   "engines": {
     "node": ">=20"
   },
+  "homepage": "https://github.com/yungSNAT/ApollinaireASCII#readme",
   "repository": {
     "type": "git",
-    "url": "https://github.com/yungSNAT/ApollinaireASCII.git",
+    "url": "git+https://github.com/yungSNAT/ApollinaireASCII.git",
     "directory": "npm"
   },
   "scripts": {

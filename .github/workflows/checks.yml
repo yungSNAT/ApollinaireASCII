@@ -778,6 +778,24 @@ jobs:
           name: coverage-npm
           path: coverage-npm.lcov
           retention-days: 1
+      # The package carries the licence texts the release archives do. release.yml publishes the
+      # tarball that the tagged commit's run on master kept here.
+      - name: Pack the npm CLI, then install and run the package
+        run: |
+          set -euo pipefail
+          cp -R LICENSE.md THIRD_PARTY_NOTICES.md LICENSES npm/
+          cp web/THIRD_PARTY_NOTICES.txt npm/DEPENDENCY_NOTICES.txt
+          mkdir "$RUNNER_TEMP/npm-package"
+          npm pack ./npm --pack-destination "$RUNNER_TEMP/npm-package"
+          npm install --prefix "$RUNNER_TEMP/npm-try" --ignore-scripts --no-audit --no-fund "$RUNNER_TEMP"/npm-package/*.tgz
+          printf 'graph LR\n  A --> B\n' > "$RUNNER_TEMP/diagram.mmd"
+          "$RUNNER_TEMP/npm-try/node_modules/.bin/apollinaire" diagram "$RUNNER_TEMP/diagram.mmd" > "$RUNNER_TEMP/npm.txt"
+          target/release/apollinaire diagram "$RUNNER_TEMP/diagram.mmd" | diff - "$RUNNER_TEMP/npm.txt"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: npm-package
+          path: ${{ runner.temp }}/npm-package/*.tgz
+          if-no-files-found: error
       # Pages caches each file for 10 minutes; per-commit URLs stop a deploy mixing a cached loader with a new module.
       - name: Version asset URLs
         run: |
