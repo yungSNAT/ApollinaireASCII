@@ -71,7 +71,7 @@ jobs:
       - name: Install the Rust toolchain
         if: steps.diff.outputs.run == 'true'
         run: rustup toolchain install 1.99.1 --profile minimal
-      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
+      - uses: taiki-e/install-action@22bcfa50df7492e061fabef284e558f934ac863e # v2.91.9
         if: steps.diff.outputs.run == 'true'
         with:
           tool: cargo-mutants@27.1.0
@@ -171,7 +171,7 @@ jobs:
             done
             install_pkgs
           fi
-      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
+      - uses: taiki-e/install-action@22bcfa50df7492e061fabef284e558f934ac863e # v2.91.9
         with:
           tool: cargo-mutants@27.1.0, cargo-nextest@0.9.154
           fallback: none
