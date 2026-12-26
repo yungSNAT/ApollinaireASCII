@@ -41,7 +41,7 @@ const AXIS: usize = 5;
 /// # Ok::<(), String>(())
 /// ```
 pub fn timeline(source: &str) -> Result<Frame> {
-    timeline_fitted(source, None)
+    super::with_front_title(source, timeline_fitted)
 }
 
 pub(super) fn timeline_fitted(source: &str, max_width: Option<usize>) -> Result<Frame> {
@@ -184,8 +184,14 @@ impl Reader {
         }
         let raw = stmt;
         // Mermaid takes a tab as text; it is drawn as a space. Sections group by the raw text.
-        let spaced = stmt.replace('\t', " ");
-        let stmt = spaced.as_str();
+        if stmt.contains('\t') {
+            let spaced = stmt.replace('\t', " ");
+            return super::visit_line(number, &spaced, &mut |n, s| self.read_stmt(n, raw, s));
+        }
+        self.read_stmt(number, raw, stmt)
+    }
+
+    fn read_stmt(&mut self, number: usize, raw: &str, stmt: &str) -> Result<()> {
         if !self.started {
             if !header(stmt) {
                 return Err(format!(
