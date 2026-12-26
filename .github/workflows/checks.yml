@@ -35,6 +35,9 @@ jobs:
     outputs:
       code: ${{ steps.detect.outputs.code }}
       formula: ${{ steps.detect.outputs.formula }}
+      code_exports: ${{ steps.detect.outputs.code_exports }}
+      editors: ${{ steps.detect.outputs.editors }}
+      mermaid_corpus: ${{ steps.detect.outputs.mermaid_corpus }}
     steps:
       - name: Check out repository for pull request diff
         id: checkout
@@ -53,12 +56,18 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
-          if [ "$EVENT_NAME" != "pull_request" ] || [ "$CHECKOUT_OUTCOME" != "success" ]; then
+          emit_all() {
             {
               echo "code=true"
               echo "formula=true"
+              echo "code_exports=true"
+              echo "editors=true"
+              echo "mermaid_corpus=true"
             } >> "$GITHUB_OUTPUT"
             exit 0
+          }
+          if [ "$EVENT_NAME" != "pull_request" ] || [ "$CHECKOUT_OUTCOME" != "success" ]; then
+            emit_all
           fi
           # Execute only the trusted base-branch classifier; if the base lacks it
           # or this PR touches it, fail closed to full CI without running PR code.
@@ -67,36 +76,20 @@ jobs:
             base_ref="HEAD^1"
             if ! git diff --quiet HEAD^1 HEAD -- "$script_path" 2>/dev/null ||
                ! git diff --quiet HEAD^1...HEAD^2 -- "$script_path" 2>/dev/null; then
-              {
-                echo "code=true"
-                echo "formula=true"
-              } >> "$GITHUB_OUTPUT"
-              exit 0
+              emit_all
             fi
           elif [ -n "$BASE_SHA" ] && [ -n "$HEAD_SHA" ]; then
             base_ref="$BASE_SHA"
             if ! git diff --quiet "${BASE_SHA}...${HEAD_SHA}" -- "$script_path" 2>/dev/null; then
-              {
-                echo "code=true"
-                echo "formula=true"
-              } >> "$GITHUB_OUTPUT"
-              exit 0
+              emit_all
             fi
           else
-            {
-              echo "code=true"
-              echo "formula=true"
-            } >> "$GITHUB_OUTPUT"
-            exit 0
+            emit_all
           fi
           base_script="$(mktemp)"
           trap 'rm -f "$base_script"' EXIT
           if ! git show "${base_ref}:${script_path}" > "$base_script" 2>/dev/null || [ ! -s "$base_script" ]; then
-            {
-              echo "code=true"
-              echo "formula=true"
-            } >> "$GITHUB_OUTPUT"
-            exit 0
+            emit_all
           fi
           bash "$base_script"
 
@@ -427,7 +420,7 @@ jobs:
   # Non-required matrix check (not in ruleset); skipping on docs-only PRs does not block merges.
   code-exports:
     needs: [changes]
-    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.code != 'false') }}
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.code_exports != 'false') }}
     strategy:
       fail-fast: false
       matrix:
@@ -479,7 +472,7 @@ jobs:
   # with no reason or unread input, and prints only those diagrams and whether it passed.
   mermaid-corpus:
     needs: [changes]
-    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.code != 'false') }}
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.mermaid_corpus != 'false') }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     defaults:
@@ -511,7 +504,7 @@ jobs:
   # Non-required matrix check (not in ruleset); skipping on docs-only PRs does not block merges.
   editors:
     needs: [changes]
-    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.code != 'false') }}
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.editors != 'false') }}
     strategy:
       fail-fast: false
       matrix:
