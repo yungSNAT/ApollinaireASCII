@@ -121,6 +121,99 @@ classify_formula() {
   echo "false"
 }
 
+# Paths provably independent of the native apollinaire binary's code-export,
+# editor-integration and Mermaid-corpus jobs. Everything else (including src/,
+# Cargo.*, rust-toolchain* and .github/workflows/) fails closed to true.
+is_non_binary_path() {
+  local path="$1"
+  if is_allowed_doc "$path"; then
+    return 0
+  fi
+  case "$path" in
+    Formula/apollinaire.rb|README.md|web/*|apollinaire-ratatui/*)
+      return 0
+      ;;
+    *)
+      return 1
+      ;;
+  esac
+}
+
+classify_code_exports() {
+  local list_file="$1"
+  local files=0
+  local path
+  local LC_ALL=C
+  while IFS= read -r -d '' path; do
+    files=$((files + 1))
+    if ! is_safe_path "$path"; then
+      echo "true"
+      return 0
+    fi
+    if is_non_binary_path "$path" || [[ "$path" == editors/* ]]; then
+      continue
+    fi
+    if [[ "$path" == tests/* && "$path" != tests/code_exports/* && "$path" != "tests/conpty.rs" ]]; then
+      continue
+    fi
+    echo "true"
+    return 0
+  done < "$list_file"
+  if [[ "$files" -eq 0 ]]; then
+    echo "true"
+    return 0
+  fi
+  echo "false"
+}
+
+classify_editors() {
+  local list_file="$1"
+  local files=0
+  local path
+  local LC_ALL=C
+  while IFS= read -r -d '' path; do
+    files=$((files + 1))
+    if ! is_safe_path "$path"; then
+      echo "true"
+      return 0
+    fi
+    if is_non_binary_path "$path" || [[ "$path" == tests/* ]]; then
+      continue
+    fi
+    echo "true"
+    return 0
+  done < "$list_file"
+  if [[ "$files" -eq 0 ]]; then
+    echo "true"
+    return 0
+  fi
+  echo "false"
+}
+
+classify_mermaid_corpus() {
+  local list_file="$1"
+  local files=0
+  local path
+  local LC_ALL=C
+  while IFS= read -r -d '' path; do
+    files=$((files + 1))
+    if ! is_safe_path "$path"; then
+      echo "true"
+      return 0
+    fi
+    if is_non_binary_path "$path" || [[ "$path" == editors/* || "$path" == tests/* ]]; then
+      continue
+    fi
+    echo "true"
+    return 0
+  done < "$list_file"
+  if [[ "$files" -eq 0 ]]; then
+    echo "true"
+    return 0
+  fi
+  echo "false"
+}
+
 TMP_DIFF=""
 cleanup_tmp() {
   if [[ -n "$TMP_DIFF" ]]; then
@@ -135,6 +228,9 @@ main() {
     {
       echo "code=true"
       echo "formula=true"
+      echo "code_exports=true"
+      echo "editors=true"
+      echo "mermaid_corpus=true"
     } >> "$out"
     return 0
   fi
@@ -144,12 +240,18 @@ main() {
     {
       echo "code=true"
       echo "formula=true"
+      echo "code_exports=true"
+      echo "editors=true"
+      echo "mermaid_corpus=true"
     } >> "$out"
     return 0
   fi
   {
     echo "code=$(classify_stream "$TMP_DIFF")"
     echo "formula=$(classify_formula "$TMP_DIFF")"
+    echo "code_exports=$(classify_code_exports "$TMP_DIFF")"
+    echo "editors=$(classify_editors "$TMP_DIFF")"
+    echo "mermaid_corpus=$(classify_mermaid_corpus "$TMP_DIFF")"
   } >> "$out"
 }
 
