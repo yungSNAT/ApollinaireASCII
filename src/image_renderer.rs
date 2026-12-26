@@ -273,19 +273,24 @@ fn gif_delay_ms(delay_cs: u16) -> Result<u32> {
 #[cfg(not(target_arch = "wasm32"))]
 fn render_gif_batch(
     batch: &mut Vec<(image::RgbaImage, u32)>,
+    pool: &mut Vec<image::RgbaImage>,
     frames: &mut Vec<TimedFrame>,
     options: &RenderOptions,
     glyphs: Glyphs,
 ) -> Result<()> {
     use rayon::prelude::*;
-    let rendered: Vec<TimedFrame> = batch
+    let rendered: Vec<(image::RgbaImage, TimedFrame)> = batch
         .par_drain(..)
         .map(|(screen, duration_ms)| {
-            let frame = render_image_as(&DynamicImage::ImageRgba8(screen), options, glyphs)?;
-            Ok(TimedFrame { frame, duration_ms })
+            let image = DynamicImage::ImageRgba8(screen);
+            let frame = render_image_as(&image, options, glyphs)?;
+            Ok((image.into_rgba8(), TimedFrame { frame, duration_ms }))
         })
         .collect::<Result<_>>()?;
-    frames.extend(rendered);
+    for (buf, tf) in rendered {
+        pool.push(buf);
+        frames.push(tf);
+    }
     Ok(())
 }
 
@@ -310,19 +315,27 @@ fn decode_gif_frames(
 ) -> Result<Animation> {
     let mut frames = Vec::with_capacity(count);
     let mut batch: Vec<(image::RgbaImage, u32)> = Vec::new();
+    let mut pool: Vec<image::RgbaImage> = Vec::new();
     crate::gif::for_each_frame(bytes, |screen, delay_cs| {
         if frames.len() + batch.len() >= count {
             return Err("GIF frame count changed during decoding".into());
         }
         let delay = gif_delay_ms(delay_cs)?;
         let batch_limit = gif_batch_limit(screen.as_raw().len());
-        batch.push((screen.clone(), delay));
+        let copy = match pool.pop() {
+            Some(mut buf) => {
+                buf.as_mut().copy_from_slice(screen.as_raw());
+                buf
+            }
+            None => screen.clone(),
+        };
+        batch.push((copy, delay));
         if batch.len() >= batch_limit {
-            render_gif_batch(&mut batch, &mut frames, options, glyphs)?;
+            render_gif_batch(&mut batch, &mut pool, &mut frames, options, glyphs)?;
         }
         Ok(screen)
     })?;
-    render_gif_batch(&mut batch, &mut frames, options, glyphs)?;
+    render_gif_batch(&mut batch, &mut pool, &mut frames, options, glyphs)?;
     if frames.len() != count {
         return Err("GIF frame count does not match its container".into());
     }

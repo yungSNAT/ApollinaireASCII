@@ -20,6 +20,7 @@
 //! ```
 use crate::{Animation, Frame, MAX_FRAMES, MAX_PROJECT_CELLS, Result, TimedFrame};
 use crate::{dimensions, printable};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// The most triangles a model may have.
 pub const MAX_TRIANGLES: usize = 1_000_000;
@@ -287,6 +288,138 @@ impl Default for ModelOptions {
     }
 }
 
+/// Cell tests batched locally before charging the shared work counter.
+const WORK_BATCH: usize = 65_536;
+
+fn too_much_work() -> String {
+    format!(
+        "The model needs more than {MAX_WORK} units of work to draw, counting {DRAW_WORK} for each triangle in each frame and 1 for each cell tested against one; use fewer frames, a smaller size or a simpler model"
+    )
+}
+
+fn charge_work(shared: &AtomicUsize, delta: usize) -> Result<()> {
+    let prev = shared.fetch_add(delta, Ordering::Relaxed);
+    if prev.saturating_add(delta) > MAX_WORK {
+        return Err(too_much_work());
+    }
+    Ok(())
+}
+
+struct Scene<'a> {
+    triangles: &'a [[[f32; 3]; 3]],
+    width: usize,
+    height: usize,
+    cells: usize,
+    centre: Point,
+    scale: f64,
+    spin: Spin,
+    light: Point,
+    ramp: &'a [u8],
+    duration_ms: u32,
+}
+
+fn render_frame(
+    scene: &Scene<'_>,
+    pose: (f64, f64),
+    shared_work: &AtomicUsize,
+) -> Result<TimedFrame> {
+    let (width, height) = (scene.width, scene.height);
+    let (sin, cos) = pose;
+    let half_w = width as f64 / 2.0;
+    let half_h = height as f64 / 2.0;
+    let half_scale = scene.scale / 2.0;
+    let mut depth = vec![f64::NEG_INFINITY; scene.cells];
+    let mut glyphs = vec![b' '; scene.cells];
+    let mut pending_work = 0usize;
+    let project =
+        |[x, y, z]: Point| -> Point { [half_w + x * scene.scale, half_h - y * half_scale, z] };
+    for triangle in scene.triangles {
+        let turned = triangle
+            .each_ref()
+            .map(|corner| turned(corner, scene.centre, scene.spin, sin, cos));
+        let [a, b, c] = turned.map(project);
+        let columns = span([a[0], b[0], c[0]], width);
+        let rows = span([a[1], b[1], c[1]], height);
+        let tested = columns.len() * rows.len();
+        if tested == 0 {
+            continue;
+        }
+        pending_work += tested;
+        if pending_work >= WORK_BATCH {
+            charge_work(shared_work, pending_work)?;
+            pending_work = 0;
+        }
+        let area = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+        let [p, q, r] = turned;
+        let (u, v): (Point, Point) = (
+            [q[0] - p[0], q[1] - p[1], q[2] - p[2]],
+            [r[0] - p[0], r[1] - p[1], r[2] - p[2]],
+        );
+        let normal = [
+            u[1] * v[2] - u[2] * v[1],
+            u[2] * v[0] - u[0] * v[2],
+            u[0] * v[1] - u[1] * v[0],
+        ];
+        let length = (normal[0] * normal[0] + normal[1] * normal[1] + normal[2] * normal[2]).sqrt();
+        // Seen edge on, a triangle covers no cell.
+        if area == 0.0 || length == 0.0 {
+            continue;
+        }
+        // Both sides of a surface take light, so a model's winding does not matter.
+        let facing = normal[2].signum() / length;
+        let lit: f64 = (0..3)
+            .map(|axis| normal[axis] * facing * scene.light[axis])
+            .sum();
+        let brightness = 0.15 + 0.85 * lit.max(0.0);
+        let glyph = scene.ramp
+            [1 + ((brightness * (scene.ramp.len() - 1) as f64) as usize).min(scene.ramp.len() - 2)];
+        // Multiply edge equations by `area.signum()` (sign-bit flip only, exact in IEEE-754) so
+        // the inside test stays free of `1.0 / area` rounding drift and per-pixel divisions.
+        let sign = area.signum();
+        let inv_abs_area = 1.0 / area.abs();
+        let dx0 = (b[1] - c[1]) * sign;
+        let dy0 = (c[0] - b[0]) * sign;
+        let dx1 = (c[1] - a[1]) * sign;
+        let dy1 = (a[0] - c[0]) * sign;
+        let dx2 = (a[1] - b[1]) * sign;
+        let dy2 = (b[0] - a[0]) * sign;
+        let px0 = columns.start as f64 + 0.5;
+        let py0 = rows.start as f64 + 0.5;
+        let mut e0_row = ((c[0] - b[0]) * (py0 - b[1]) - (c[1] - b[1]) * (px0 - b[0])) * sign;
+        let mut e1_row = ((a[0] - c[0]) * (py0 - c[1]) - (a[1] - c[1]) * (px0 - c[0])) * sign;
+        let mut e2_row = ((b[0] - a[0]) * (py0 - a[1]) - (b[1] - a[1]) * (px0 - a[0])) * sign;
+        for row in rows {
+            let mut e0 = e0_row;
+            let mut e1 = e1_row;
+            let mut e2 = e2_row;
+            let row_offset = row * width;
+            for column in columns.clone() {
+                if e0 >= 0.0 && e1 >= 0.0 && e2 >= 0.0 {
+                    let z = (e0 * a[2] + e1 * b[2] + e2 * c[2]) * inv_abs_area;
+                    let cell = row_offset + column;
+                    if z > depth[cell] {
+                        depth[cell] = z;
+                        glyphs[cell] = glyph;
+                    }
+                }
+                e0 += dx0;
+                e1 += dx1;
+                e2 += dx2;
+            }
+            e0_row += dy0;
+            e1_row += dy1;
+            e2_row += dy2;
+        }
+    }
+    if pending_work > 0 {
+        charge_work(shared_work, pending_work)?;
+    }
+    Ok(TimedFrame {
+        frame: Frame::new(width, height, glyphs)?,
+        duration_ms: scene.duration_ms,
+    })
+}
+
 /// Draw a model turning one full circle over the frames, looping.
 ///
 /// Refuses options outside their ranges, a model with no size, and a render past
@@ -338,46 +471,151 @@ pub fn render(mesh: &Mesh, options: &ModelOptions) -> Result<Animation> {
     let turns: Vec<(f64, f64)> = (0..options.frames)
         .map(|index| (index as f64 / options.frames as f64 * std::f64::consts::TAU).sin_cos())
         .collect();
-    let turn =
-        |corner: &[f32; 3], (sin, cos): (f64, f64)| turned(corner, centre, options.spin, sin, cos);
-    // Column, row and depth, a row being 2 columns tall.
-    let project = |[x, y, z]: Point| -> Point {
-        [
-            width as f64 / 2.0 + x * scale,
-            height as f64 / 2.0 - y * scale / 2.0,
-            z,
-        ]
-    };
-    // Each cell in a triangle's bounding box is tested once. The whole render's work is
-    // counted before any drawing, so a render that would take too long is refused at once;
-    // the draws alone may already be too much.
-    let mut work = mesh
+    // Each cell in a triangle's bounding box is tested once. Check the draw budget up front,
+    // then charge cell tests in a single transform-and-draw pass per frame.
+    let draws = mesh
         .triangles()
         .saturating_mul(options.frames)
         .saturating_mul(DRAW_WORK);
-    for &pose in &turns {
-        for triangle in &mesh.triangles {
-            let [a, b, c] = triangle
-                .each_ref()
-                .map(|corner| project(turn(corner, pose)));
-            let columns = span([a[0], b[0], c[0]], width).len();
-            work = work.saturating_add(columns * span([a[1], b[1], c[1]], height).len());
-            if work > MAX_WORK {
-                return Err(format!(
-                    "The model needs more than {MAX_WORK} units of work to draw, counting {DRAW_WORK} for each triangle in each frame and 1 for each cell tested against one; use fewer frames, a smaller size or a simpler model"
-                ));
+    if draws > MAX_WORK {
+        return Err(too_much_work());
+    }
+    let scene = Scene {
+        triangles: &mesh.triangles,
+        width,
+        height,
+        cells,
+        centre,
+        scale,
+        spin: options.spin,
+        light,
+        ramp,
+        duration_ms: 1000 / options.fps,
+    };
+    let shared_work = AtomicUsize::new(draws);
+    #[cfg(not(target_arch = "wasm32"))]
+    let frames: Vec<TimedFrame> = {
+        use rayon::prelude::*;
+        turns
+            .par_iter()
+            .map(|&pose| render_frame(&scene, pose, &shared_work))
+            .collect::<Result<_>>()?
+    };
+    #[cfg(target_arch = "wasm32")]
+    let frames: Vec<TimedFrame> = turns
+        .iter()
+        .map(|&pose| render_frame(&scene, pose, &shared_work))
+        .collect::<Result<_>>()?;
+    Animation::new(frames, true)
+}
+
+/// A corner turned about the model's centre, in model units, with z towards the viewer.
+fn turned(corner: &[f32; 3], centre: Point, spin: Spin, sin: f64, cos: f64) -> Point {
+    let [x, y, z]: Point = std::array::from_fn(|axis| f64::from(corner[axis]) - centre[axis]);
+    let (x, z) = match spin {
+        Spin::X => (x, z),
+        Spin::Y | Spin::XY => (x * cos + z * sin, z * cos - x * sin),
+    };
+    match spin {
+        Spin::Y => [x, y, z],
+        Spin::X | Spin::XY => [x, y * cos - z * sin, y * sin + z * cos],
+    }
+}
+
+/// The cells whose centres lie between the lowest and highest of `values`, within `limit`.
+fn span(values: [f64; 3], limit: usize) -> std::ops::Range<usize> {
+    let low = values.iter().copied().fold(f64::INFINITY, f64::min);
+    let high = values.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    let first = (low - 0.5).ceil().clamp(0.0, limit as f64) as usize;
+    let last = ((high - 0.5).floor() + 1.0).clamp(0.0, limit as f64) as usize;
+    first..last.max(first)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn work_charge_refuses_when_budget_is_exceeded() {
+        let shared = AtomicUsize::new(MAX_WORK - 5);
+        assert!(charge_work(&shared, 5).is_ok());
+        assert!(charge_work(&shared, 1).is_err());
+    }
+
+    #[test]
+    fn empty_span_triangles_are_skipped_without_charging_work() {
+        let mesh = Mesh {
+            triangles: vec![[[-1.0, -1.0, 0.0], [1.0, -1.0, 0.0], [0.0, 1.0, 0.0]]],
+        };
+        let options = ModelOptions {
+            width: 1,
+            height: 1,
+            frames: 1,
+            ..ModelOptions::default()
+        };
+        let anim = render(&mesh, &options).unwrap();
+        assert_eq!(anim.frames().len(), 1);
+    }
+
+    #[test]
+    fn degenerate_diagonal_triangle_with_nonempty_span_is_skipped() {
+        let mesh = Mesh {
+            triangles: vec![[[-1.0, -1.0, 0.0], [1.0, 1.0, 0.0], [0.0, 0.0, 0.0]]],
+        };
+        let options = ModelOptions {
+            width: 20,
+            height: 10,
+            frames: 1,
+            ..ModelOptions::default()
+        };
+        let anim = render(&mesh, &options).unwrap();
+        assert!(anim.frames()[0].frame.cells().iter().all(|&b| b == b' '));
+    }
+
+    fn reference_render_frame(mesh: &Mesh, options: &ModelOptions, frame_index: usize) -> Vec<u8> {
+        let (width, height) = (options.width, options.height);
+        let cells = width * height;
+        let ramp = options.ramp.as_bytes();
+        let mut low = [f64::INFINITY; 3];
+        let mut high = [f64::NEG_INFINITY; 3];
+        for corner in mesh.triangles.iter().flatten() {
+            for axis in 0..3 {
+                low[axis] = low[axis].min(f64::from(corner[axis]));
+                high[axis] = high[axis].max(f64::from(corner[axis]));
             }
         }
-    }
-    let mut frames = Vec::with_capacity(options.frames);
-    for &pose in &turns {
+        let centre: Point = std::array::from_fn(|axis| (low[axis] + high[axis]) / 2.0);
+        let radius = mesh
+            .triangles
+            .iter()
+            .flatten()
+            .map(|corner| {
+                (0..3)
+                    .map(|axis| (f64::from(corner[axis]) - centre[axis]).powi(2))
+                    .sum::<f64>()
+            })
+            .fold(0.0, f64::max)
+            .sqrt();
+        let scale = (width as f64 / 2.0).min(height as f64) / radius;
+        let light = options.light.direction();
+        let (sin, cos) =
+            (frame_index as f64 / options.frames as f64 * std::f64::consts::TAU).sin_cos();
+        let project = |[x, y, z]: Point| -> Point {
+            [
+                width as f64 / 2.0 + x * scale,
+                height as f64 / 2.0 - y * scale / 2.0,
+                z,
+            ]
+        };
         let mut depth = vec![f64::NEG_INFINITY; cells];
         let mut glyphs = vec![b' '; cells];
         for triangle in &mesh.triangles {
-            let turned = triangle.each_ref().map(|corner| turn(corner, pose));
-            let [a, b, c] = turned.map(project);
+            let t = triangle
+                .each_ref()
+                .map(|c| turned(c, centre, options.spin, sin, cos));
+            let [a, b, c] = t.map(project);
             let area = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
-            let [p, q, r] = turned;
+            let [p, q, r] = t;
             let (u, v): (Point, Point) = (
                 std::array::from_fn(|axis| q[axis] - p[axis]),
                 std::array::from_fn(|axis| r[axis] - p[axis]),
@@ -388,11 +626,9 @@ pub fn render(mesh: &Mesh, options: &ModelOptions) -> Result<Animation> {
                 u[0] * v[1] - u[1] * v[0],
             ];
             let length = normal.iter().map(|n| n * n).sum::<f64>().sqrt();
-            // Seen edge on, a triangle covers no cell.
             if area == 0.0 || length == 0.0 {
                 continue;
             }
-            // Both sides of a surface take light, so a model's winding does not matter.
             let facing = normal[2].signum() / length;
             let lit: f64 = (0..3).map(|axis| normal[axis] * facing * light[axis]).sum();
             let brightness = 0.15 + 0.85 * lit.max(0.0);
@@ -419,32 +655,55 @@ pub fn render(mesh: &Mesh, options: &ModelOptions) -> Result<Animation> {
                 }
             }
         }
-        frames.push(TimedFrame {
-            frame: Frame::new(width, height, glyphs)?,
-            duration_ms: 1000 / options.fps,
-        });
+        glyphs
     }
-    Animation::new(frames, true)
-}
 
-/// A corner turned about the model's centre, in model units, with z towards the viewer.
-fn turned(corner: &[f32; 3], centre: Point, spin: Spin, sin: f64, cos: f64) -> Point {
-    let [x, y, z]: Point = std::array::from_fn(|axis| f64::from(corner[axis]) - centre[axis]);
-    let (x, z) = match spin {
-        Spin::X => (x, z),
-        Spin::Y | Spin::XY => (x * cos + z * sin, z * cos - x * sin),
-    };
-    match spin {
-        Spin::Y => [x, y, z],
-        Spin::X | Spin::XY => [x, y * cos - z * sin, y * sin + z * cos],
+    #[test]
+    fn edge_stepping_matches_reference_on_non_power_of_two_and_sliver_triangles() {
+        let cases = [
+            (
+                35,
+                15,
+                vec![
+                    [[-1.0, -0.5, 0.0], [1.0, 0.5, 0.0], [0.5, 1.0, 0.0]],
+                    // Reversed winding tests negative `area` path with exact cell-centre edges.
+                    [[-1.0, -0.5, 0.1], [0.5, 1.0, 0.1], [1.0, 0.5, 0.1]],
+                ],
+            ),
+            (
+                37,
+                19,
+                vec![
+                    // Grazing sliver triangles.
+                    [[-1.0, -0.33, 0.2], [1.0, 0.33, -0.1], [0.0, 0.34, 0.4]],
+                    [[-0.9, 0.8, 0.0], [0.9, -0.7, 0.5], [0.89, -0.68, -0.3]],
+                    // Anchors box so non-power-of-two area persists across spins.
+                    [[-1.0, -1.0, -0.5], [1.0, -1.0, -0.5], [0.0, 1.0, 0.5]],
+                    // Degenerate zero-area triangle matches reference skip.
+                    [[-1.0, -1.0, 0.0], [1.0, 1.0, 0.0], [0.0, 0.0, 0.0]],
+                ],
+            ),
+        ];
+        for (width, height, triangles) in cases {
+            let mesh = Mesh { triangles };
+            for spin in [Spin::Y, Spin::X, Spin::XY] {
+                let options = ModelOptions {
+                    width,
+                    height,
+                    frames: 7,
+                    spin,
+                    ..ModelOptions::default()
+                };
+                let anim = render(&mesh, &options).unwrap();
+                for (index, entry) in anim.frames().iter().enumerate() {
+                    let expected = reference_render_frame(&mesh, &options, index);
+                    assert_eq!(
+                        entry.frame.cells(),
+                        expected.as_slice(),
+                        "{width}x{height} {spin:?} frame {index}"
+                    );
+                }
+            }
+        }
     }
-}
-
-/// The cells whose centres lie between the lowest and highest of `values`, within `limit`.
-fn span(values: [f64; 3], limit: usize) -> std::ops::Range<usize> {
-    let low = values.iter().copied().fold(f64::INFINITY, f64::min);
-    let high = values.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-    let first = (low - 0.5).ceil().clamp(0.0, limit as f64) as usize;
-    let last = ((high - 0.5).floor() + 1.0).clamp(0.0, limit as f64) as usize;
-    first..last.max(first)
 }
