@@ -172,4 +172,8 @@ fn dots_before_a_dotted_links_end_belong_to_the_link() {
         draw("graph LR\nA -. wait... .-> B"),
         draw("graph LR\nA -.->|wait...| B")
     );
+    assert_eq!(
+        draw("graph LR\nA -. \"wait...\".-> B"),
+        draw("graph LR\nA -.->|wait...| B")
+    );
 }
