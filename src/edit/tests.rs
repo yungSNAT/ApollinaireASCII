@@ -237,6 +237,27 @@ fn a_drawing_with_incompatible_frame_dimensions_keeps_the_project_and_history() 
 }
 
 #[test]
+fn rejected_frame_during_typing_preserves_the_run_and_its_undo_step() {
+    let mut editor = editor("old");
+    editor.handle(ctrl('d'));
+    typed(&mut editor, "n");
+    editor.draw_with(Some(Run::Typing), |canvas| {
+        *canvas = Canvas::new(2, 1)?;
+        Ok(())
+    });
+    assert_eq!(editor.message, "Every frame must have the same dimensions");
+    assert_eq!(texts(&editor), ["old", "nld"]);
+    assert_eq!(editor.cursor, (1, 0));
+    typed(&mut editor, "ew");
+    assert_eq!(texts(&editor), ["old", "new"]);
+    editor.handle(ctrl('z'));
+    assert_eq!(texts(&editor), ["old", "old"]);
+    assert_eq!(editor.frame, 1);
+    editor.handle(ctrl('y'));
+    assert_eq!(texts(&editor), ["old", "new"]);
+}
+
+#[test]
 fn history_maintenance_trims_redo_states_created_by_undoing_frame_duplication() {
     let mut editor = Editor::new(
         PathBuf::from("history.json"),
