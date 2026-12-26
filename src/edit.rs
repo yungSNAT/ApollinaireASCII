@@ -134,14 +134,16 @@ impl Editor {
         if frame == self.current().frame {
             return;
         }
-        let mut project = self.project.clone();
+        // A typing run or mouse stroke already has its original project on the undo stack.
+        let joins = run.is_some() && run == self.joining;
+        let before = (!joins).then(|| self.project.clone());
         let duration_ms = self.current().duration_ms;
-        if let Err(error) = project.replace_frame(self.frame, TimedFrame { frame, duration_ms }) {
+        let replacement = TimedFrame { frame, duration_ms };
+        if let Err(error) = self.project.replace_frame(self.frame, replacement) {
             self.message = error;
             return;
         }
-        let joins = run.is_some() && run == self.joining;
-        self.commit(project, self.frame, !joins);
+        self.commit(before, self.frame);
         self.joining = run;
     }
 
@@ -149,14 +151,16 @@ impl Editor {
     fn restructure(&mut self, f: impl FnOnce(&mut Animation, usize) -> Result<usize>) {
         let mut project = self.project.clone();
         match f(&mut project, self.frame) {
-            Ok(frame) => self.commit(project, frame, true),
+            Ok(frame) => {
+                let before = std::mem::replace(&mut self.project, project);
+                self.commit(Some(before), frame);
+            }
             Err(error) => self.message = error,
         }
     }
 
-    fn commit(&mut self, project: Animation, frame: usize, snapshot: bool) {
-        let before = std::mem::replace(&mut self.project, project);
-        if snapshot {
+    fn commit(&mut self, before: Option<Animation>, frame: usize) {
+        if let Some(before) = before {
             self.undo.push((before, self.frame));
             self.redo.clear();
             self.limit_history();
