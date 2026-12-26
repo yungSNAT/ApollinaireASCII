@@ -244,6 +244,7 @@ impl Parser {
                 }
                 _ => {}
             }
+            let start = c.at;
             let word = c.name();
             let keyword = matches!(
                 c.line.as_bytes().get(c.at + word.len()),
@@ -259,6 +260,8 @@ impl Parser {
                 }
                 _ => self.chain(c)?,
             }
+            // A statement that read nothing would be read again for ever.
+            debug_assert_ne!(c.at, start);
         }
     }
     fn chain(&mut self, c: &mut Cursor) -> Result<()> {
