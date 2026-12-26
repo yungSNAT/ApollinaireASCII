@@ -406,10 +406,6 @@ fn parse_link(number: usize, stmt: &str) -> Result<Option<Link>> {
     Ok(None)
 }
 
-fn marker_for(idx: usize) -> char {
-    MARKERS.get(idx).copied().map_or('*', char::from)
-}
-
 fn build_plot(r: &Reader, inner_w: usize) -> (Vec<Vec<char>>, Vec<String>) {
     let mut grid = vec![vec![' '; inner_w]; PLOT_H];
     for q in 1..4 {
@@ -420,7 +416,7 @@ fn build_plot(r: &Reader, inner_w: usize) -> (Vec<Vec<char>>, Vec<String>) {
     }
     let mut legend = Vec::with_capacity(r.nodes.len());
     for (idx, node) in r.nodes.iter().enumerate() {
-        let mark = marker_for(idx);
+        let mark = MARKERS.get(idx).copied().map_or('*', char::from);
         // Coordinates have already been checked to lie in 0..=1.
         let col = (node.evolution * (inner_w - 1) as f64).round() as usize;
         let row = ((1.0 - node.visibility) * (PLOT_H - 1) as f64).round() as usize;
