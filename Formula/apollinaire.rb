@@ -1,27 +1,27 @@
 class Apollinaire < Formula
   desc "Static art, block lettering and animation as real ASCII text"
   homepage "https://yungsnat.github.io/ApollinaireASCII/"
-  version "0.13.0"
+  version "0.14.0"
   license "MIT"
 
   on_macos do
     on_arm do
-      url "https://github.com/yungSNAT/ApollinaireASCII/releases/download/v0.13.0/apollinaire-v0.13.0-aarch64-apple-darwin.tar.gz"
-      sha256 "58aeb6d5cc36158b301083ff9675e7dd7f2842a18cfc344165c2e81ca5ed1f0f"
+      url "https://github.com/yungSNAT/ApollinaireASCII/releases/download/v0.14.0/apollinaire-v0.14.0-aarch64-apple-darwin.tar.gz"
+      sha256 "3862c42110f9b72481f1c64e21c09d14d4edf0b95006140d310f389ae1c0c949"
     end
     on_intel do
-      url "https://github.com/yungSNAT/ApollinaireASCII/releases/download/v0.13.0/apollinaire-v0.13.0-x86_64-apple-darwin.tar.gz"
-      sha256 "6a749ef269489f17df0c5ad22939b7a1bcb767fba23c2d22e555f2c2d79456ee"
+      url "https://github.com/yungSNAT/ApollinaireASCII/releases/download/v0.14.0/apollinaire-v0.14.0-x86_64-apple-darwin.tar.gz"
+      sha256 "cdf1cf44cd2912051cc11281ef75db196cdc33eb3740ef411a3daac9d3ee35c0"
     end
   end
   on_linux do
     on_arm do
-      url "https://github.com/yungSNAT/ApollinaireASCII/releases/download/v0.13.0/apollinaire-v0.13.0-aarch64-unknown-linux-musl.tar.gz"
-      sha256 "f85a1b41a9621f07ff6d3c3c5c9e23eb36a46ff0caa65788beb070407acc93d9"
+      url "https://github.com/yungSNAT/ApollinaireASCII/releases/download/v0.14.0/apollinaire-v0.14.0-aarch64-unknown-linux-musl.tar.gz"
+      sha256 "1e868a7ceeb4a7de621e1cb17709882013c949356c0e7b1ee3e70987ade2b834"
     end
     on_intel do
-      url "https://github.com/yungSNAT/ApollinaireASCII/releases/download/v0.13.0/apollinaire-v0.13.0-x86_64-unknown-linux-musl.tar.gz"
-      sha256 "f85331e5a82b086bf6e3b676c2c68d9a9621036c8e8a8019429649d53345792b"
+      url "https://github.com/yungSNAT/ApollinaireASCII/releases/download/v0.14.0/apollinaire-v0.14.0-x86_64-unknown-linux-musl.tar.gz"
+      sha256 "1b6c01809017cb7e2397cf61c9c3401aee29ee8218b4f2134803a0f959329710"
     end
   end
 
