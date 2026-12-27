@@ -7,7 +7,7 @@ use apollinaire_ascii::{
 };
 use image::{
     DynamicImage, ExtendedColorType, ImageEncoder, Rgba, RgbaImage,
-    codecs::{jpeg::JpegEncoder, png::PngEncoder},
+    codecs::{jpeg::JpegEncoder, png::PngEncoder, webp::WebPEncoder},
 };
 use lettering::Alignment;
 
@@ -1247,7 +1247,7 @@ fn editor_page_declares_canonical_share_metadata_and_mobile_touch_targets() {
 }
 
 /// A 16 by 16 picture, black above white, whose EXIF block holds the orientation tag `tag`.
-fn tagged(jpeg: bool, tag: u8) -> Vec<u8> {
+fn tagged(kind: &str, tag: u8) -> Vec<u8> {
     fn encode(mut encoder: impl ImageEncoder, tag: u8) {
         // A little-endian TIFF header, then 1 entry: tag 0x0112, type short, count 1, the value.
         let exif = [
@@ -1261,10 +1261,14 @@ fn tagged(jpeg: bool, tag: u8) -> Vec<u8> {
             .unwrap();
     }
     let mut bytes = Vec::new();
-    if jpeg {
-        encode(JpegEncoder::new(&mut bytes), tag);
-    } else {
-        encode(PngEncoder::new(&mut bytes), tag);
+    match kind {
+        "jpeg" => encode(JpegEncoder::new(&mut bytes), tag),
+        "png" => encode(PngEncoder::new(&mut bytes), tag),
+        _ => encode(WebPEncoder::new_lossless(&mut bytes), tag),
+    }
+    // Only a WebP has a chunk of this name, so an oversized one elsewhere changes nothing.
+    if kind != "webp" {
+        bytes.extend(b"EXIF\xff\xff\xff\xff");
     }
     bytes
 }
@@ -1281,8 +1285,8 @@ fn photos_are_turned_the_way_their_exif_tag_says() {
             .frame
             .text()
     };
-    for jpeg in [false, true] {
-        let upright = drawn(&tagged(jpeg, 1));
+    for kind in ["jpeg", "png", "webp"] {
+        let upright = drawn(&tagged(kind, 1));
         let (dark, light) = (&upright[..1], &upright[3..4]);
         assert_ne!(dark, light);
         assert_eq!(upright, format!("{dark}{dark}\n{light}{light}"));
@@ -1294,13 +1298,14 @@ fn photos_are_turned_the_way_their_exif_tag_says() {
             // Not an orientation, so nothing turns.
             (99, upright.clone()),
         ] {
-            assert_eq!(
-                drawn(&tagged(jpeg, tag)),
-                expected,
-                "jpeg {jpeg}, tag {tag}"
-            );
+            assert_eq!(drawn(&tagged(kind, tag)), expected, "{kind}, tag {tag}");
         }
     }
+    // A chunk that claims 4 GiB is not read, so the picture is drawn as stored.
+    let mut oversized = tagged("webp", 3);
+    let chunk = oversized.windows(4).position(|w| w == b"EXIF").unwrap();
+    oversized[chunk + 4..chunk + 8].fill(0xff);
+    assert_eq!(drawn(&oversized), drawn(&tagged("webp", 1)));
 }
 
 #[test]
