@@ -1020,6 +1020,9 @@ fn case_sensitive_accessibility(text: &str) -> Option<bool> {
 struct Accessibility {
     /// The line of a block still open.
     block: Option<usize>,
+    /// Whether an `accTitle:` or `accDescr:` ended its line. As in Mermaid, its text is then the
+    /// next line with any.
+    pending: bool,
 }
 
 impl Accessibility {
@@ -1036,9 +1039,15 @@ impl Accessibility {
         loop {
             text = text.trim_start();
             if self.block.is_none() {
+                if std::mem::take(&mut self.pending) {
+                    return None;
+                }
                 match kind(text) {
                     None => return Some(text),
-                    Some(false) => return None,
+                    Some(false) => {
+                        self.pending = text.split_once(':').is_some_and(|t| t.1.trim().is_empty());
+                        return None;
+                    }
                     Some(true) => self.block = Some(number),
                 }
             }

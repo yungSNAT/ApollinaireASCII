@@ -225,7 +225,8 @@ pub(super) fn translated(
         if statement == "finally" {
             reader.open_block(*number, "finally", "")?;
         } else {
-            reader.statement(*number, statement)?;
+            // ZenUML shows a `<br>` as text, which its entity code keeps it as.
+            reader.statement(*number, &statement.replace('<', "#lt;"))?;
         }
     }
     render(reader, max_width)

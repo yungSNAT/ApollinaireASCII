@@ -602,6 +602,13 @@ fn text_breaks_at_br_tags() {
     // An entity code for `<` keeps the tag as text.
     let kept = drawn("sequenceDiagram\n  A->>B: a#lt;br>b");
     assert!(kept.contains("a<br>b"), "{kept}");
+    // ZenUML shows the tag.
+    let zenuml = mermaid("zenuml\n  A->B: a<br>b\n  if(c<br>d) {\n    A->B: e\n  }").unwrap();
+    let zenuml = zenuml.text();
+    assert!(
+        zenuml.contains("a<br>b") && zenuml.contains("[alt c<br>d]"),
+        "{zenuml}"
+    );
     // A width limit wraps each line on its own.
     let narrow = apollinaire_ascii::diagram::mermaid_with_max_width(
         "sequenceDiagram\n  A->>B: one two three<br/>four",

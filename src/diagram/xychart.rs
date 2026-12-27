@@ -3,7 +3,7 @@
 
 //! Mermaid XY charts (`xychart-beta` / `xychart`) rendered as ASCII bar/line plots.
 
-use super::{Accessibility, clean_quoted, decode, timeline};
+use super::{clean_quoted, decode};
 use crate::{Frame, MAX_INPUT_BYTES, Result};
 
 const BAR_WIDTH: usize = 30;
@@ -42,7 +42,7 @@ struct Series {
 #[derive(Default)]
 struct Reader {
     started: bool,
-    accessibility: Accessibility,
+    accessibility: super::Accessibility,
     title: Option<String>,
     x_labels: Vec<String>,
     y_label: Option<String>,
@@ -69,7 +69,7 @@ impl Reader {
         }
         let Some(line) = self
             .accessibility
-            .strip(number, line, timeline::accessibility)
+            .strip(number, line, super::timeline::accessibility)
         else {
             return Ok(());
         };

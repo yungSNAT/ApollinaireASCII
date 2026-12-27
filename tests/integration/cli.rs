@@ -105,7 +105,12 @@ fn output_names_of_files_the_tool_cannot_write_are_refused() {
         assert!(output.status.success(), "{name}: {}", text(&output.stderr));
         assert!(path.exists(), "{name}");
     }
-    // An extension picks its format in any letter case.
+    // An extension picks its format in any letter case, for a still too.
+    let still = dir.join("still.JSON");
+    let output = cli(&["art", "cat", "--output", still.to_str().unwrap()]);
+    assert!(output.status.success(), "{}", text(&output.stderr));
+    let written = std::fs::read_to_string(still).unwrap();
+    assert!(written.starts_with("{\"format\":"), "{written}");
     for (name, more, start) in [
         ("c.HTML", &[][..], "<!doctype html>"),
         ("c.Cast", &[], "{\"version\":"),
@@ -137,10 +142,19 @@ fn a_byte_order_mark_before_a_diagram_table_or_tree_is_read_past() {
         let twice = cli_stdin(args, format!("\u{feff}\u{feff}{source}").as_bytes());
         assert!(!twice.status.success(), "{args:?}");
     }
-    // Markdown is written back with its mark.
-    let page = "\u{feff}# Title\n";
-    let kept = cli_stdin(&["diagram", "-", "--markdown"], page.as_bytes());
-    assert_eq!(text(&kept.stdout), page);
+    // Markdown is written back with its mark, and a diagram on its first line is drawn.
+    let page = "```mermaid\nflowchart TD\n  A --> B\n```\n";
+    let markdown = |page: &str| {
+        let drawn = cli_stdin(&["diagram", "-", "--markdown"], page.as_bytes());
+        assert!(drawn.status.success(), "{}", text(&drawn.stderr));
+        text(&drawn.stdout).to_owned()
+    };
+    let plain = markdown(page);
+    assert!(plain.contains("| A |"), "{plain}");
+    assert_eq!(
+        markdown(&format!("\u{feff}{page}")),
+        format!("\u{feff}{plain}")
+    );
 }
 
 #[test]

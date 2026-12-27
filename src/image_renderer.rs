@@ -6,7 +6,7 @@ use crate::{
     dimensions, printable,
 };
 use image::metadata::Orientation;
-use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader, Limits};
+use image::{DynamicImage, ImageDecoder, ImageError, ImageFormat, ImageReader, Limits};
 use std::f64::consts::{FRAC_PI_4, PI};
 use std::io::Cursor;
 
@@ -228,7 +228,10 @@ fn open_still(bytes: &[u8], format: ImageFormat) -> image::ImageResult<impl Imag
         reader.limits(limits(max_alloc));
         reader.into_decoder()
     };
-    open(16 * 1024 * 1024).or_else(|_| open(128 * 1024 * 1024))
+    match open(16 * 1024 * 1024) {
+        Err(ImageError::Limits(_)) => open(128 * 1024 * 1024),
+        opened => opened,
+    }
 }
 /// GIFs become timed text frames. Zero GIF delays use 100 ms.
 pub fn decode_media(bytes: &[u8], options: &RenderOptions) -> Result<Animation> {

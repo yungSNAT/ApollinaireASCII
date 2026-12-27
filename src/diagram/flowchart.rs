@@ -6,7 +6,6 @@
 use super::graph::{
     BoxNode, Edge, EndMark, Flow, Graph, MAX_LINKS, MAX_NODES, layout_fitted, parse_direction,
 };
-use super::{Accessibility, case_sensitive_accessibility};
 use crate::{Frame, MAX_INPUT_BYTES, Result};
 use std::collections::HashMap;
 
@@ -160,7 +159,7 @@ fn parse(source: &str) -> Result<Graph> {
 struct Reader {
     flow: Option<Flow>,
     parser: Parser,
-    accessibility: Accessibility,
+    accessibility: super::Accessibility,
 }
 
 impl Reader {
@@ -222,9 +221,9 @@ fn direction(number: usize, header: &str) -> Result<Flow> {
 }
 
 impl Parser {
-    fn line(&mut self, c: &mut Cursor, accessibility: &mut Accessibility) -> Result<()> {
+    fn line(&mut self, c: &mut Cursor, accessibility: &mut super::Accessibility) -> Result<()> {
         loop {
-            let left = accessibility.strip(c.number, c.rest(), case_sensitive_accessibility);
+            let left = accessibility.strip(c.number, c.rest(), super::case_sensitive_accessibility);
             let Some(left) = left.map(str::len) else {
                 return Ok(());
             };
@@ -657,8 +656,8 @@ fn markup(text: &str) -> Option<&'static str> {
         )
 }
 
-/// Node or link text split at `<br>` and written `\n` breaks and decoded, or refused where Mermaid 12.3.0
-/// draws other than it: an icon or maths ([`markup`]), a hexadecimal code such as `#x3B;`
+/// Node or link text split at `<br>` and written `\n` breaks and decoded, or refused where
+/// Mermaid 12.3.0 draws other than it: an icon or maths ([`markup`]), a hexadecimal code such as `#x3B;`
 /// (shown as `&x3B;`), a decimal code naming no character (shown as U+FFFD), and a `;` that
 /// the line's `style` or `classDef` rewrite drops. The text ran from `from` to the cursor.
 fn drawn(c: &Cursor, text: &str, from: usize) -> Result<Vec<String>> {

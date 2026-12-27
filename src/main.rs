@@ -720,8 +720,12 @@ fn run(args: Args) -> Result<()> {
             input,
             separator,
             rules,
-        } => Animation::still(diagram::table(&read_source(&input)?, separator, rules)?),
-        Command::Tree { input } => Animation::still(diagram::tree(&read_source(&input)?)?),
+        } => Animation::still(diagram::table(
+            unmarked(&read_text(&input)?),
+            separator,
+            rules,
+        )?),
+        Command::Tree { input } => Animation::still(diagram::tree(unmarked(&read_text(&input)?))?),
         Command::Diagram {
             capabilities: true, ..
         } => {
@@ -743,17 +747,13 @@ fn run(args: Args) -> Result<()> {
             capabilities: false,
         } => {
             let input = input.expect("clap requires the input without --capabilities");
-            // Markdown is written back as it was read, mark included.
-            let source = if markdown {
-                read_text(&input)?
-            } else {
-                read_source(&input)?
-            };
+            let text = read_text(&input)?;
+            let source = unmarked(&text);
             match budget {
                 BudgetName::Default => diagram::Budget::DEFAULT,
                 BudgetName::Strict => diagram::Budget::STRICT,
             }
-            .check(&source)?;
+            .check(source)?;
             if markdown {
                 if args.export.format.is_some() || args.export.frame.is_some() {
                     return Err(
@@ -761,22 +761,24 @@ fn run(args: Args) -> Result<()> {
                             .into(),
                     );
                 }
-                let content = diagram::render_markdown(&source, max_width)?;
+                // The page is written back with its byte order mark.
+                let mark = &text[..text.len() - source.len()];
+                let content = format!("{mark}{}", diagram::render_markdown(source, max_width)?);
                 return match &args.export.output {
                     Some(path) => create_new(path, &content),
                     None => emit(content.as_bytes()),
                 };
             }
             if best_effort {
-                let rendered = diagram::mermaid_best_effort(&source, max_width)?;
+                let rendered = diagram::mermaid_best_effort(source, max_width)?;
                 for warn in &rendered.warnings {
                     eprintln!("warning: line {}: {}", warn.line, warn.message);
                 }
                 Animation::still(rendered.frame)
             } else {
                 Animation::still(match max_width {
-                    Some(width) => diagram::mermaid_with_max_width(&source, width)?,
-                    None => diagram::mermaid(&source)?,
+                    Some(width) => diagram::mermaid_with_max_width(source, width)?,
+                    None => diagram::mermaid(source)?,
                 })
             }
         }
@@ -1487,13 +1489,9 @@ fn read_font(path: &Path, index: Option<usize>) -> Result<String> {
 fn read_text(path: &Path) -> Result<String> {
     utf8(read_bounded(path, MAX_INPUT_BYTES)?)
 }
-/// [`read_text`] without the byte order mark some Windows programs write first.
-fn read_source(path: &Path) -> Result<String> {
-    let mut text = read_text(path)?;
-    if text.starts_with('\u{feff}') {
-        text.drain(..'\u{feff}'.len_utf8());
-    }
-    Ok(text)
+/// `text` without the byte order mark some Windows programs write first.
+fn unmarked(text: &str) -> &str {
+    text.strip_prefix('\u{feff}').unwrap_or(text)
 }
 fn utf8(bytes: Vec<u8>) -> Result<String> {
     String::from_utf8(bytes)

@@ -504,6 +504,8 @@ fn accessibility_lines_and_blocks_draw_nothing() {
             format!("{head}\n  accTitle: One; two }} three\n  accDescr : A; B\n  {body}"),
             format!("{head}\n  accDescr {{ on 1 line }}\n  {body}"),
             format!("{head}\n  {body}\n  accDescr {{\n    A --> C; D\n    %% }}\n  }}"),
+            // The text can be on the next line that has any, and can be missing at the end.
+            format!("{head}\n  accTitle:\n\n  %% note\n  C; D\n  {body}\n  accDescr:"),
             // What follows a block on its last line is read.
             format!("{head}\n  accDescr {{\n    text }} accDescr{{more}} {body}"),
         ] {
