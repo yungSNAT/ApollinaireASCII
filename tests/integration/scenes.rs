@@ -170,6 +170,15 @@ fn the_leak_title_shrinks_to_leave_room_and_then_falls_back_to_a_plain_line() {
     let small = frame("leak", &sized(15, "HI"), 0);
     assert!(small.contains("| || |_ _|"), "{small}");
     assert!(frame("leak", &sized(9, "HI there"), 0).contains("HI there"));
+    // Words that do not fit across go on lines of their own, each in the middle.
+    let narrow = SceneOptions {
+        width: 24,
+        ..sized(20, "Hi Leak")
+    };
+    let wrapped = frame("leak", &narrow, 0);
+    let rows: Vec<&str> = wrapped.lines().collect();
+    assert!(rows[2].starts_with("       | || (_)"), "{wrapped}");
+    assert!(rows[5].starts_with("  | |__/ -_) _` | / /"), "{wrapped}");
 }
 
 #[test]

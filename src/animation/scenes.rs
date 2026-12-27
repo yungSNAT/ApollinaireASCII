@@ -173,7 +173,8 @@ pub(super) fn ribbons(c: &mut Canvas, o: &SceneOptions, turn: f64) -> Result<()>
     };
     fill(c, |x, y| {
         let across = centred(x, o.width);
-        let down = centred(y, o.height) * across.signum();
+        let row = centred(y, o.height);
+        let down = if across.is_sign_negative() { -row } else { row };
         let sway = 3.0 * down + TAU * turn;
         let curl = (across.abs() - 0.7 - 0.2 * sway.sin()) / (0.16 + 0.06 * sway.cos());
         let mist = 0.15 + 0.15 * (9.0 * down + 6.0 * across.abs() - TAU * turn).sin();
@@ -210,7 +211,7 @@ pub(super) fn leak(c: &mut Canvas, o: &SceneOptions, turn: f64) -> Result<()> {
         let weight = random(o.seed, column as u32).powi(4);
         let reach = (weight * fall).floor();
         let time = (random(o.seed ^ 0x4c45, column as u32) + turn).fract();
-        let run = reach * (1.0 - (2.0 * time - 1.0).abs());
+        let run = (reach * (1.0 - (2.0 * time - 1.0).abs())).min(fall);
         for step in 0..run as usize {
             let glyph = ink(&words, 1.0 - step as f64 / reach, column, step);
             c.set(x, (start + step) as i32, glyph)?;
