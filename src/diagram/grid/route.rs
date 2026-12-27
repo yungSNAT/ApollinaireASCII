@@ -3,9 +3,9 @@
 
 //! Orthogonal edge routing, label placement and canvas drawing for grid diagrams.
 
-use super::{BoxIndex, BoxItem, GridEdge, Rect, Side};
+use super::{BoxIndex, BoxItem, CellGrid, GridEdge, Rect, Side};
 use std::cmp::Reverse;
-use std::collections::{BTreeMap, BinaryHeap, HashMap};
+use std::collections::{BinaryHeap, HashMap};
 
 const MAX_ROUTE_COORDS: usize = 72;
 
@@ -14,8 +14,7 @@ pub(super) struct RouteEnv<'a> {
     pub(super) box_index: &'a BoxIndex,
     pub(super) enclosed_by: &'a [Vec<usize>],
     pub(super) hull: (i32, i32, i32, i32),
-    pub(super) used_h: &'a BTreeMap<i32, Vec<(i32, i32)>>,
-    pub(super) used_v: &'a BTreeMap<i32, Vec<(i32, i32)>>,
+    pub(super) cells: &'a CellGrid,
     pub(super) crossing_cost: u64,
 }
 
@@ -96,11 +95,10 @@ pub(super) fn segment_cost(
             (a.0, (y0.max(r.y), y1.min(r.bottom())))
         };
         let overlap = (span.1 - span.0 + 1) as u64;
-        let related = box_item.container
-            && (bi == edge.from
-                || bi == edge.to
-                || env.enclosed_by[edge.from].contains(&bi)
-                || env.enclosed_by[edge.to].contains(&bi));
+        let related = bi == edge.from
+            || bi == edge.to
+            || env.enclosed_by[edge.from].contains(&bi)
+            || env.enclosed_by[edge.to].contains(&bi);
         if !related {
             cost += overlap * 100_000;
         } else {
@@ -108,35 +106,16 @@ pub(super) fn segment_cost(
         }
     }
 
-    if horizontal {
-        if let Some(spans) = env.used_h.get(&a.1) {
-            for &(ux0, ux1) in spans {
-                if x0 <= ux1 && ux0 <= x1 {
-                    cost += (x1.min(ux1) - x0.max(ux0) + 1) as u64 * 500;
-                }
-            }
-        }
-        for (_, spans) in env.used_v.range(x0..=x1) {
-            for &(uy0, uy1) in spans {
-                if a.1 >= uy0 && a.1 <= uy1 {
-                    cost += env.crossing_cost;
-                }
-            }
-        }
-    } else {
-        if let Some(spans) = env.used_v.get(&a.0) {
-            for &(uy0, uy1) in spans {
-                if y0 <= uy1 && uy0 <= y1 {
-                    cost += (y1.min(uy1) - y0.max(uy0) + 1) as u64 * 500;
-                }
-            }
-        }
-        for (_, spans) in env.used_h.range(y0..=y1) {
-            for &(ux0, ux1) in spans {
-                if a.0 >= ux0 && a.0 <= ux1 {
-                    cost += env.crossing_cost;
-                }
-            }
+    for (_, cells) in env.cells.cells(a, b) {
+        for cell in cells {
+            let (along, crossed) = if horizontal {
+                (cell.across, cell.down)
+            } else {
+                (cell.down, cell.across)
+            };
+            cost += u64::from(cell.boxes) * 100_000
+                + u64::from(along) * 500
+                + u64::from(crossed) * env.crossing_cost;
         }
     }
     cost
@@ -232,17 +211,14 @@ pub(super) fn route_edge(
         return simplify(path);
     }
 
-    let mut xs = vec![env.hull.0, env.hull.2, start_pt.0, end_pt.0, mid_x];
-    let mut ys = vec![env.hull.1, env.hull.3, start_pt.1, end_pt.1, mid_y];
-    for b in env.boxes {
-        let r = b.rect;
-        xs.extend([r.x - 2, r.x - 1, r.right() + 1, r.right() + 2]);
-        ys.extend([r.y - 2, r.y - 1, r.bottom() + 1, r.bottom() + 2]);
-    }
-    xs.sort_unstable();
-    xs.dedup();
-    ys.sort_unstable();
-    ys.dedup();
+    let turns = |shared: &[i32], own: [i32; 3]| {
+        let mut all = [shared, &own].concat();
+        all.sort_unstable();
+        all.dedup();
+        all
+    };
+    let mut xs = turns(&env.box_index.xs, [start_pt.0, end_pt.0, mid_x]);
+    let mut ys = turns(&env.box_index.ys, [start_pt.1, end_pt.1, mid_y]);
     trim_coords(
         &mut xs,
         (env.hull.0, env.hull.2),

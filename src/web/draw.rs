@@ -963,7 +963,7 @@ fn button(id: &str) -> Result<()> {
 }
 
 pub(super) fn listen_all() -> std::result::Result<(), wasm_bindgen::JsValue> {
-    // Small screens start with the options folded so the grid sits just below the tools.
+    // Small screens start with the options folded, as they take most of a page there.
     if web_sys::window()
         .ok_or("Browser window")?
         .match_media("(max-width: 760px)")?
