@@ -101,24 +101,19 @@ pub fn apply(effect: &str, source: &Frame, options: &EffectOptions) -> Result<An
         .collect();
     let seed = options.seed;
     // Life runs from the source, so its generations play last to first.
-    let mut generations = vec![
-        source
-            .cells()
-            .iter()
-            .map(|&b| b != b' ')
-            .collect::<Vec<_>>(),
-    ];
-    if effect == "life" {
-        while generations.len() < count {
-            generations.push(next_generation(&generations[generations.len() - 1], width));
-        }
-    }
+    let generations: Vec<_> = if effect == "life" {
+        let alive: Vec<_> = source.cells().iter().map(|&b| b != b' ').collect();
+        std::iter::successors(Some(alive), |alive| Some(next_generation(alive, width)))
+            .take(count)
+            .collect()
+    } else {
+        Vec::new()
+    };
     let mut frames = Vec::with_capacity(count);
     for index in 0..count {
         let p = index as f64 / (count - 1) as f64;
         let mut cells = vec![b' '; width * height];
-        if effect == "life" {
-            let alive = &generations[count - 1 - index];
+        if let Some(alive) = generations.iter().rev().nth(index) {
             for (cell, value) in cells
                 .iter_mut()
                 .enumerate()

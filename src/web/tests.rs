@@ -2496,6 +2496,12 @@ fn a_border_title_makes_a_panel_and_needs_the_border() {
     assert!(title.disabled());
     check("border", true);
     assert!(!title.disabled());
+    let style = element::<HtmlSelectElement>("border-style");
+    for (name, titled) in [("film", false), ("plain", true)] {
+        style.set_value(name);
+        change_event("border-style");
+        assert_eq!(!title.disabled(), titled, "{name}");
+    }
     title.set_value("Hi");
     click("generate");
     assert_eq!(

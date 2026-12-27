@@ -15,6 +15,29 @@ fn across(x: usize, o: &SceneOptions) -> f64 {
     centred(x, o.width) * o.width as f64 / (2 * o.height) as f64
 }
 
+/// Signals running along dotted lines, one to a row.
+pub(super) fn pulse(c: &mut Canvas, o: &SceneOptions, turn: f64) -> Result<()> {
+    fill(c, |x, y| {
+        let width = o.width as f64;
+        let passes = (1 + y % 2) as f64;
+        let head = (random(o.seed, y as u32) + turn * passes) * width;
+        let behind = (head - x as f64).rem_euclid(width) / width;
+        match shade(TONES, 1.0 - 3.0 * behind, x) {
+            b' ' => b". "[(x + y) % 2],
+            lit => lit,
+        }
+    })
+}
+
+/// A band of light across the middle with brighter patches drifting along it.
+pub(super) fn horizon(c: &mut Canvas, o: &SceneOptions, turn: f64) -> Result<()> {
+    fill(c, |x, y| {
+        let (u, v) = (centred(x, o.width), centred(y, o.height));
+        let drift = (5.0 * u + TAU * turn).sin() * (9.0 * u - TAU * turn).sin();
+        shade(TONES, (1.0 - u * u) * (0.8 + 0.5 * drift) - v.abs(), x)
+    })
+}
+
 /// Still stars that brighten and fade, each at its own time.
 pub(super) fn twinkle(c: &mut Canvas, o: &SceneOptions, turn: f64) -> Result<()> {
     fill(c, |x, y| {

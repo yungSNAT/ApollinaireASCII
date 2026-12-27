@@ -3,6 +3,7 @@
 
 use crate::{Canvas, Frame, MAX_FRAMES, MAX_PROJECT_CELLS, Result, dimensions};
 use serde_json::json;
+use std::f64::consts::TAU;
 use std::ops::Range;
 
 mod fields;
@@ -294,13 +295,6 @@ impl Default for SceneOptions {
     }
 }
 
-impl SceneOptions {
-    /// How far through the loop a frame is, from 0 up to but not including 1.
-    fn turn(&self, index: usize) -> f64 {
-        index as f64 / self.frames as f64
-    }
-}
-
 pub fn generate(scene: &str, options: &SceneOptions) -> Result<Animation> {
     let cells = dimensions(options.width, options.height)?;
     if !(1..=60).contains(&options.fps) {
@@ -315,28 +309,28 @@ pub fn generate(scene: &str, options: &SceneOptions) -> Result<Animation> {
         return Err("Animation exceeds frame or cell limits".into());
     }
     let draw: fn(&mut Canvas, &SceneOptions, usize, f64, f64) -> Result<()> = match scene {
-        "ghost" => |c, o, _, _, phase| ghost(c, o, phase),
+        "ghost" => |c, o, _, _, turn| ghost(c, o, turn * TAU),
         "donut" => |c, o, _, t, _| donut(c, o, t),
-        "wave" => |c, o, _, _, phase| field(c, o, phase, false),
+        "wave" => |c, o, _, _, turn| field(c, o, turn * TAU, false),
         "starfield" => |c, o, _, t, _| stars(c, o, t),
         "rain" => |c, o, index, _, _| rain(c, o, index),
-        "fire" => |c, o, _, _, phase| field(c, o, phase, true),
+        "fire" => |c, o, _, _, turn| field(c, o, turn * TAU, true),
         "reveal" => |c, o, index, _, _| moving_text(c, o, index, false),
         "scroll" => |c, o, index, _, _| moving_text(c, o, index, true),
-        "leak" => |c, o, index, _, _| scenes::leak(c, o, o.turn(index)),
-        "vortex" => |c, o, index, _, _| scenes::vortex(c, o, o.turn(index)),
-        "roots" => |c, o, index, _, _| scenes::roots(c, o, o.turn(index)),
-        "cascade" => |c, o, index, _, _| scenes::cascade(c, o, o.turn(index)),
-        "pulse" => |c, o, index, _, _| scenes::pulse(c, o, o.turn(index)),
-        "horizon" => |c, o, index, _, _| scenes::horizon(c, o, o.turn(index)),
-        "tunnel" => |c, o, index, _, _| scenes::tunnel(c, o, o.turn(index)),
-        "ribbons" => |c, o, index, _, _| scenes::ribbons(c, o, o.turn(index)),
-        "twinkle" => |c, o, index, _, _| fields::twinkle(c, o, o.turn(index)),
-        "ripples" => |c, o, index, _, _| fields::ripples(c, o, o.turn(index)),
-        "fireworks" => |c, o, index, _, _| fields::fireworks(c, o, o.turn(index)),
-        "kaleidoscope" => |c, o, index, _, _| fields::kaleidoscope(c, o, o.turn(index)),
-        "plasma" => |c, o, index, _, _| fields::plasma(c, o, o.turn(index)),
-        "lava" => |c, o, index, _, _| fields::lava(c, o, o.turn(index)),
+        "leak" => |c, o, _, _, turn| scenes::leak(c, o, turn),
+        "vortex" => |c, o, _, _, turn| scenes::vortex(c, o, turn),
+        "roots" => |c, o, _, _, turn| scenes::roots(c, o, turn),
+        "cascade" => |c, o, _, _, turn| scenes::cascade(c, o, turn),
+        "pulse" => |c, o, _, _, turn| fields::pulse(c, o, turn),
+        "horizon" => |c, o, _, _, turn| fields::horizon(c, o, turn),
+        "tunnel" => |c, o, _, _, turn| scenes::tunnel(c, o, turn),
+        "ribbons" => |c, o, _, _, turn| scenes::ribbons(c, o, turn),
+        "twinkle" => |c, o, _, _, turn| fields::twinkle(c, o, turn),
+        "ripples" => |c, o, _, _, turn| fields::ripples(c, o, turn),
+        "fireworks" => |c, o, _, _, turn| fields::fireworks(c, o, turn),
+        "kaleidoscope" => |c, o, _, _, turn| fields::kaleidoscope(c, o, turn),
+        "plasma" => |c, o, _, _, turn| fields::plasma(c, o, turn),
+        "lava" => |c, o, _, _, turn| fields::lava(c, o, turn),
         _ => {
             return Err(format!(
                 "Unknown scene {scene}; choose {}",
@@ -351,9 +345,10 @@ pub fn generate(scene: &str, options: &SceneOptions) -> Result<Animation> {
     let mut frames = Vec::with_capacity(options.frames);
     for index in 0..options.frames {
         let t = index as f64 / options.fps as f64;
-        let phase = options.turn(index) * std::f64::consts::TAU;
+        // How far through the loop the frame is, from 0 up to but not including 1.
+        let turn = index as f64 / options.frames as f64;
         let mut canvas = Canvas::new(options.width, options.height)?;
-        draw(&mut canvas, options, index, t, phase)?;
+        draw(&mut canvas, options, index, t, turn)?;
         frames.push(TimedFrame {
             frame: canvas.finish(),
             duration_ms: 1000 / options.fps,
@@ -399,8 +394,8 @@ fn donut(c: &mut Canvas, o: &SceneOptions, t: f64) -> Result<()> {
     let scale = (o.width as f64 / 5.2).min(o.height as f64 / 2.6);
     for ring in 0..96 {
         for tube in 0..36 {
-            let u = ring as f64 / 96.0 * std::f64::consts::TAU;
-            let v = tube as f64 / 36.0 * std::f64::consts::TAU;
+            let u = ring as f64 / 96.0 * TAU;
+            let v = tube as f64 / 36.0 * TAU;
             let radius = 1.0 + 0.4 * v.cos();
             let x = radius * u.cos();
             let y = radius * u.sin();
@@ -463,7 +458,7 @@ pub(crate) fn random(seed: u32, index: u32) -> f64 {
 }
 fn stars(c: &mut Canvas, o: &SceneOptions, t: f64) -> Result<()> {
     for i in 0..100 {
-        let angle = random(o.seed, i * 3) * std::f64::consts::TAU;
+        let angle = random(o.seed, i * 3) * TAU;
         let distance =
             (random(o.seed, i * 3 + 1) + t * (0.08 + random(o.seed, i * 3 + 2) * 0.15)).fract();
         let x = o.width as f64 / 2.0 + angle.cos() * distance * o.width as f64 * 0.65;

@@ -130,7 +130,8 @@ fn seamless_scenes_loop_and_depend_only_on_how_far_through_the_loop_they_are() {
 fn seamless_scenes_accept_any_size_and_draw_blank_text_as_hashes() {
     for (scene, _) in SEAMLESS {
         for (width, height) in [(1, 1), (1, 256), (512, 1), (3, 2), (17, 5)] {
-            for text in ["", "   ", "a much longer line of text than fits"] {
+            let longest = "x".repeat(512);
+            for text in ["", "   ", "a much longer line of text than fits", &longest] {
                 let small = SceneOptions {
                     width,
                     height,
@@ -218,5 +219,9 @@ fn a_panel_centres_its_title_above_a_rule_in_each_style() {
         "+-------+\n|   I   |\n|-------|\n|abcdefg|\n+-------+"
     );
     assert!(art.panel(BorderStyle::Plain, "a\nb").is_err());
-    assert!(art.panel(BorderStyle::Plain, &"a".repeat(512)).is_err());
+    // 70,000 is wider than the standard library can pad to.
+    for length in [510, 512, 70_000] {
+        let title = "a".repeat(length);
+        assert!(art.panel(BorderStyle::Plain, &title).is_err(), "{length}");
+    }
 }

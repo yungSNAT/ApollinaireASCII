@@ -489,7 +489,7 @@ pub fn start() -> std::result::Result<(), JsValue> {
     ] {
         listen(id, "click", move |_| report(action(id)))?;
     }
-    for id in ["mode", "border", "generator"] {
+    for id in ["mode", "border", "border-style", "generator"] {
         listen(id, "change", move |_| report(fields()))?;
     }
     for id in [
@@ -686,9 +686,11 @@ fn fields() -> Result<()> {
                 .map_err(|_| "Cannot hide settings")?;
         }
     }
-    // The style applies only to a border; disabling it keeps its value and leaves the Tab order.
+    // The style applies only to a border, and the title only to one that is not a box design;
+    // disabling them keeps their values and leaves the Tab order.
     node::<HtmlSelectElement>("border-style")?.set_disabled(!checked("border")?);
-    node::<HtmlInputElement>("border-title")?.set_disabled(!checked("border")?);
+    let design = boxes::design(&select("border-style")?).is_ok();
+    node::<HtmlInputElement>("border-title")?.set_disabled(!checked("border")? || design);
     Ok(())
 }
 fn generate(app: &mut App) -> Result<()> {

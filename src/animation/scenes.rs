@@ -97,29 +97,6 @@ pub(super) fn cascade(c: &mut Canvas, o: &SceneOptions, turn: f64) -> Result<()>
     })
 }
 
-/// Signals running along dotted lines, one to a row.
-pub(super) fn pulse(c: &mut Canvas, o: &SceneOptions, turn: f64) -> Result<()> {
-    fill(c, |x, y| {
-        let width = o.width as f64;
-        let passes = (1 + y % 2) as f64;
-        let head = (random(o.seed, y as u32) + turn * passes) * width;
-        let behind = (head - x as f64).rem_euclid(width) / width;
-        match shade(TONES, 1.0 - 3.0 * behind, x) {
-            b' ' => b". "[(x + y) % 2],
-            lit => lit,
-        }
-    })
-}
-
-/// A band of light across the middle with brighter patches drifting along it.
-pub(super) fn horizon(c: &mut Canvas, o: &SceneOptions, turn: f64) -> Result<()> {
-    fill(c, |x, y| {
-        let (u, v) = (centred(x, o.width), centred(y, o.height));
-        let drift = (5.0 * u + TAU * turn).sin() * (9.0 * u - TAU * turn).sin();
-        shade(TONES, (1.0 - u * u) * (0.8 + 0.5 * drift) - v.abs(), x)
-    })
-}
-
 /// Branches that grow down behind the words, fork, and then let go from the top.
 pub(super) fn roots(c: &mut Canvas, o: &SceneOptions, turn: f64) -> Result<()> {
     let words = words(o);
@@ -152,7 +129,9 @@ pub(super) fn roots(c: &mut Canvas, o: &SceneOptions, turn: f64) -> Result<()> {
             if roll < 3 {
                 lean = roll;
             } else if roll == 3 {
-                tips.push(((x + 1).saturating_sub(lean), y + 1, 2 - lean));
+                // A fork leans the other way, and from a straight branch to either side.
+                let fork = if lean == 1 { 2 * (cell % 2) } else { 2 - lean };
+                tips.push(((x + fork).wrapping_sub(1), y + 1, fork));
             }
             // Rows since the growing end passed: the words come first, then bare branch.
             if let Some(age) = front.checked_sub(y).filter(|age| *age < o.height) {
@@ -182,7 +161,7 @@ fn title(o: &SceneOptions, words: &str) -> Result<Frame> {
     if let Some(large) = lettered("banner") {
         return large.calligram(words);
     }
-    lettered("small").map_or_else(|| Frame::from_text(&format!("{} ", o.text)), Ok)
+    lettered("small").map_or_else(|| Frame::from_text(&format!("{:1}", o.text)), Ok)
 }
 
 /// Ribbons of ordered dither that curl past both sides of the words and part around them. Each side

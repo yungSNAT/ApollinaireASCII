@@ -591,6 +591,14 @@ fn tools_return_what_their_commands_print() {
             ),
             printed(&["transform", "-", "calligram", "--message", "ab"], b"##"),
         ),
+        (
+            call(
+                21,
+                "transform",
+                json!({"text": "##", "operation": "border", "title": "ab"}),
+            ),
+            printed(&["transform", "-", "border", "--title", "ab"], b"##"),
+        ),
     ];
     let messages: Vec<_> = calls.iter().map(|(message, _)| message.clone()).collect();
     let replies = serve(&messages);

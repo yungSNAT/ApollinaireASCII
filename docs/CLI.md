@@ -90,7 +90,7 @@ Borders come in 4 styles: `plain` (`+-|`, the default), `rounded` (`.-'|`), `dot
 | `plasma` | 4 waves crossing |
 | `lava` | Blobs that drift, meet and merge |
 
-`leak`, `vortex`, `cascade` and `tunnel` shade with the text: dots where a cell is faint, then lower case, then capitals. `roots` carries it whole. Spaces in it are dropped, and blank text draws as `#`. The scenes from `pulse` down use no text.
+`leak`, `vortex`, `cascade` and `tunnel` shade with the text: dots where a cell is faint, then lower case, then capitals. `roots` carries it whole. Spaces in it are dropped. Blank text draws as `#`, and as no title in `leak` and `ribbons`. The scenes from `pulse` down use no text.
 
 `--format text|json|html|cast|react|ink|opentui|bubbletea|python|ruby|csharp` overrides extension/default inference. `.json`, `.html` and `.cast` output extensions select those formats, `.go` selects `bubbletea`, and `.py`, `.rb` and `.cs` select `python`, `ruby` and `csharp`; the 3 JavaScript formats share `.js`, so they need `--format`. [The format notes](FORMAT.md) describe each code export. Otherwise a still defaults to text and an animation to JSON. Animated text export requires an explicit zero-based `--frame`. `--frame` is valid only with text export.
 

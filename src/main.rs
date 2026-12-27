@@ -302,8 +302,8 @@ enum Command {
         /// Rows of text, 1 to 256. Without it, rows follow the image's shape and --cell-aspect.
         #[arg(long)]
         height: Option<usize>,
-        /// A named ramp (standard, fine, simple, binary, letters) or a literal sequence ordered from light
-        /// to dense.
+        /// A named ramp (standard, fine, simple, binary, letters) or a literal sequence ordered from
+        /// light to dense.
         #[arg(long, default_value = "standard")]
         ramp: String,
         /// Swap light and dense, for light text on a dark background.
@@ -370,8 +370,8 @@ enum Command {
         /// The same seed always gives the same frames.
         #[arg(long, default_value_t = 42)]
         seed: u32,
-        /// Printable ASCII text for the reveal, scroll, leak, vortex, roots, cascade and tunnel
-        /// scenes, at most 512 characters.
+        /// Printable ASCII text for the reveal, scroll, leak, vortex, roots, cascade, tunnel and
+        /// ribbons scenes, at most 512 characters.
         #[arg(long, default_value = "HELLO, FRIEND")]
         text: String,
     },
@@ -397,8 +397,8 @@ enum Command {
         /// Where the light comes from, seen from the front.
         #[arg(long, value_enum, default_value_t = Light::TopLeft)]
         light: Light,
-        /// A named ramp (standard, fine, simple, binary, letters) or a literal sequence ordered from light
-        /// to dense; lit surfaces take the dense end.
+        /// A named ramp (standard, fine, simple, binary, letters) or a literal sequence ordered from
+        /// light to dense; lit surfaces take the dense end.
         #[arg(long, default_value = "standard")]
         ramp: String,
     },

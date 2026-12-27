@@ -257,6 +257,7 @@ impl Frame {
     pub fn panel(&self, style: BorderStyle, title: &str) -> Result<Self> {
         printable(title.as_bytes())?;
         let width = self.width.max(title.len() + 2);
+        dimensions(width, self.height)?;
         let [.., across, _] = style.marks();
         let mut rows = vec![format!("{title:^width$}"), across.to_string().repeat(width)];
         rows.extend(self.text().split('\n').map(|row| format!("{row:^width$}")));
