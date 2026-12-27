@@ -1,7 +1,7 @@
 // Copyright 2026 Ryan Duguid
 // SPDX-License-Identifier: MIT
 
-//! Checked grid dimensions, padding helpers and spatial box index.
+//! Checked grid dimensions, padding helpers, container index and per-cell box and edge counts.
 
 use super::BoxItem;
 use crate::{MAX_WIDTH, Result, dimensions};
