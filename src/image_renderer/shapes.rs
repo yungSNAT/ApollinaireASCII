@@ -532,6 +532,8 @@ mod tests {
         let taps = triangle_taps(4, 2);
         assert_eq!(taps.bounds, [(0, 0..3), (1, 3..6)]);
         assert_eq!(taps.weights, [3., 3., 1., 1., 3., 3.].map(|x| x / 7.));
+        let up = triangle_taps(2, 4);
+        assert_eq!(up.weights, [1., 0., 0.75, 0.25, 0.25, 0.75, 0., 1.]);
         let single = triangle_taps(1, 3);
         assert_eq!(single.bounds, [(0, 0..1), (0, 1..2), (0, 2..3)]);
         assert_eq!(single.weights, [1., 1., 1.]);
