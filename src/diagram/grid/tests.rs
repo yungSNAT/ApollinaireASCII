@@ -4,7 +4,6 @@
 use super::draw::{DrawEnv, LabelEnv, PlacedEdge, draw_box, draw_edges, place_label};
 use super::route::{RouteEnv, route_edge, segment_cost};
 use super::*;
-use std::collections::BTreeMap;
 
 fn box_at(x: i32, y: i32, w: i32, h: i32, container: bool, lines: Vec<&str>) -> BoxItem {
     BoxItem {
@@ -42,14 +41,13 @@ fn route_edge_place_label_and_draw_edges_handle_degenerate_and_occupied_endpoint
     let edge = edge(0, 1, (None, None), &["ok"]);
     let hull = (-3, -3, 12, 5);
     let box_index = BoxIndex::new(&boxes, hull);
-    let empty_segs = BTreeMap::new();
+    let cells = CellGrid::new(&boxes, hull);
     let env = RouteEnv {
         boxes: &boxes,
         box_index: &box_index,
         enclosed_by: &enclosed_by,
         hull,
-        used_h: &empty_segs,
-        used_v: &empty_segs,
+        cells: &cells,
         crossing_cost: 600,
     };
     let pts = route_edge(&env, &edge, (Side::Right, Side::Left), (5, 1), (5, 1));
@@ -57,8 +55,7 @@ fn route_edge_place_label_and_draw_edges_handle_degenerate_and_occupied_endpoint
 
     let empty_lenv = LabelEnv {
         boxes: &boxes,
-        used_h: &empty_segs,
-        used_v: &empty_segs,
+        cells: &cells,
         placed: &[],
     };
     assert_eq!(place_label(&[], &["ok".into()], &empty_lenv), None);
@@ -116,21 +113,28 @@ fn segment_cost_handles_untitled_container_and_wide_unobstructed_direct_edge() {
         box_at(550, 2, 5, 3, false, vec!["B"]),
     ];
     let enclosed_by = vec![vec![], vec![0], vec![]];
+    let container_edges = [edge(0, 2, (None, None), &[]), edge(2, 0, (None, None), &[])];
     let edge = edge(1, 2, (None, None), &[]);
     let hull = (-3, -3, 560, 10);
     let box_index = BoxIndex::new(&boxes, hull);
-    let empty_segs = BTreeMap::new();
+    let mut cells = CellGrid::new(&boxes, hull);
+    cells.add_run((-3, 9), (560, 9));
+    cells.add_run((0, 10), (9, 10));
     let env = RouteEnv {
         boxes: &boxes,
         box_index: &box_index,
         enclosed_by: &enclosed_by,
         hull,
-        used_h: &empty_segs,
-        used_v: &empty_segs,
+        cells: &cells,
         crossing_cost: 600,
     };
     assert_eq!(segment_cost(&env, &edge, (19, 4), (549, 4)), 532);
-    assert!(segment_cost(&env, &edge, (0, 1), (0, 4)) >= 400_000);
+    for edge in &container_edges {
+        assert_eq!(segment_cost(&env, edge, (19, 4), (549, 4)), 532);
+    }
+    assert_eq!(segment_cost(&env, &edge, (0, 1), (0, 4)), 400_003);
+    // Only the 10 cells shared with the second run cost more: row 9 ends where row 10 starts.
+    assert_eq!(segment_cost(&env, &edge, (-3, 10), (560, 10)), 5_563);
     let straight = route_edge(&env, &edge, (Side::Right, Side::Left), (8, 3), (549, 3));
     assert_eq!(straight, vec![(8, 3), (549, 3)]);
 }
@@ -144,16 +148,29 @@ fn place_label_scores_placed_label_overlaps_and_fit_width_covers_search_paths() 
         w: 8,
         h: 5,
     }];
-    let used_h = BTreeMap::from([(1, vec![(0, 11)])]);
-    let empty_v = BTreeMap::new();
+    let mut cells = CellGrid::new(&boxes, (-3, -3, 14, 7));
+    cells.add_run((0, 1), (11, 1));
     let lenv = LabelEnv {
         boxes: &boxes,
-        used_h: &used_h,
-        used_v: &empty_v,
+        cells: &cells,
         placed: &placed,
     };
     let scored = place_label(&[(0, 1), (11, 1)], &["tag".into()], &lenv);
     assert!(scored.is_some());
+
+    // Every row holds a run and row 2 holds 2, so the label goes on the line in row 5.
+    let mut busy = CellGrid::new(&[], (-3, -3, 14, 7));
+    for y in (-3..=7).chain([2]) {
+        busy.add_run((-3, y), (14, y));
+    }
+    let lenv = LabelEnv {
+        boxes: &[],
+        cells: &busy,
+        placed: &[],
+    };
+    let points = [(0, 2), (11, 2), (11, 5), (0, 5)];
+    let inline = place_label(&points, &["tag".into()], &lenv);
+    assert_eq!(inline, Some((4, 5, 3)));
 
     let empty = fit_width("test", None, 0, |_| {
         Ok(GridScene {
@@ -409,14 +426,13 @@ fn route_edge_trims_excess_hanan_coordinates_cleanly() {
     let enclosed_by = vec![Vec::new(); boxes.len()];
     let hull = (-4, -4, 392, 40);
     let box_index = BoxIndex::new(&boxes, hull);
-    let empty_segs = BTreeMap::new();
+    let cells = CellGrid::new(&boxes, hull);
     let env = RouteEnv {
         boxes: &boxes,
         box_index: &box_index,
         enclosed_by: &enclosed_by,
         hull,
-        used_h: &empty_segs,
-        used_v: &empty_segs,
+        cells: &cells,
         crossing_cost: 600,
     };
     let edge = edge(0, 1, (None, None), &[]);

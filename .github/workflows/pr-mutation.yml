@@ -195,10 +195,12 @@ jobs:
           code=0
           # nextest runs test binaries in parallel without doctests; any mutant
           # caught only by a doctest is conservatively reported as missed.
+          # The first failing test catches a mutant, so it ends the other tests.
           timeout -k 30s 38m cargo mutants --no-config --no-shuffle --in-place --test-tool nextest \
             "${shard_args[@]}" \
             --in-diff "$RUNNER_TEMP/pr.diff" --cargo-arg=--locked --timeout 90 \
-            --exclude "$WIN_SKIP_EXCLUDE" -E "$WIN_SKIP_REGEX" || code=$?
+            --exclude "$WIN_SKIP_EXCLUDE" -E "$WIN_SKIP_REGEX" \
+            -- --max-fail=1:immediate || code=$?
           {
             echo "$heading"
             echo

@@ -7,7 +7,6 @@
 use super::graph::{check_max_width, wrap_lines};
 use crate::{Canvas, Frame, MAX_HEIGHT, MAX_WIDTH, Result, dimensions};
 use std::cmp::Reverse;
-use std::collections::BTreeMap;
 
 mod draw;
 mod route;
@@ -205,6 +204,7 @@ struct SceneRouteCtx {
     sides: Vec<(Side, Side)>,
     ports: Vec<((i32, i32), (i32, i32))>,
     box_index: BoxIndex,
+    cells: CellGrid,
 }
 
 impl GridScene {
@@ -214,8 +214,7 @@ impl GridScene {
         width_limit: Option<usize>,
         crossing_cost: u64,
     ) -> std::result::Result<(Vec<PlacedEdge>, i64, i64, usize, usize), FitFail> {
-        let mut used_h: BTreeMap<i32, Vec<(i32, i32)>> = BTreeMap::new();
-        let mut used_v: BTreeMap<i32, Vec<(i32, i32)>> = BTreeMap::new();
+        let mut cells = ctx.cells.clone();
         let mut placed = Vec::with_capacity(self.edges.len());
 
         for (index, edge) in self.edges.iter().enumerate() {
@@ -231,23 +230,12 @@ impl GridScene {
                 box_index: &ctx.box_index,
                 enclosed_by: &ctx.enclosed_by,
                 hull: ctx.hull,
-                used_h: &used_h,
-                used_v: &used_v,
+                cells: &cells,
                 crossing_cost,
             };
             let points = route_edge(&env, edge, (from_side, to_side), start_pt, end_pt);
             for pair in points.windows(2) {
-                if pair[0].1 == pair[1].1 {
-                    used_h
-                        .entry(pair[0].1)
-                        .or_default()
-                        .push((pair[0].0.min(pair[1].0), pair[0].0.max(pair[1].0)));
-                } else {
-                    used_v
-                        .entry(pair[0].0)
-                        .or_default()
-                        .push((pair[0].1.min(pair[1].1), pair[0].1.max(pair[1].1)));
-                }
+                cells.add_run(pair[0], pair[1]);
             }
             placed.push(PlacedEdge {
                 points,
@@ -269,8 +257,7 @@ impl GridScene {
         for edge in &mut placed {
             let lenv = LabelEnv {
                 boxes: &self.boxes,
-                used_h: &used_h,
-                used_v: &used_v,
+                cells: &cells,
                 placed: &label_rects,
             };
             edge.label_pos = place_label(&edge.points, &edge.label, &lenv);
@@ -383,6 +370,7 @@ impl GridScene {
             .collect();
         let ports = distribute_ports(&self.boxes, &self.edges, &sides);
         let box_index = BoxIndex::new(&self.boxes, hull);
+        let cells = CellGrid::new(&self.boxes, hull);
         let ctx = SceneRouteCtx {
             box_min_x,
             box_min_y,
@@ -395,6 +383,7 @@ impl GridScene {
             sides,
             ports,
             box_index,
+            cells,
         };
         let (placed, min_x, min_y, width, height) = self
             .route_and_measure(&ctx, width_limit, 600)
