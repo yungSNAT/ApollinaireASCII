@@ -19,7 +19,6 @@ pub const RAMPS: &[(&str, &str)] = &[
     ),
     ("simple", " .oO#"),
     ("binary", " #"),
-    ("letters", " .':;clxodkOXK0NW"),
 ];
 /// How each cell's character is chosen.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

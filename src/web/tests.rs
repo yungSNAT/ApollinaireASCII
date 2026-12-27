@@ -2750,8 +2750,7 @@ async fn palettes_fill_the_picker_feed_gradients_and_conversion_and_round_trip()
             "Ramp: standard",
             "Ramp: fine",
             "Ramp: simple",
-            "Ramp: binary",
-            "Ramp: letters"
+            "Ramp: binary"
         ]
     );
     choose_palette(3);
@@ -2772,8 +2771,8 @@ async fn palettes_fill_the_picker_feed_gradients_and_conversion_and_round_trip()
     set_value("palette-name", " Lines ");
     set_value("palette-characters", "-|/\\");
     click("palette-add");
-    assert_eq!(palette_names().len(), 7);
-    assert_eq!(element::<HtmlSelectElement>("palette").value(), "6");
+    assert_eq!(palette_names().len(), 6);
+    assert_eq!(element::<HtmlSelectElement>("palette").value(), "5");
     assert_eq!(picker_text(), "-|/\\");
     // The brush, O, is not in the palette, so the first button is the tab stop.
     assert_eq!(pick(b'-').tab_index(), 0);
@@ -2814,7 +2813,7 @@ async fn palettes_fill_the_picker_feed_gradients_and_conversion_and_round_trip()
         "{}",
         status()
     );
-    assert_eq!(palette_names().len(), 7);
+    assert_eq!(palette_names().len(), 6);
     assert_eq!(picker_text(), "+=");
     choose(
         "palette-file",
@@ -2824,10 +2823,10 @@ async fn palettes_fill_the_picker_feed_gradients_and_conversion_and_round_trip()
     );
     change_event("palette-file");
     wait_for(|| status().contains("not one ASCII character")).await;
-    assert_eq!(palette_names().len(), 7);
+    assert_eq!(palette_names().len(), 6);
 
     click("palette-remove");
-    assert_eq!(palette_names().len(), 6);
+    assert_eq!(palette_names().len(), 5);
     assert_eq!(element::<HtmlSelectElement>("palette").value(), "0");
     assert_eq!(element::<Element>("char-picker").children().length(), 95);
     assert!(!enabled("palette-remove"));
