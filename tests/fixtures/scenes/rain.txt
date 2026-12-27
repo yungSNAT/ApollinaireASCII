@@ -1,0 +1,51 @@
+-- 1
+2     B . 4               7       R 1 H 
+1     A Q 3         . .   6 . .   Q 0 G 
+0     9 P 2         2 G   5 M 0   P   F 
+  . . 8 O 1       . 1 F   4 L Z   O   E 
+  K Y 7 N 0 .     O 0 E   3 K Y   N     
+  J X 6 M Z I     N Z D   2 J X   M     
+  I W   L Y H   . M Y C     I W         
+  H V   K   G   A L X B     H V         
+  G U       F   9 K W A .   G U         
+  F T       E   8 J     U               
+  E S       D . 7 I     T               
+            C W 6       S       .       
+              V 5       R       E       
+              U 4       Q       D       
+              T         P       C       
+              S         O       B       
+-- 4
+6             T                 C   5   
+5     .       S                 B   4   
+4     D       R                 A   3   
+3     C                         9   2   
+2     B                       .   . 1   
+1     A   .                   1   T   . 
+      9   5       .           0   S   L 
+      8   4 .     P   .   . . Z   R   K 
+      7   3 J     O   H   9 N Y   Q   J 
+    .   . 2 I     N   G   8 M X   P   I 
+    Z   R 1 H     M . F   7 L W   O   H 
+    Y   Q 0 G     L 3 E . 6 K V   N   G 
+  . X   P Z F   . K 2 D V 5 J         F 
+  L W   O   E   B J 1 C U 4 I           
+  K V   N   D   A   0 B T 3 H           
+  J U   M       9   Z   S               
+-- 6
+. H                                 8   
+8 G           .                     7   
+7             Y                 .   6   
+6     .       X                 G   5   
+5     E       W                 F   4   
+4     D       V                 E   3   
+3     C       U               . D   2   
+2     B       T               2 C       
+      A       S   .           1 B .     
+      9   . .     Q           0 A U     
+      8   6 K     P           Z   T     
+          5 J     O   .     . Y   S   . 
+          4 I     N   I     O X   R   M 
+    .     3 H     M   H . . N W   Q   L 
+    0     2 G     L   G W A M     P   K 
+    Z   . 1 F     K   F V 9 L     O   J 

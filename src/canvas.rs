@@ -29,6 +29,15 @@ pub struct Canvas {
     height: usize,
     cells: Vec<u8>,
 }
+/// The cell's rank, 0 to 63, in an 8 by 8 ordered (Bayer) dither. A quarter of it is the rank in a
+/// 4 by 4 one.
+pub(crate) fn ordered(x: usize, y: usize) -> usize {
+    (0..3).fold(0, |rank, bit| {
+        let (x, y) = (x >> bit & 1, y >> bit & 1);
+        4 * rank + 2 * (x ^ y) + y
+    })
+}
+
 impl Canvas {
     pub fn new(width: usize, height: usize) -> Result<Self> {
         Ok(Self {
@@ -264,7 +273,6 @@ impl Canvas {
         ramp: &[u8],
         style: GradientStyle,
     ) -> Result<()> {
-        const BAYER: [[u8; 4]; 4] = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]];
         printable(ramp)?;
         let last = ramp
             .len()
@@ -288,7 +296,7 @@ impl Canvas {
             };
             let position = share.clamp(0.0, 1.0) * last as f64;
             let step = if style.dither {
-                let threshold = (f64::from(BAYER[row % 4][column % 4]) + 0.5) / 16.0;
+                let threshold = ((ordered(column, row) / 4) as f64 + 0.5) / 16.0;
                 position.floor() + f64::from(u8::from(position.fract() > threshold))
             } else {
                 position.round()

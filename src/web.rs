@@ -386,6 +386,7 @@ impl App {
             "apply-range-duration",
             "flip-horizontal",
             "flip-vertical",
+            "calligram",
             "apply-effect",
         ] {
             media::set_disabled(id, busy)?;
@@ -476,6 +477,7 @@ pub fn start() -> std::result::Result<(), JsValue> {
         "apply-range-duration",
         "flip-horizontal",
         "flip-vertical",
+        "calligram",
         "undo",
         "redo",
         "copy",
@@ -487,7 +489,7 @@ pub fn start() -> std::result::Result<(), JsValue> {
     ] {
         listen(id, "click", move |_| report(action(id)))?;
     }
-    for id in ["mode", "border", "generator"] {
+    for id in ["mode", "border", "border-style", "generator"] {
         listen(id, "change", move |_| report(fields()))?;
     }
     for id in [
@@ -684,8 +686,11 @@ fn fields() -> Result<()> {
                 .map_err(|_| "Cannot hide settings")?;
         }
     }
-    // The style applies only to a border; disabling it keeps its value and leaves the Tab order.
+    // The style applies only to a border, and the title only to one that is not a box design;
+    // disabling them keeps their values and leaves the Tab order.
     node::<HtmlSelectElement>("border-style")?.set_disabled(!checked("border")?);
+    let design = boxes::design(&select("border-style")?).is_ok();
+    node::<HtmlInputElement>("border-title")?.set_disabled(!checked("border")? || design);
     Ok(())
 }
 fn generate(app: &mut App) -> Result<()> {
@@ -808,6 +813,7 @@ fn generate(app: &mut App) -> Result<()> {
             Some(_) => None,
             None => Some(boxes::design(&chosen)?),
         };
+        let title = node::<HtmlInputElement>("border-title")?.value();
         project = Animation::new(
             project
                 .frames()
@@ -816,7 +822,10 @@ fn generate(app: &mut App) -> Result<()> {
                     Ok(TimedFrame {
                         frame: match &design {
                             Some(design) => design.draw(&f.frame)?,
-                            None => f.frame.border_with(style.unwrap_or(BorderStyle::Plain))?,
+                            None if title.is_empty() => {
+                                f.frame.border_with(style.unwrap_or(BorderStyle::Plain))?
+                            }
+                            None => f.frame.panel(style.unwrap_or(BorderStyle::Plain), &title)?,
                         },
                         duration_ms: f.duration_ms,
                     })
@@ -1007,6 +1016,13 @@ fn action(id: &str) -> Result<()> {
                 };
                 app.update_frame(frame, entry.duration_ms)?;
             }
+            "calligram" => {
+                let entry = &app.project().frames()[app.selected];
+                let frame = entry
+                    .frame
+                    .calligram(&text("calligram-text")?.replace('\n', " "))?;
+                app.update_frame(frame, entry.duration_ms)?;
+            }
             "download-text" => download(
                 &(app.layers.frame(app.selected).text() + "\n"),
                 "frame.txt",
@@ -1099,11 +1115,13 @@ fn element(tag: &str, text: &str) -> Result<Element> {
     Ok(element)
 }
 fn fill_catalogues() -> Result<()> {
-    let list = node::<Element>("effect")?;
-    for name in effects::EFFECTS {
-        let option = element("option", name)?;
-        list.append_child(&option)
-            .map_err(|_| "Cannot list effects")?;
+    for (id, names) in [("scene", animation::SCENES), ("effect", effects::EFFECTS)] {
+        let list = node::<Element>(id)?;
+        for name in names {
+            let option = element("option", name)?;
+            list.append_child(&option)
+                .map_err(|_| "Cannot list scenes and effects")?;
+        }
     }
     let headers = node::<Element>("mermaid-headers")?;
     let names = crate::diagram::mermaid_families().flat_map(|(_, names)| names);

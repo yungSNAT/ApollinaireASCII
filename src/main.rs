@@ -170,6 +170,7 @@ enum Transform {
     Border,
     Crop,
     Rotate,
+    Calligram,
 }
 #[derive(Subcommand)]
 enum Command {
@@ -369,7 +370,8 @@ enum Command {
         /// The same seed always gives the same frames.
         #[arg(long, default_value_t = 42)]
         seed: u32,
-        /// Printable ASCII text for the reveal and scroll scenes, at most 512 characters.
+        /// Printable ASCII text for the reveal, scroll, leak, vortex, roots, cascade, tunnel and
+        /// ribbons scenes, at most 512 characters.
         #[arg(long, default_value = "HELLO, FRIEND")]
         text: String,
     },
@@ -467,8 +469,8 @@ enum Command {
     Transform {
         /// A .txt or .json project, or `-` for stdin.
         input: PathBuf,
-        /// Flip horizontally or vertically, add a border (see `--style`), crop, or rotate
-        /// clockwise (see `--turns`).
+        /// Flip horizontally or vertically, add a border (see `--style`), crop, rotate
+        /// clockwise (see `--turns`), or redraw as a calligram, in the letters of `--message`.
         #[arg(value_enum)]
         operation: Transform,
         /// Crop: zero-based column of the left edge.
@@ -493,9 +495,16 @@ enum Command {
         /// its designs, the first by default.
         #[arg(long, conflicts_with = "style")]
         design_file: Option<PathBuf>,
+        /// Border: printable ASCII centred above a rule, inside a border in `--style`.
+        #[arg(long, conflicts_with_all = ["design", "design_file"])]
+        title: Option<String>,
         /// Rotate: quarter turns clockwise, 1 (the default) to 3. Line characters turn too.
         #[arg(long, value_parser = clap::value_parser!(u8).range(1..=3))]
         turns: Option<u8>,
+        /// Calligram: printable ASCII whose letters draw the picture, repeated in reading order;
+        /// spaces are dropped. Required for calligram.
+        #[arg(long)]
+        message: Option<String>,
     },
     /// Play a project in a terminal. Escape codes are playback transport only.
     Play {
@@ -990,7 +999,9 @@ fn run(args: Args) -> Result<()> {
             style,
             design,
             design_file,
+            title,
             turns,
+            message,
         } => {
             if style.is_some() && !matches!(operation, Transform::Border) {
                 return Err("Only the border operation takes --style".into());
@@ -999,6 +1010,9 @@ fn run(args: Args) -> Result<()> {
                 && !matches!(operation, Transform::Border)
             {
                 return Err("Only the border operation takes --design and --design-file".into());
+            }
+            if title.is_some() && !matches!(operation, Transform::Border) {
+                return Err("Only the border operation takes --title".into());
             }
             let design = match (design_file, design) {
                 (Some(file), name) => {
@@ -1016,15 +1030,21 @@ fn run(args: Args) -> Result<()> {
             if turns.is_some() && !matches!(operation, Transform::Rotate) {
                 return Err("Only the rotate operation takes --turns".into());
             }
+            if message.is_some() && !matches!(operation, Transform::Calligram) {
+                return Err("Only the calligram operation takes --message".into());
+            }
             let project = load(&input, false)?;
             let mut frames = Vec::with_capacity(project.frames().len());
             for entry in project.frames() {
                 let frame = match operation {
                     Transform::Horizontal => entry.frame.flip_horizontal(),
                     Transform::Vertical => entry.frame.flip_vertical(),
-                    Transform::Border => match &design {
-                        Some(design) => design.draw(&entry.frame)?,
-                        None => entry.frame.border_with(style.unwrap_or_default())?,
+                    Transform::Border => match (&design, &title) {
+                        (Some(design), _) => design.draw(&entry.frame)?,
+                        (None, Some(title)) => {
+                            entry.frame.panel(style.unwrap_or_default(), title)?
+                        }
+                        (None, None) => entry.frame.border_with(style.unwrap_or_default())?,
                     },
                     Transform::Crop => entry.frame.crop(
                         x,
@@ -1033,6 +1053,9 @@ fn run(args: Args) -> Result<()> {
                         height.ok_or("Crop needs --height")?,
                     )?,
                     Transform::Rotate => entry.frame.rotate(turns.unwrap_or(1), false)?,
+                    Transform::Calligram => entry
+                        .frame
+                        .calligram(message.as_deref().ok_or("Calligram needs --message")?)?,
                 };
                 frames.push(TimedFrame {
                     frame,
@@ -1630,8 +1653,8 @@ fn choices_keep_their_values_help_and_defaults() {
             "apollinaire generate maze algorithm [depth-first] depth-first=Depth-first search: long, winding passages | prim=Randomised Prim: many short dead ends | wilson=Wilson's loop-erased random walks: every maze equally likely | sidewinder=Row by row, with an open top row",
             "apollinaire generate maze style [hash] hash=# walls | lines=+, - and | walls",
             "apollinaire generate sky phase [full] full | waxing=Lit on the right | waning=Lit on the left | random=Each moon full, waxing or waning by the seed",
-            "apollinaire effect effect [] reveal | typewriter | decrypt | scatter | wipe-left | wipe-right | wipe-up | wipe-down | rain | wave | burn",
-            "apollinaire transform operation [] horizontal | vertical | border | crop | rotate",
+            "apollinaire effect effect [] reveal | typewriter | decrypt | scatter | wipe-left | wipe-right | wipe-up | wipe-down | rain | wave | burn | glitch | life | dissolve",
+            "apollinaire transform operation [] horizontal | vertical | border | crop | rotate | calligram",
             &format!("apollinaire transform style [] {border}"),
             "apollinaire completions shell [] bash | elvish | fish | powershell | zsh",
         ]

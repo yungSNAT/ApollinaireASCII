@@ -1,0 +1,51 @@
+-- 1
+   ..::kleaKlEAKLEaKlea:..          .:ak
+.:eaKLEAKLEAKLEAKLEAKLEAKle:.         :a
+aKLEAKLEAKLEAKlEAKlEAKLEAKLEak.        :
+EAKLEakle::.. .         ..klEAk:.       
+LEakl:..                     eak:.      
+Kle..                         .:k.      
+a:.                             ..      
+:                               .       
+       .                               :
+      ..                             .:a
+      .e:.                         ..klE
+      .:eak                     ..:leaKL
+       .:eAKle..         . ..::kleaKLEAK
+:        .eaKLEAKLEAKlEAKlEAKLEAKLEAKLEa
+a:         .:klEAKLEAKLEAKLEAKLEAKLEak:.
+ea:.          ..:aklEaKLEAKlEakle::..   
+-- 4
+LEAKleakle:::::::e:kleaKLEAKLEAkl:      
+kle::..             ..::klEAKLEAKle:.   
+:.                       ::eaKLEAKLe:.  
+          ... .            .eaKLEAKLe:. 
+       ::e..                 .aKLEAKLe:.
+    .:eak                     .:KLEAKle.
+   :aKLe                        aKLEAk:.
+ .klEAK:                        :AKLEa: 
+ :aKLEA:                        :EAKle. 
+.:eAKLEa                        kLEa:   
+.klEAKLE:.                     eak:.    
+.:kLEAKLEa.                 ..k::       
+ .:kLEAKLEak.            . ...          
+  .:kLEAKLEak::                       .:
+   .:klEAKLEAKle::..             ..::kle
+      :leAKLEAKLEakle:k:::::::kleaklEAKL
+-- 6
+..                       ..::eaKLEAKle:.
+                            ..eaKLEAKLe:
+       ..kleakleak::::.        ::kLEAKLe
+    ::klEAKLEa:                 ::kLEAKL
+ .:klEAKLEa.                     :akLEAK
+:lEAKLEAk                        .eaKLEA
+aKLEAKL:                         :leAKLE
+EAKLEAk                         ..kLEAKL
+LEAKLe..                         eAKLEAK
+KLEAkl:                         :LEAKLEa
+AKLEak.                        eAKLEAKl:
+EAKLea:                     .aKLEAKle:. 
+LEAKLe::                 :aKLEAKle::    
+kLEAKLe::        .::::eakleakle..       
+:kLEAKLEak..                            
+.:klEAKLEak::..                       ..

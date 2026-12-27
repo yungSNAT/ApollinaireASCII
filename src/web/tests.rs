@@ -2468,6 +2468,71 @@ fn the_generator_source_draws_mazes_skies_and_patterns_with_only_their_settings_
 }
 
 #[wasm_bindgen_test]
+fn every_scene_is_listed_and_draws_the_message() {
+    blank(4, 1);
+    let list = element::<HtmlSelectElement>("scene");
+    let names: Vec<String> = (0..list.length())
+        .filter_map(|index| list.item(index)?.text_content())
+        .collect();
+    assert_eq!(names, crate::animation::SCENES);
+    element::<HtmlSelectElement>("mode").set_value("scene");
+    change_event("mode");
+    set_value("width", "40");
+    set_value("height", "16");
+    set_value("frames", "2");
+    input_event("message", "Q");
+    list.set_value("vortex");
+    click("generate");
+    assert!(art().contains("QQQ"), "{}", art());
+    input_event("message", "HELLO, FRIEND");
+    set_value("frames", "80");
+    list.set_value("ghost");
+}
+
+#[wasm_bindgen_test]
+fn a_border_title_makes_a_panel_and_needs_the_border() {
+    blank(4, 1);
+    let title = element::<HtmlInputElement>("border-title");
+    assert!(title.disabled());
+    check("border", true);
+    assert!(!title.disabled());
+    let style = element::<HtmlSelectElement>("border-style");
+    for (name, titled) in [("film", false), ("plain", true)] {
+        style.set_value(name);
+        change_event("border-style");
+        assert_eq!(!title.disabled(), titled, "{name}");
+    }
+    title.set_value("Hi");
+    click("generate");
+    assert_eq!(
+        art(),
+        rows(&["+----+", "| Hi |", "|----|", "|    |", "+----+"])
+    );
+    set_value("width", "4");
+    title.set_value("");
+    click("generate");
+    assert_eq!(art(), rows(&["+----+", "|    |", "+----+"]));
+}
+
+#[wasm_bindgen_test]
+fn a_calligram_redraws_the_frame_in_words_as_one_undo_step() {
+    blank(4, 2);
+    apply_frame("## .\n:##-");
+    let start = rows(&["## .", ":##-"]);
+    assert_eq!(art(), start);
+    input_event("calligram-text", "a b\nc");
+    click("calligram");
+    assert_eq!(art(), rows(&["ab .", ":ca-"]));
+    click("undo");
+    assert_eq!(art(), start);
+    input_event("calligram-text", "  ");
+    click("calligram");
+    assert!(status().starts_with("Error: A calligram needs a message"));
+    assert_eq!(art(), start);
+    input_event("calligram-text", "HELLO, FRIEND");
+}
+
+#[wasm_bindgen_test]
 fn artwork_search_filters_the_catalogue() {
     blank(4, 1);
     input_event("art-search", "bird");
