@@ -134,14 +134,16 @@ impl Editor {
         if frame == self.current().frame {
             return;
         }
-        let mut project = self.project.clone();
+        // A typing run or mouse stroke already has its original project on the undo stack.
+        let joins = run.is_some() && run == self.joining;
+        let before = (!joins).then(|| self.project.clone());
         let duration_ms = self.current().duration_ms;
-        if let Err(error) = project.replace_frame(self.frame, TimedFrame { frame, duration_ms }) {
+        let replacement = TimedFrame { frame, duration_ms };
+        if let Err(error) = self.project.replace_frame(self.frame, replacement) {
             self.message = error;
             return;
         }
-        let joins = run.is_some() && run == self.joining;
-        self.commit(project, self.frame, !joins);
+        self.commit(before, self.frame);
         self.joining = run;
     }
 
@@ -149,14 +151,16 @@ impl Editor {
     fn restructure(&mut self, f: impl FnOnce(&mut Animation, usize) -> Result<usize>) {
         let mut project = self.project.clone();
         match f(&mut project, self.frame) {
-            Ok(frame) => self.commit(project, frame, true),
+            Ok(frame) => {
+                let before = std::mem::replace(&mut self.project, project);
+                self.commit(Some(before), frame);
+            }
             Err(error) => self.message = error,
         }
     }
 
-    fn commit(&mut self, project: Animation, frame: usize, snapshot: bool) {
-        let before = std::mem::replace(&mut self.project, project);
-        if snapshot {
+    fn commit(&mut self, before: Option<Animation>, frame: usize) {
+        if let Some(before) = before {
             self.undo.push((before, self.frame));
             self.redo.clear();
             self.limit_history();
@@ -603,6 +607,44 @@ fn restore(out: &mut impl Write) {
     let _ = terminal::disable_raw_mode();
 }
 
+type PanicHook = dyn Fn(&std::panic::PanicHookInfo<'_>) + Send + Sync + 'static;
+
+struct PanicRestore {
+    active: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    previous: std::sync::Arc<PanicHook>,
+}
+
+impl PanicRestore {
+    fn install() -> Self {
+        Self::install_with(|| restore(&mut io::stdout()))
+    }
+
+    fn install_with(restore_fn: impl Fn() + Send + Sync + 'static) -> Self {
+        let active = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let previous: std::sync::Arc<PanicHook> = std::sync::Arc::from(std::panic::take_hook());
+        let hook_active = std::sync::Arc::clone(&active);
+        let hook_previous = std::sync::Arc::clone(&previous);
+        std::panic::set_hook(Box::new(move |info| {
+            if hook_active.load(std::sync::atomic::Ordering::Acquire) {
+                restore_fn();
+            }
+            hook_previous(info);
+        }));
+        Self { active, previous }
+    }
+}
+
+impl Drop for PanicRestore {
+    fn drop(&mut self) {
+        self.active
+            .store(false, std::sync::atomic::Ordering::Release);
+        if !std::thread::panicking() {
+            let previous = std::sync::Arc::clone(&self.previous);
+            std::panic::set_hook(Box::new(move |info| previous(info)));
+        }
+    }
+}
+
 /// crossterm 0.29 reads a closed input terminal for ever at full CPU, so on Unix the editor
 /// ends through the hangup signal instead: its input must be the terminal that controls its
 /// session, which signals the editor when it closes, and the signal ends the editor even when
@@ -640,6 +682,7 @@ pub fn run(path: PathBuf, project: Animation) -> Result<()> {
     end_on_hangup()?;
     let mut editor = Editor::new(path, project);
     let _screen = Screen::enter()?;
+    let _panic_restore = PanicRestore::install();
     let failed = |e: io::Error| format!("Terminal failed: {e}");
     let mut out = io::stdout();
     loop {

@@ -18,7 +18,7 @@ mod tests;
 
 use draw::{DrawEnv, LabelEnv, PlacedEdge, draw_box, draw_edges, place_label};
 use route::{RouteEnv, auto_sides, distribute_ports, route_edge};
-pub(super) use scan::{Cursor, MermaidScanner, decode_text};
+pub(super) use scan::{Cursor, MermaidScanner, decode_text, decode_text_span};
 pub(super) use spec::*;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

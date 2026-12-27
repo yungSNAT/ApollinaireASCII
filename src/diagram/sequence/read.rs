@@ -5,7 +5,7 @@
 
 use super::{Diagram, Event, MAX_EVENTS, MAX_PARTICIPANTS, Place};
 use crate::Result;
-use crate::diagram::{decode, entity_length};
+use crate::diagram::{decode, entity_length, visit_line};
 use std::{borrow::Cow, collections::HashMap};
 
 /// Message arrows, longest first so a shorter one never matches the start of a longer one.
@@ -60,12 +60,18 @@ impl Reader {
         if line.trim_start().starts_with("%%") {
             return Ok(());
         }
-        let line = if line.contains('\t') {
+        match if line.contains('\t') {
             Cow::Owned(line.replace('\t', " "))
         } else {
             Cow::Borrowed(line)
-        };
-        for statement in statements(&line) {
+        } {
+            Cow::Borrowed(line) => self.read_line(number, line),
+            Cow::Owned(line) => visit_line(number, &line, &mut |n, l| self.read_line(n, l)),
+        }
+    }
+
+    fn read_line(&mut self, number: usize, line: &str) -> Result<()> {
+        for statement in statements(line) {
             let statement = statement.trim();
             if statement.is_empty() {
                 continue;
@@ -128,10 +134,12 @@ impl Reader {
 
     pub(super) fn open_block(&mut self, number: usize, word: &str, rest: &str) -> Result<()> {
         self.blocks.push((word.to_owned(), true, number));
-        self.push(
-            number,
-            Event::Open(decode(number, format!("{word} {rest}").trim())?),
-        )
+        let label = if rest.is_empty() {
+            word.to_owned()
+        } else {
+            format!("{word} {}", decode(number, rest)?)
+        };
+        self.push(number, Event::Open(label))
     }
 
     fn divide_block(&mut self, number: usize, word: &str, rest: &str) -> Result<()> {
@@ -145,10 +153,12 @@ impl Reader {
                 "Line {number}: {word} is only read inside {parent}"
             ));
         }
-        self.push(
-            number,
-            Event::Divide(decode(number, format!("{word} {rest}").trim())?),
-        )
+        let label = if rest.is_empty() {
+            word.to_owned()
+        } else {
+            format!("{word} {}", decode(number, rest)?)
+        };
+        self.push(number, Event::Divide(label))
     }
 
     fn push(&mut self, number: usize, event: Event) -> Result<()> {

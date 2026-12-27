@@ -25,7 +25,7 @@ use crate::{Frame, Result};
 /// # Ok::<(), String>(())
 /// ```
 pub fn eventmodeling(source: &str) -> Result<Frame> {
-    eventmodeling_fitted(source, None)
+    super::with_front_title(source, eventmodeling_fitted)
 }
 
 pub(super) fn eventmodeling_fitted(source: &str, max_width: Option<usize>) -> Result<Frame> {

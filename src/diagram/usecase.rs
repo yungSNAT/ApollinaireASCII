@@ -24,7 +24,7 @@ use crate::{Frame, Result};
 /// # Ok::<(), String>(())
 /// ```
 pub fn usecase(source: &str) -> Result<Frame> {
-    usecase_fitted(source, None)
+    super::with_front_title(source, usecase_fitted)
 }
 
 pub(super) fn usecase_fitted(source: &str, max_width: Option<usize>) -> Result<Frame> {

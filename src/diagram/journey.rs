@@ -39,7 +39,7 @@ const GAP: usize = 2;
 /// # Ok::<(), String>(())
 /// ```
 pub fn journey(source: &str) -> Result<Frame> {
-    journey_fitted(source, None)
+    super::with_front_title(source, journey_fitted)
 }
 
 pub(super) fn journey_fitted(source: &str, max_width: Option<usize>) -> Result<Frame> {
@@ -116,23 +116,25 @@ impl Reader {
         } else {
             line.len()
         };
-        for raw in split_statements(&line[..end]) {
-            let stmt = raw.trim();
-            if stmt.is_empty() {
-                continue;
-            }
-            if !self.started {
-                if stmt != "journey" {
-                    return Err(format!(
-                        "Line {number}: a user journey starts with journey on a line of its own"
-                    ));
+        super::visit_line(number, &line, &mut |number, line| {
+            for raw in split_statements(&line[..end]) {
+                let stmt = raw.trim();
+                if stmt.is_empty() {
+                    continue;
                 }
-                self.started = true;
-                continue;
+                if !self.started {
+                    if stmt != "journey" {
+                        return Err(format!(
+                            "Line {number}: a user journey starts with journey on a line of its own"
+                        ));
+                    }
+                    self.started = true;
+                    continue;
+                }
+                self.statement(number, stmt)?;
             }
-            self.statement(number, stmt)?;
-        }
-        Ok(())
+            Ok(())
+        })
     }
 
     fn statement(&mut self, number: usize, stmt: &str) -> Result<()> {
@@ -182,16 +184,18 @@ impl Reader {
                 "Line {number}: a user journey has at most {MAX_TASKS} tasks"
             ));
         }
-        let actors: Vec<&str> = actors
+        let actors = actors
             .split(',')
             .map(str::trim)
             .filter(|a| !a.is_empty())
-            .collect();
+            .map(|a| decode(number, a))
+            .collect::<Result<Vec<_>>>()?
+            .join(", ");
         self.tasks.push(Task {
             name: decode(number, name)?,
             section: self.sections.len().checked_sub(1),
             score,
-            actors: decode(number, &actors.join(", "))?,
+            actors,
         });
         Ok(())
     }

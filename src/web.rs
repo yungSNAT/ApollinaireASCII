@@ -388,16 +388,7 @@ impl App {
             "flip-vertical",
             "apply-effect",
         ] {
-            let element = node::<Element>(id)?;
-            if busy {
-                element
-                    .set_attribute("disabled", "disabled")
-                    .map_err(|_| "Cannot update controls")?;
-            } else {
-                element
-                    .remove_attribute("disabled")
-                    .map_err(|_| "Cannot update controls")?;
-            }
+            media::set_disabled(id, busy)?;
         }
         for (id, disabled) in [
             ("play", busy || self.project().frames().len() == 1),
@@ -415,16 +406,7 @@ impl App {
             ("undo", self.undo.is_empty() || busy),
             ("redo", self.redo.is_empty() || busy),
         ] {
-            let element = node::<Element>(id)?;
-            if disabled {
-                element
-                    .set_attribute("disabled", "disabled")
-                    .map_err(|_| "Cannot update controls")?;
-            } else {
-                element
-                    .remove_attribute("disabled")
-                    .map_err(|_| "Cannot update controls")?;
-            }
+            media::set_disabled(id, disabled)?;
         }
         self.recovery.controls(busy || self.dirty)?;
         layer_panel::controls(self, busy, editor)?;

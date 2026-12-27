@@ -25,7 +25,7 @@ const MARKERS: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
 /// # Ok::<(), String>(())
 /// ```
 pub fn radar(source: &str) -> Result<Frame> {
-    radar_fitted(source, None)
+    super::with_front_title(source, radar_fitted)
 }
 
 pub(super) fn radar_fitted(source: &str, max_width: Option<usize>) -> Result<Frame> {
@@ -363,50 +363,97 @@ fn format_num(v: f64) -> String {
     s.strip_suffix(".0").unwrap_or(&s).to_owned()
 }
 
+#[derive(Clone, Copy)]
+struct AxisLayout {
+    lo: f64,
+    span: f64,
+    label_w: usize,
+    plot_w: usize,
+    width: usize,
+}
+
+fn build_axis_ruler(reader: &Reader, ai: usize, layout: AxisLayout) -> (String, Vec<String>) {
+    let last_col = layout.plot_w - 1;
+    let mut track = vec![b'-'; layout.plot_w];
+    for tick in 1..reader.ticks {
+        track[(tick * last_col) / reader.ticks] = b'|';
+    }
+    let mut occupied = vec![false; layout.plot_w];
+    let mut vals = Vec::new();
+    for (ci, curve) in reader.curves.iter().enumerate() {
+        let marker = MARKERS[ci % MARKERS.len()];
+        if let Some(v) = curve.values[ai] {
+            let norm = ((v - layout.lo) / layout.span).clamp(0.0, 1.0);
+            let col = (norm * last_col as f64).round() as usize;
+            track[col] = if occupied[col] { b'*' } else { marker };
+            occupied[col] = true;
+            vals.push(format!("{}={}", marker as char, format_num(v)));
+        }
+    }
+    (String::from_utf8(track).unwrap_or_default(), vals)
+}
+
+fn push_axis_row(
+    lines: &mut Vec<String>,
+    label: &str,
+    ruler: &str,
+    vals: &[String],
+    layout: AxisLayout,
+) {
+    let val_str = vals.join(", ");
+    let wrapped = super::graph::wrap_lines(label, layout.label_w);
+    let inline = format!("{:<w$} |{ruler}| {val_str}", wrapped[0], w = layout.label_w);
+    let wraps_vals = inline.chars().count() > layout.width;
+    if wraps_vals {
+        lines.push(format!("{:<w$} |{ruler}|", wrapped[0], w = layout.label_w));
+    } else {
+        lines.push(inline);
+    }
+    for cont in &wrapped[1..] {
+        lines.push(format!(
+            "{cont:<lw$} |{:pw$}|",
+            "",
+            lw = layout.label_w,
+            pw = layout.plot_w
+        ));
+    }
+    if wraps_vals {
+        let indent = layout.label_w + 1;
+        let room = layout.width - indent;
+        for part in super::graph::wrap_lines(&val_str, room) {
+            lines.push(format!("{:indent$}{part}", ""));
+        }
+    }
+}
+
 fn draw(reader: &Reader, lo: f64, hi: f64, span: f64, max_width: Option<usize>) -> Result<Frame> {
-    let width = max_width
-        .unwrap_or(DEFAULT_WIDTH)
-        .clamp(20, crate::MAX_WIDTH);
-    let label_w = reader
-        .axes
-        .iter()
-        .map(String::len)
-        .max()
-        .unwrap_or(1)
-        .min(width / 3);
-    let plot_w = width.saturating_sub(label_w + 16).clamp(8, 36);
+    let cap = super::check_min_width(max_width, 12, "radar chart")?;
+    let width = max_width.map_or(DEFAULT_WIDTH, |_| cap);
+    let max_label = reader.axes.iter().map(String::len).max().unwrap_or(1);
+    let label_w = max_label.min(width / 3);
+    let plot_w = width.saturating_sub(label_w + 16).clamp(4, 36);
     let mut lines = Vec::new();
     if let Some(title) = &reader.title {
-        lines.push(title.clone());
+        super::push_wrapped(&mut lines, title, width);
     }
-    lines.push(format!(
+    let range = format!(
         "Range: {}..{} ({}, {} ticks)",
         format_num(lo),
         format_num(hi),
         reader.graticule,
         reader.ticks
-    ));
-    let last_col = plot_w - 1;
+    );
+    super::push_wrapped(&mut lines, &range, width);
+    let layout = AxisLayout {
+        lo,
+        span,
+        label_w,
+        plot_w,
+        width,
+    };
     for (ai, label) in reader.axes.iter().enumerate() {
-        let mut track = vec![b'-'; plot_w];
-        for tick in 1..reader.ticks {
-            track[(tick * last_col) / reader.ticks] = b'|';
-        }
-        let mut occupied = vec![false; plot_w];
-        let mut vals = Vec::new();
-        for (ci, curve) in reader.curves.iter().enumerate() {
-            let marker = MARKERS[ci % MARKERS.len()];
-            if let Some(v) = curve.values[ai] {
-                let norm = ((v - lo) / span).clamp(0.0, 1.0);
-                let col = (norm * last_col as f64).round() as usize;
-                track[col] = if occupied[col] { b'*' } else { marker };
-                occupied[col] = true;
-                vals.push(format!("{}={}", marker as char, format_num(v)));
-            }
-        }
-        let shown: String = label.chars().take(label_w).collect();
-        let ruler = String::from_utf8(track).unwrap_or_default();
-        lines.push(format!("{shown:<label_w$} |{ruler}| {}", vals.join(", ")));
+        let (ruler, vals) = build_axis_ruler(reader, ai, layout);
+        push_axis_row(&mut lines, label, &ruler, &vals, layout);
     }
     if reader.show_legend {
         let items: Vec<String> = reader
@@ -415,119 +462,11 @@ fn draw(reader: &Reader, lo: f64, hi: f64, span: f64, max_width: Option<usize>) 
             .enumerate()
             .map(|(ci, c)| format!("{}={}", MARKERS[ci % MARKERS.len()] as char, c.label))
             .collect();
-        lines.push(format!("Legend: {}", items.join(", ")));
+        super::push_wrapped(&mut lines, &format!("Legend: {}", items.join(", ")), width);
     }
     super::lines_to_frame(lines, max_width, "radar chart")
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::diagram::{mermaid, mermaid_with_max_width};
-
-    #[test]
-    fn renders_radar_with_labels_keyed_multiline_curves_overlap_and_options() {
-        let src = "\
-radar-beta
-  title Team Skills
-  axis \"a,1\"[\"Rust], Core\"], b[Testing], c[Docs]
-  curve c1[\"{Alpha\"]{80, 50.5, 90}, c3[Gamma]{10, 20, 30}
-  curve c2[\"Beta\"]{
-    c: 90,
-    \"a,1\": 40
-  }
-  showLegend true, ticks 4, max 100, min 0, graticule polygon
-";
-        let frame = mermaid(src).unwrap();
-        let text = frame.text();
-        let rows: Vec<&str> = text.lines().map(str::trim_end).collect();
-        assert_eq!(rows[0], "Team Skills", "{text}");
-        assert_eq!(rows[1], "Range: 0..100 (polygon, 4 ticks)", "{text}");
-        for expected in [
-            "Rust], Core |----B---|-----C--|--------|-A-------| A=80, B=10, C=40",
-            "Testing     |-------B|--------|A-------|---------| A=50.5, B=20",
-            "Docs        |--------|--B-----|--------|-----*---| A=90, B=30, C=90",
-            "Legend: A={Alpha, B=Gamma, C=Beta",
-        ] {
-            assert!(text.contains(expected), "{text}");
-        }
-    }
-
-    #[test]
-    fn supports_radar_alias_hidden_legend_zero_range_and_max_width() {
-        let zero = radar(
-            "radar\naxis \"x[0]\", y\ncurve z{0, 0}\nshowLegend false, graticule circle, ticks 32",
-        )
-        .unwrap();
-        let t = zero.text();
-        assert!(t.contains("Range: 0..1 (circle, 32 ticks)"), "{t}");
-        assert!(t.contains("x[0]"), "{t}");
-        assert!(!t.contains("Legend:"), "{t}");
-
-        // Non-zero lo kills `hi - lo` and `v - lo` subtraction mutants; quoted `[` and `:`
-        // verify quote-aware splitting, default `showLegend true` and full keyed curve arity.
-        let shifted = radar(
-            "radar-beta\naxis \"a[1]\"[A], \"b:1\"[B]\ncurve c{\"a[1]\": 20, \"b:1\": 30}\nmin 10, max 30, ticks 2",
-        )
-        .unwrap();
-        let s = shifted.text();
-        assert!(s.contains("Range: 10..30 (circle, 2 ticks)"), "{s}");
-        let mid_row = "A |-----------------|A-----------------| A=20";
-        assert!(s.contains(mid_row), "{s}");
-        assert!(s.contains("Legend: A=c"), "{s}");
-
-        let neg = radar("radar-beta\naxis A, B\ncurve c{-5, 5}").unwrap();
-        let n = neg.text();
-        assert!(n.contains("Range: -5..5"), "{n}");
-
-        // Exact boundary test: width=39, label_w="VeryLongAxisName".len().min(39/3=13)=13,
-        // plot_w = (39 - (13 + 16)) = 10 -> kills label_w + 16 and width / 3 mutants.
-        let fitted =
-            mermaid_with_max_width("radar-beta\naxis VeryLongAxisName, B\ncurve c{5, 10}", 39)
-                .unwrap();
-        let f = fitted.text();
-        assert!(fitted.width() <= 39);
-        assert!(f.contains("VeryLongAxisN |-|-|-A-|--| A=5"), "{f}");
-        assert!(f.contains("B             |-|-|-|-|-A| A=10"), "{f}");
-    }
-
-    #[test]
-    fn rejects_invalid_radar_inputs() {
-        for bad in [
-            "flowchart LR\n  A-->B",
-            "radar-beta\n",
-            "radar-beta\n  axis A\n  curve c1{10}\n  axis B",
-            "radar-beta\n  axis A, B\n  curve c1{1}",
-            "radar-beta\n  axis A, B\n  curve c1{A: 1, B: 2, C: 3}",
-            "radar-beta\n  axis A, B\n  curve c1{A: 1, A: 2}",
-            "radar-beta\n  axis A\n  curve c1{1e308}\n  min -1e308, max 1e308",
-            "radar-beta\n  axis A\n  curve c1{1e20}\n  min 1e20",
-        ] {
-            assert!(radar(bad).is_err(), "{bad:?}");
-        }
-        for body in "axis A|title \"\"|axis A, A|axis [\"bad\"|axis \"\"|axis A[\"\"]|curve c1{1}"
-            .split('|')
-        {
-            assert!(radar(&format!("radar-beta\n{body}")).is_err(), "{body}");
-        }
-        for curve in "c1|c1{1}x|c1{1}}|c1{\n1|c1{}|c1{Z: 1}|c1{NaN}|c1{nope}".split('|') {
-            let src = format!("radar-beta\naxis A\ncurve {curve}");
-            assert!(radar(&src).is_err(), "{curve}");
-        }
-        let mixed = radar("radar-beta\naxis A, B\ncurve c1{A: 1, 2}").unwrap_err();
-        assert!(mixed.contains("cannot mix"), "{mixed}");
-        let opts = "showLegend maybe|graticule hex|ticks|ticks 5 extra|ticks 0|ticks 33|ticks nope|max 0, min 10|unknown true";
-        for opt in opts.split('|') {
-            let src = format!("radar-beta\naxis A\ncurve c1{{1}}\n{opt}");
-            assert!(radar(&src).is_err(), "{opt}");
-        }
-        let axes: String = (0..=crate::MAX_HEIGHT)
-            .map(|i| format!("axis a{i}\n"))
-            .collect();
-        assert!(radar(&format!("radar-beta\n{axes}")).is_err());
-        let curves: String = (0..=crate::MAX_HEIGHT)
-            .map(|i| format!("curve c{i}{{1}}\n"))
-            .collect();
-        assert!(radar(&format!("radar-beta\naxis A\n{curves}")).is_err());
-    }
-}
+#[path = "radar_tests.rs"]
+mod tests;

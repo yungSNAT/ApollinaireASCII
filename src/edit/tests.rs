@@ -237,6 +237,27 @@ fn a_drawing_with_incompatible_frame_dimensions_keeps_the_project_and_history() 
 }
 
 #[test]
+fn rejected_frame_during_typing_preserves_the_run_and_its_undo_step() {
+    let mut editor = editor("old");
+    editor.handle(ctrl('d'));
+    typed(&mut editor, "n");
+    editor.draw_with(Some(Run::Typing), |canvas| {
+        *canvas = Canvas::new(2, 1)?;
+        Ok(())
+    });
+    assert_eq!(editor.message, "Every frame must have the same dimensions");
+    assert_eq!(texts(&editor), ["old", "nld"]);
+    assert_eq!(editor.cursor, (1, 0));
+    typed(&mut editor, "ew");
+    assert_eq!(texts(&editor), ["old", "new"]);
+    editor.handle(ctrl('z'));
+    assert_eq!(texts(&editor), ["old", "old"]);
+    assert_eq!(editor.frame, 1);
+    editor.handle(ctrl('y'));
+    assert_eq!(texts(&editor), ["old", "new"]);
+}
+
+#[test]
 fn history_maintenance_trims_redo_states_created_by_undoing_frame_duplication() {
     let mut editor = Editor::new(
         PathBuf::from("history.json"),
@@ -730,4 +751,97 @@ fn a_link_to_a_missing_file_is_not_replaced() {
     assert!(std::fs::symlink_metadata(&link).unwrap().is_symlink());
     assert_eq!(names(&dir), ["link.txt"]);
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn panic_hook_restores_terminal_before_previous_hook_and_unregisters_on_drop() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::{Arc, Mutex};
+
+    struct SharedBuf(Arc<Mutex<Vec<u8>>>);
+    impl Write for SharedBuf {
+        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+            self.0
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .extend_from_slice(bytes);
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    struct RestoreOriginal(Option<Box<PanicHook>>);
+    impl Drop for RestoreOriginal {
+        fn drop(&mut self) {
+            if !std::thread::panicking()
+                && let Some(hook) = self.0.take()
+            {
+                std::panic::set_hook(hook);
+            }
+        }
+    }
+
+    let _original = RestoreOriginal(Some(std::panic::take_hook()));
+    let buf = Arc::new(Mutex::new(Vec::new()));
+    let prev_calls = Arc::new(AtomicUsize::new(0));
+    let restore_calls = Arc::new(AtomicUsize::new(0));
+
+    let prev_buf = Arc::clone(&buf);
+    let prev_count = Arc::clone(&prev_calls);
+    std::panic::set_hook(Box::new(move |_| {
+        prev_count.fetch_add(1, Ordering::SeqCst);
+        prev_buf
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .extend_from_slice(b"message");
+    }));
+
+    let restore_buf = Arc::clone(&buf);
+    let restore_count = Arc::clone(&restore_calls);
+    let guard = PanicRestore::install_with(move || {
+        restore_count.fetch_add(1, Ordering::SeqCst);
+        restore(&mut SharedBuf(Arc::clone(&restore_buf)));
+    });
+    assert!(std::panic::catch_unwind(|| panic!("editor boom")).is_err());
+    assert_eq!(restore_calls.load(Ordering::SeqCst), 1);
+    assert_eq!(prev_calls.load(Ordering::SeqCst), 1);
+    let mut expected = Vec::new();
+    restore(&mut expected);
+    expected.extend_from_slice(b"message");
+    assert_eq!(
+        *buf.lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner),
+        expected
+    );
+
+    drop(guard);
+    assert!(std::panic::catch_unwind(|| panic!("after drop")).is_err());
+    assert_eq!(restore_calls.load(Ordering::SeqCst), 1);
+    assert_eq!(prev_calls.load(Ordering::SeqCst), 2);
+
+    let unwind_calls = Arc::new(AtomicUsize::new(0));
+    let unwind_count = Arc::clone(&unwind_calls);
+    assert!(
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _guard = PanicRestore::install_with(move || {
+                unwind_count.fetch_add(1, Ordering::SeqCst);
+            });
+            panic!("unwind drop");
+        }))
+        .is_err()
+    );
+    assert_eq!(unwind_calls.load(Ordering::SeqCst), 1);
+    assert_eq!(prev_calls.load(Ordering::SeqCst), 3);
+    // Next panic after unwind drop must not run restore again (active == false),
+    // while previous hook still runs. Also kills `delete !` on `!thread::panicking()`.
+    assert!(std::panic::catch_unwind(|| panic!("after unwind")).is_err());
+    assert_eq!(unwind_calls.load(Ordering::SeqCst), 1);
+    assert_eq!(prev_calls.load(Ordering::SeqCst), 4);
+
+    let stdout_guard = PanicRestore::install();
+    assert!(std::panic::catch_unwind(|| panic!("stdout boom")).is_err());
+    assert_eq!(prev_calls.load(Ordering::SeqCst), 5);
+    drop(stdout_guard);
 }

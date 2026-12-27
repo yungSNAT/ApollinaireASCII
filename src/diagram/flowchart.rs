@@ -69,7 +69,7 @@ use std::collections::HashMap;
 /// # Ok::<(), String>(())
 /// ```
 pub fn flowchart(source: &str) -> Result<Frame> {
-    flowchart_fitted(source, None)
+    super::with_front_title(source, flowchart_fitted)
 }
 
 pub(super) fn flowchart_fitted(source: &str, max_width: Option<usize>) -> Result<Frame> {
@@ -611,7 +611,12 @@ fn metadata(c: &mut Cursor) -> Result<Option<String>> {
             "has a label holding a decimal code that names no character",
         ));
     }
-    super::decode(c.number, label).map(Some)
+    super::decode_unchecked(c.number, label).map(Some)
+}
+
+#[cfg(test)]
+pub(super) fn count_scan_step() {
+    tests::SCAN_STEPS.set(tests::SCAN_STEPS.get() + 1);
 }
 
 /// The offsets of the `;`s Mermaid 12.3.0's `/style.*:\S*#.*;/g` and `/classDef.*:\S*#.*;/g`
@@ -619,33 +624,7 @@ fn metadata(c: &mut Cursor) -> Result<Option<String>> {
 fn dropped(line: &str) -> Vec<usize> {
     #[cfg(test)]
     tests::DROPPED_CALLS.set(tests::DROPPED_CALLS.get() + 1);
-    let mut gone = Vec::new();
-    for word in ["style", "classDef"] {
-        let mut left = line.rmatch_indices(';').map(|(at, _)| at);
-        let Some(last) = left.find(|at| !gone.contains(at)) else {
-            break;
-        };
-        let matched = line.find(word).is_some_and(|at| {
-            let from = (at + word.len()).min(last);
-            // `:\S*#` in one pass: a `#` after a `:` with no white space between.
-            let mut colon = false;
-            line[from..last].chars().any(|c| {
-                #[cfg(test)]
-                tests::SCAN_STEPS.set(tests::SCAN_STEPS.get() + 1);
-                match c {
-                    ':' => colon = true,
-                    '#' => return colon,
-                    c if c.is_whitespace() => colon = false,
-                    _ => {}
-                }
-                false
-            })
-        });
-        if matched {
-            gone.push(last);
-        }
-    }
-    gone
+    super::dropped_semicolons(line)
 }
 
 /// Why Mermaid 12.3.0 draws `text` as an icon (`/(fa[bklrs]?):fa-([\w-]+)/g`) or maths
@@ -684,7 +663,7 @@ fn drawn(c: &Cursor, text: &str, from: usize) -> Result<Vec<String>> {
     }
     super::split_breaks(c.number, text)?
         .into_iter()
-        .map(|line| super::decode(c.number, line.trim()))
+        .map(|line| super::decode_unchecked(c.number, line.trim()))
         .collect()
 }
 
@@ -751,55 +730,53 @@ fn scalar(value: &str) -> std::result::Result<&str, String> {
     Ok(value)
 }
 
-/// Reads a double-quoted string at `c` (after optional spaces) followed by one of `closes`,
-/// consuming the closing mark when `consume` is true.
-fn read_quoted(
+/// Reads a label at `c` (after optional spaces) up to one of `closes`, dropping surrounding double
+/// quotes and consuming the closing mark when `consume` is true. Rejects Markdown strings when
+/// quoted, or also when unquoted if `reject_unquoted_markdown` is true.
+fn read_text(
     c: &mut Cursor,
     closes: &[&str],
     consume: bool,
+    reject_unquoted_markdown: bool,
     unclosed: impl Fn(&Cursor) -> String,
-) -> Result<Option<String>> {
+) -> Result<String> {
     c.skip_spaces();
-    if !c.eat("\"") {
-        return Ok(None);
-    }
-    let end = c.rest().find('"').ok_or_else(|| unclosed(c))?;
-    let inner = c.rest()[..end].to_string();
-    c.at += end + 1;
-    c.skip_spaces();
-    let close = closes
-        .iter()
-        .find(|close| c.rest().starts_with(**close))
-        .ok_or_else(|| unclosed(c))?;
-    if consume {
-        c.at += close.len();
-    }
-    if inner.starts_with('`') {
+    let (inner, quoted) = if c.eat("\"") {
+        let end = c.rest().find('"').ok_or_else(|| unclosed(c))?;
+        let inner = c.rest()[..end].to_string();
+        c.at += end + 1;
+        c.skip_spaces();
+        let close = closes
+            .iter()
+            .find(|close| c.rest().starts_with(**close))
+            .ok_or_else(|| unclosed(c))?;
+        if consume {
+            c.at += close.len();
+        }
+        (inner, true)
+    } else {
+        let (end, close) = closes
+            .iter()
+            .filter_map(|close| c.rest().find(close).map(|end| (end, close)))
+            .min()
+            .ok_or_else(|| unclosed(c))?;
+        let plain = c.rest()[..end].trim().to_string();
+        c.at += end + if consume { close.len() } else { 0 };
+        (plain, false)
+    };
+    if (quoted || reject_unquoted_markdown) && inner.starts_with('`') {
         return Err(c.error("Markdown strings are not supported"));
     }
-    Ok(Some(inner))
+    Ok(inner)
 }
 
 /// Text up to the first of `closes`, which is consumed; quotes around it are dropped.
 fn text(c: &mut Cursor, closes: &[&str], column: usize) -> Result<Vec<String>> {
     let unclosed = |c: &Cursor| c.error(&format!("the shape at column {column} is not closed"));
     let from = c.at;
-    let found = match read_quoted(c, closes, true, unclosed)? {
-        Some(quoted) => quoted,
-        None => {
-            let (end, close) = closes
-                .iter()
-                .filter_map(|close| c.rest().find(close).map(|end| (end, close)))
-                .min()
-                .ok_or_else(|| unclosed(c))?;
-            let plain = c.rest()[..end].trim().to_string();
-            c.at += end + close.len();
-            if plain.starts_with('`') {
-                return Err(c.error("Markdown strings are not supported"));
-            }
-            plain
-        }
-    };
+    let found = read_text(
+        c, closes, /* consume = */ true, /* reject_unquoted_markdown = */ true, unclosed,
+    )?;
     if found.contains('\t') {
         return Err(c.error("text holds a tab"));
     }
@@ -862,15 +839,13 @@ fn link(c: &mut Cursor) -> Result<(Vec<String>, bool, bool, usize)> {
         let pipe = c.at;
         let unclosed =
             |c: &Cursor| c.error(&format!("the link text at column {pipe} is not closed"));
-        let found = match read_quoted(c, &["|"], true, unclosed)? {
-            Some(quoted) => quoted,
-            None => {
-                let end = c.rest().find('|').ok_or_else(|| unclosed(c))?;
-                let plain = c.rest()[..end].trim().to_string();
-                c.at += end + 1;
-                plain
-            }
-        };
+        let found = read_text(
+            c,
+            &["|"],
+            /* consume = */ true,
+            /* reject_unquoted_markdown = */ false,
+            unclosed,
+        )?;
         if text.is_some() {
             return Err(c.error("a link has text twice"));
         }
@@ -903,15 +878,13 @@ fn text_link(c: &mut Cursor, kind: u8, column: usize) -> Result<(Option<String>,
         "--"
     };
     let unclosed = |c: &Cursor| c.error(&format!("the link text at column {column} is not closed"));
-    let text = match read_quoted(c, &[mark], false, unclosed)? {
-        Some(quoted) => quoted,
-        None => {
-            let end = c.rest().find(mark).ok_or_else(|| unclosed(c))?;
-            let plain = c.rest()[..end].trim().to_string();
-            c.at += end;
-            plain
-        }
-    };
+    let text = read_text(
+        c,
+        &[mark],
+        /* consume = */ false,
+        /* reject_unquoted_markdown = */ false,
+        unclosed,
+    )?;
     let (head, length) = if kind == b'.' {
         let dots = c.run(b'.');
         c.at += 1;

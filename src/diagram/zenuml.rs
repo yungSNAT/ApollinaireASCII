@@ -17,7 +17,7 @@ use crate::{Frame, Result};
 /// # Ok::<(), String>(())
 /// ```
 pub fn zenuml(source: &str) -> Result<Frame> {
-    zenuml_fitted(source, None)
+    super::with_front_title(source, zenuml_fitted)
 }
 
 pub(super) fn zenuml_fitted(source: &str, max_width: Option<usize>) -> Result<Frame> {

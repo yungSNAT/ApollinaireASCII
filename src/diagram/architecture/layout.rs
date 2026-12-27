@@ -1,7 +1,8 @@
 // Copyright 2026 Ryan Duguid
 // SPDX-License-Identifier: MIT
 
-//! Hierarchical grid layout and placement for Mermaid `architecture-beta` diagrams.
+//! Hierarchical grid layout and placement for Mermaid `architecture` (`architecture-beta`)
+//! diagrams.
 
 use super::super::grid::{
     BoxItem, GridEdge, GridScene, GridSpec, Rect, Stroke, checked_span, container_bounds,
@@ -340,20 +341,11 @@ fn layout_scope(scope: Option<usize>, ctx: &LayoutCtx<'_>) -> Result<ScopeLayout
     let header = scope
         .map(|g| ctx.wrapped_groups[g].clone())
         .unwrap_or_default();
-    if scope.is_none() {
-        return Ok(ScopeLayout {
-            members,
-            coords,
-            col_widths,
-            row_heights,
-            header,
-            children,
-            total_w: grid_w,
-            total_h: grid_h,
-        });
-    }
-
-    let (total_w, total_h) = container_bounds(grid_w, grid_h, &header, ctx.spec)?;
+    let (total_w, total_h) = if scope.is_none() {
+        (grid_w, grid_h)
+    } else {
+        container_bounds(grid_w, grid_h, &header, ctx.spec)?
+    };
     Ok(ScopeLayout {
         members,
         coords,

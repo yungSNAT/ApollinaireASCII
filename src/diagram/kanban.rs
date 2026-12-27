@@ -26,7 +26,7 @@ const COL_GAP: usize = 2;
 /// # Ok::<(), String>(())
 /// ```
 pub fn kanban(source: &str) -> Result<Frame> {
-    kanban_fitted(source, None)
+    super::with_front_title(source, kanban_fitted)
 }
 
 pub(super) fn kanban_fitted(source: &str, max_width: Option<usize>) -> Result<Frame> {
@@ -42,26 +42,14 @@ pub(super) fn kanban_fitted(source: &str, max_width: Option<usize>) -> Result<Fr
             if label.is_empty() {
                 return Err(format!("Line {number}: empty kanban entry"));
             }
-            match col_indent {
-                None => {
-                    col_indent = Some(indent);
-                    columns.push(Column {
-                        title: label,
-                        cards: Vec::new(),
-                    });
-                }
-                Some(base) if indent <= base => {
-                    col_indent = Some(indent);
-                    columns.push(Column {
-                        title: label,
-                        cards: Vec::new(),
-                    });
-                }
-                Some(_) => {
-                    if let Some(col) = columns.last_mut() {
-                        col.cards.push(label);
-                    }
-                }
+            if col_indent.is_none_or(|base| indent <= base) {
+                col_indent = Some(indent);
+                columns.push(Column {
+                    title: label,
+                    cards: Vec::new(),
+                });
+            } else if let Some(col) = columns.last_mut() {
+                col.cards.push(label);
             }
             Ok(())
         },
@@ -129,7 +117,9 @@ fn render_column(col: &Column, inner_w: usize) -> Vec<String> {
     }
     out.push(format!("+{}+", "=".repeat(inner_w + 2)));
     if col.cards.is_empty() {
-        out.push(format!("| {:<w$} |", "(empty)", w = inner_w));
+        for line in wrap_lines("(empty)", inner_w) {
+            out.push(format!("| {:<w$} |", line, w = inner_w));
+        }
     } else {
         for (idx, card) in col.cards.iter().enumerate() {
             if idx > 0 {
@@ -144,9 +134,8 @@ fn render_column(col: &Column, inner_w: usize) -> Vec<String> {
     out
 }
 
-fn draw(columns: &[Column], max_width: Option<usize>) -> Result<Frame> {
-    let limit = max_width.unwrap_or(DEFAULT_WIDTH).min(crate::MAX_WIDTH);
-    let max_inner = limit.saturating_sub(4).max(1);
+fn pack_kanban_rows(columns: &[Column], limit: usize) -> Vec<Vec<(usize, usize)>> {
+    let max_inner = limit - 4;
     let natural_widths: Vec<usize> = columns
         .iter()
         .map(|c| {
@@ -160,8 +149,6 @@ fn draw(columns: &[Column], max_width: Option<usize>) -> Result<Frame> {
             w.clamp(MIN_COL_INNER.min(max_inner), max_inner)
         })
         .collect();
-
-    // Group columns into rows that fit within `limit`.
     let mut rows: Vec<Vec<(usize, usize)>> = Vec::new();
     let mut cur: Vec<(usize, usize)> = Vec::new();
     let mut cur_w = 0usize;
@@ -186,6 +173,13 @@ fn draw(columns: &[Column], max_width: Option<usize>) -> Result<Frame> {
     if !cur.is_empty() {
         rows.push(cur);
     }
+    rows
+}
+
+fn draw(columns: &[Column], max_width: Option<usize>) -> Result<Frame> {
+    let cap = super::check_min_width(max_width, 5, "kanban diagram")?;
+    let limit = max_width.map_or(DEFAULT_WIDTH, |_| cap);
+    let rows = pack_kanban_rows(columns, limit);
 
     let mut lines: Vec<String> = Vec::new();
     for (row_idx, row) in rows.iter().enumerate() {
@@ -252,6 +246,20 @@ kanban
         let text = frame.text();
         assert!(text.contains("Alpha"));
         assert!(text.contains("Beta"));
+    }
+
+    #[test]
+    fn outdented_heading_starts_a_new_column() {
+        let src = "kanban\n    a[Alpha]\n      c1[First]\n  b[Beta]\n    c2[Second]";
+        let frame = kanban(src).expect("valid outdented kanban columns");
+        let text = frame.text();
+        let header = text
+            .lines()
+            .find(|l| l.contains("Alpha"))
+            .expect("Alpha column header");
+        assert!(header.contains("Beta"));
+        assert!(text.contains("First") && text.contains("Second"));
+        assert!(!text.contains("(empty)"));
     }
 
     #[test]

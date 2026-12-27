@@ -36,6 +36,7 @@ mod mermaid_journey;
 mod mermaid_labels;
 mod mermaid_layout;
 mod mermaid_mindmap;
+mod mermaid_narrow_width;
 mod mermaid_node_metadata;
 mod mermaid_node_metadata_refused;
 mod mermaid_pie;

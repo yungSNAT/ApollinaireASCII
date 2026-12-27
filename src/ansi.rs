@@ -14,6 +14,8 @@
 //! assert_eq!(art.text().lines().next(), Some(format!("+-+{}", " ".repeat(77)).as_str()));
 //! # Ok::<(), String>(())
 //! ```
+use std::sync::LazyLock;
+
 use crate::{Frame, MAX_HEIGHT, MAX_WIDTH, Result};
 
 mod binary;
@@ -59,6 +61,19 @@ const HIGH: &str = "ÇüéâäàåçêëèïîìÄÅÉæÆôöòûùÿÖÜ¢£¥
 /// The pictures CP437 draws for bytes 0x01 to 0x1F, then 0x7F.
 const PICTURES: &str = "☺☻♥♦♣♠•◘○◙♂♀♪♫☼►◄↕‼¶§▬↨↑↓→←∟↔▲▼⌂";
 
+// All non-ASCII CP437 glyphs lie below U+2700. Zero marks an unmapped character.
+const GLYPH_LIMIT: usize = 0x2700;
+static GLYPH_CODES: LazyLock<[u8; GLYPH_LIMIT]> = LazyLock::new(|| {
+    let mut codes = [0; GLYPH_LIMIT];
+    for (character, byte) in HIGH.chars().zip(0x80..=0xff) {
+        codes[character as usize] = byte;
+    }
+    for (character, index) in PICTURES.chars().zip((1..=31).chain([0x7f])) {
+        codes[character as usize] = GLYPHS[index];
+    }
+    codes
+});
+
 /// Decode art by its file name, in any case: a `.utf8.ans` name holds UTF-8 ANSI art as text0wnz
 /// saves it; `.xb`, `.adf`, `.idf` and `.tnd` hold XBIN, Artworx, iCE Draw and TundraDraw art;
 /// and the other names [`is_ansi_name`] accepts hold CP437, read with [`decode`].
@@ -96,10 +111,10 @@ pub fn read(name: &str, bytes: &[u8]) -> Result<Frame> {
     for (index, character) in text.char_indices() {
         cp437.push(if character.is_ascii() {
             character as u8
-        } else if let Some(position) = HIGH.chars().position(|c| c == character) {
-            0x80 + position as u8
-        } else if let Some(position) = PICTURES.chars().position(|c| c == character) {
-            GLYPHS[if position == 31 { 0x7f } else { position + 1 }]
+        } else if let Some(&byte) = GLYPH_CODES.get(character as usize)
+            && byte != 0
+        {
+            byte
         } else {
             return Err(format!(
                 "Byte {}: U+{:04X} has no CP437 glyph",

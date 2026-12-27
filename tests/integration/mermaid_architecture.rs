@@ -80,6 +80,20 @@ architecture-beta title Platform Topology
             .unwrap()
             .text()
     );
+    assert_eq!(
+        mermaid("architecture\n  service a[A]").unwrap().text(),
+        mermaid("architecture-beta\n  service a[A]").unwrap().text()
+    );
+    assert_eq!(
+        architecture("architecture\ttitle Plain\n  service a[A]")
+            .unwrap()
+            .text(),
+        architecture("architecture-beta title Plain\n  service a[A]")
+            .unwrap()
+            .text()
+    );
+    assert!(architecture("architecture2\n  service a").is_err());
+    assert!(architecture("architecture-alpha\n  service a").is_err());
 }
 
 #[test]

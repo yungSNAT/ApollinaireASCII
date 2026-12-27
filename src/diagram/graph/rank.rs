@@ -295,25 +295,66 @@ fn number_order(order: &[Vec<usize>], place: &mut [usize]) {
     }
 }
 
+fn fenwick_add(bit: &mut [usize], mut index: usize) {
+    while index < bit.len() {
+        bit[index] += 1;
+        let parent = index + index.isolate_lowest_one();
+        debug_assert!(parent > index);
+        index = parent;
+    }
+}
+
+fn fenwick_sum(bit: &[usize], mut index: usize) -> usize {
+    let mut sum = 0;
+    while index != 0 {
+        sum += bit[index];
+        let prefix = index - index.isolate_lowest_one();
+        debug_assert!(prefix < index);
+        index = prefix;
+    }
+    sum
+}
+
+fn channel_crossings(ends: &mut [(usize, usize)], bit: &mut Vec<usize>) -> usize {
+    ends.sort_unstable_by_key(|&(upper, _)| upper);
+    let mut max_lower = 0;
+    for &(_, lower) in &*ends {
+        max_lower = max_lower.max(lower);
+    }
+    bit.clear();
+    bit.resize(max_lower + 2, 0);
+    let mut crossed = 0usize;
+    let mut inserted = 0usize;
+    for group in ends.chunk_by(|a, b| a.0 == b.0) {
+        // Query before inserting so edges sharing a source never cross each other.
+        for &(_, lower) in group {
+            crossed += inserted - fenwick_sum(bit, lower + 1);
+        }
+        for &(_, lower) in group {
+            fenwick_add(bit, lower + 1);
+        }
+        inserted += group.len();
+    }
+    crossed
+}
+
 fn count_crossings(channels: &[Vec<usize>], hops: &[Hop], place: &[usize]) -> usize {
-    channels
-        .iter()
-        .map(|channel| {
-            let ends: Vec<(usize, usize)> = channel
+    let mut ends = Vec::new();
+    let mut bit = Vec::new();
+    let mut total = 0;
+    for channel in channels {
+        if channel.len() < 2 {
+            continue;
+        }
+        ends.clear();
+        ends.extend(
+            channel
                 .iter()
-                .map(|&h| (place[hops[h].upper], place[hops[h].lower]))
-                .collect();
-            let mut crossed = 0;
-            for (i, a) in ends.iter().enumerate() {
-                for b in &ends[i + 1..] {
-                    if (a.0 < b.0 && a.1 > b.1) || (a.0 > b.0 && a.1 < b.1) {
-                        crossed += 1;
-                    }
-                }
-            }
-            crossed
-        })
-        .sum()
+                .map(|&h| (place[hops[h].upper], place[hops[h].lower])),
+        );
+        total += channel_crossings(&mut ends, &mut bit);
+    }
+    total
 }
 
 pub(super) fn order_ranks(
@@ -439,6 +480,168 @@ pub(super) fn place_slots(
                 slots[slot].minor = minor;
                 end = minor + slots[slot].size;
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn naive_crossings(channels: &[Vec<usize>], hops: &[Hop], place: &[usize]) -> usize {
+        channels
+            .iter()
+            .map(|channel| {
+                let ends: Vec<(usize, usize)> = channel
+                    .iter()
+                    .map(|&h| (place[hops[h].upper], place[hops[h].lower]))
+                    .collect();
+                let mut crossed = 0;
+                for (i, a) in ends.iter().enumerate() {
+                    for b in &ends[i + 1..] {
+                        if (a.0 < b.0 && a.1 > b.1) || (a.0 > b.0 && a.1 < b.1) {
+                            crossed += 1;
+                        }
+                    }
+                }
+                crossed
+            })
+            .sum()
+    }
+
+    fn make_graph(edges: &[(usize, usize)]) -> (Vec<usize>, Vec<Hop>, Vec<usize>) {
+        let max_node = edges
+            .iter()
+            .flat_map(|&(u, l)| [u, l])
+            .max()
+            .map_or(0, |m| m + 1);
+        let hops: Vec<Hop> = edges
+            .iter()
+            .map(|&(upper, lower)| Hop {
+                upper,
+                lower,
+                exit: 0,
+                entry: 0,
+            })
+            .collect();
+        let channel: Vec<usize> = (0..hops.len()).collect();
+        let place: Vec<usize> = (0..max_node).collect();
+        (channel, hops, place)
+    }
+
+    #[test]
+    fn count_crossings_handles_empty_single_stars_duplicates_and_boundaries() {
+        assert_eq!(count_crossings(&[], &[], &[]), 0);
+        assert_eq!(count_crossings(&[vec![]], &[], &[]), 0);
+
+        let (ch, hops, place) = make_graph(&[(0, 1)]);
+        assert_eq!(count_crossings(&[ch], &hops, &place), 0);
+
+        // Two crossing edges (also kills `len < 2` -> `len <= 2` and `max_lower + 2` -> `+ 1`).
+        let (ch, hops, place) = make_graph(&[(0, 5), (1, 0)]);
+        assert_eq!(count_crossings(&[ch], &hops, &place), 1);
+
+        // Shared-upper star with descending lowers must not cross (kills missing group batching).
+        let (ch, hops, place) = make_graph(&[(0, 4), (0, 3), (0, 1), (0, 0)]);
+        assert_eq!(count_crossings(&[ch], &hops, &place), 0);
+
+        // Shared-lower star must not cross (kills `lower + 1` -> `lower` off-by-one).
+        let (ch, hops, place) = make_graph(&[(0, 2), (1, 2), (3, 2)]);
+        assert_eq!(count_crossings(&[ch], &hops, &place), 0);
+
+        // Duplicate/parallel edges keep multiplicity when crossing another edge.
+        let (ch, hops, place) = make_graph(&[(0, 3), (0, 3), (1, 1), (1, 1), (2, 0)]);
+        let expected = naive_crossings(std::slice::from_ref(&ch), &hops, &place);
+        assert_eq!(expected, 8);
+        assert_eq!(count_crossings(&[ch], &hops, &place), expected);
+    }
+
+    #[test]
+    fn count_crossings_matches_complete_bipartite_formula_and_resets_between_channels() {
+        let m = 7usize;
+        let n = 9usize;
+        let mut edges = Vec::new();
+        for u in 0..m {
+            for l in 0..n {
+                edges.push((u, l));
+            }
+        }
+        let (ch, hops, place) = make_graph(&edges);
+        let expected = (m * (m - 1) / 2) * (n * (n - 1) / 2);
+        assert_eq!(count_crossings(&[ch], &hops, &place), expected);
+
+        // Second channel is smaller than the first to prove BIT state resets cleanly.
+        let hops = vec![
+            Hop {
+                upper: 0,
+                lower: 12,
+                exit: 0,
+                entry: 0,
+            },
+            Hop {
+                upper: 1,
+                lower: 0,
+                exit: 0,
+                entry: 0,
+            },
+            Hop {
+                upper: 0,
+                lower: 1,
+                exit: 0,
+                entry: 0,
+            },
+            Hop {
+                upper: 0,
+                lower: 2,
+                exit: 0,
+                entry: 0,
+            },
+            Hop {
+                upper: 2,
+                lower: 0,
+                exit: 0,
+                entry: 0,
+            },
+        ];
+        let place: Vec<usize> = (0..13).collect();
+        let channels = vec![vec![0, 1], vec![2], vec![3, 4], vec![]];
+        assert_eq!(
+            count_crossings(&channels, &hops, &place),
+            naive_crossings(&channels, &hops, &place)
+        );
+        assert_eq!(count_crossings(&channels, &hops, &place), 2);
+    }
+
+    #[test]
+    fn count_crossings_matches_naive_across_random_multichannel_graphs() {
+        let mut seed = 0x51a7_c0de_9e37_79b9u64;
+        let mut next = || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed as usize
+        };
+        for _ in 0..64 {
+            let nodes = 2 + next() % 30;
+            let place: Vec<usize> = (0..nodes).map(|_| next() % (nodes + 5)).collect();
+            let channel_count = 1 + next() % 5;
+            let mut hops = Vec::new();
+            let mut channels = vec![Vec::new(); channel_count];
+            for ch in &mut channels {
+                let edge_count = next() % 28;
+                for _ in 0..edge_count {
+                    ch.push(hops.len());
+                    hops.push(Hop {
+                        upper: next() % nodes,
+                        lower: next() % nodes,
+                        exit: 0,
+                        entry: 0,
+                    });
+                }
+            }
+            let got = count_crossings(&channels, &hops, &place);
+            let want = naive_crossings(&channels, &hops, &place);
+            assert_eq!(got, want, "crossing count diverged from naive reference");
         }
     }
 }

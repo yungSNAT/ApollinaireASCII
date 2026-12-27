@@ -30,7 +30,7 @@ const MAX_NESTING: usize = 64;
 /// # Ok::<(), String>(())
 /// ```
 pub fn block(source: &str) -> Result<Frame> {
-    block_fitted(source, None)
+    super::with_front_title(source, block_fitted)
 }
 
 pub(super) fn block_fitted(source: &str, max_width: Option<usize>) -> Result<Frame> {

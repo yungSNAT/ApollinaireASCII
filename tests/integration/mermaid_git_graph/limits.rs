@@ -44,6 +44,15 @@ fn git_graph_bounds_inputs_counts_and_total_height() {
         git_graph(&format!("gitGraph\n{}", "commit\n".repeat(256))).unwrap_err(),
         "The Git graph needs 258 rows; a drawing has at most 256"
     );
+    let mut exact = String::from("gitGraph\n");
+    for i in 0..16 {
+        exact.push_str(&format!("commit id: \"{i:02}{}\"\n", "x".repeat(62)));
+    }
+    exact.push_str("commit id: \"end\"\n");
+    assert_eq!(
+        mermaid_with_max_width(&exact, 7).unwrap_err(),
+        "The Git graph needs 260 rows; a drawing has at most 256"
+    );
     let mut source = String::from("gitGraph\n");
     for i in 0..10 {
         source.push_str(&format!("commit id: \"{i}{}\"\n", "x".repeat(200)));

@@ -3,7 +3,7 @@
 
 //! Line scanner, directive/comment stripping, cursor and entity decoding shared by grid diagrams.
 
-use super::super::{case_sensitive_accessibility, decode};
+use super::super::{case_sensitive_accessibility, decode, decode_span};
 use crate::Result;
 
 #[derive(Default)]
@@ -80,7 +80,11 @@ impl MermaidScanner {
 }
 
 pub(in super::super) fn decode_text(number: usize, raw: &str) -> Result<String> {
-    let text = decode(number, raw)?;
+    decode_text_span(number, raw, raw)
+}
+
+pub(in super::super) fn decode_text_span(number: usize, raw: &str, source: &str) -> Result<String> {
+    let text = decode_span(number, raw, source)?;
     if text.contains('\t') {
         return Err(format!("Line {number}: text holds a tab"));
     }

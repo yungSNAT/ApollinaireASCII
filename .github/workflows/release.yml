@@ -372,3 +372,40 @@ jobs:
       - run: cargo publish --locked --no-verify --manifest-path apollinaire-ratatui/Cargo.toml
         env:
           CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+
+  # npm trusted publishing: the package's trusted publisher on npm names this workflow file, no
+  # token is stored and npm adds the provenance. It publishes the tarball that checks.yml built and
+  # tested for the tagged commit, so no build code runs where the token can be minted. npm accepts a
+  # trusted publisher only for a package it already holds, so nothing is published until the first
+  # version is there.
+  npm:
+    needs: publish
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: npm
+    permissions:
+      actions: read # Find and download the tarball from the checks.yml run.
+      contents: read
+      # nosemgrep: codacy.yaml.security.hard-coded-tokens -- a GitHub permission scope for trusted publishing, not a token
+      id-token: write
+    steps:
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+      - name: Download the tested package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/checks.yml/runs?branch=master&event=push&status=success&head_sha=$GITHUB_SHA" --jq '.workflow_runs[0].id')
+          gh run download "$run" --repo "$GITHUB_REPOSITORY" --name npm-package --dir package
+      - name: Publish the package to npm
+        run: |
+          status=$(curl --silent --show-error --retry 3 --output /dev/null --write-out '%{http_code}' https://registry.npmjs.org/apollinaire-ascii)
+          if [ "$status" = 404 ]; then
+            echo "::notice::npm has no apollinaire-ascii yet, so the package was not published."
+            exit 0
+          fi
+          npm publish "./package/apollinaire-ascii-${GITHUB_REF_NAME#v}.tgz" --access public

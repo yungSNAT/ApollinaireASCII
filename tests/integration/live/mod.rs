@@ -3,8 +3,6 @@
 
 //! An agent's client on stdio and a stand-in for the browser editor on the loopback WebSocket,
 //! shared by the `mcp --live` tests.
-// Each test file uses only some of these.
-#![allow(dead_code)]
 
 use serde_json::{Value, json};
 use std::{

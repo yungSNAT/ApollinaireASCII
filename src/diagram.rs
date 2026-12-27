@@ -32,6 +32,7 @@ mod cynefin;
 mod er;
 mod eventmodeling;
 mod flowchart;
+mod front_matter;
 mod gantt;
 mod git_graph;
 mod graph;
@@ -110,7 +111,7 @@ pub use zenuml::zenuml;
 /// [`railroad`] syntax diagram or [`zenuml`] sequence diagram, chosen by its first statement:
 /// `flowchart` or `graph`, `sequenceDiagram`, `stateDiagram-v2` (or `stateDiagram`),
 /// `classDiagram`, `erDiagram`, `gantt`, `pie`, `gitGraph`, `timeline`, `journey`, `mindmap`,
-/// `block` (or `block-beta`), `architecture-beta`, `quadrantChart`, `xychart-beta` (or `xychart`),
+/// `block` (or `block-beta`), `architecture-beta` (or `architecture`), `quadrantChart`, `xychart-beta` (or `xychart`),
 /// `kanban`, `treemap-beta` (or `treemap`), `packet-beta` (or `packet`), `treeView-beta` (or
 /// `treeView`), `sankey-beta` (or `sankey`), `info`, `radar-beta` (or `radar`),
 /// `requirementDiagram`, `ishikawa-beta` (or `ishikawa`), `venn-beta` (or `venn`),
@@ -166,7 +167,7 @@ pub struct BestEffort {
 }
 
 /// Opt-in best-effort streaming prefix renderer: tries strict [`mermaid_fitted`] first,
-/// then trims trailing incomplete lines (up to 256 steps) until the longest valid prefix
+/// then trims trailing incomplete lines (up to 64 steps) until the longest valid prefix
 /// renders, returning structured [`ParseWarning`] diagnostics.
 pub fn mermaid_best_effort(source: &str, max_width: Option<usize>) -> Result<BestEffort> {
     match mermaid_fitted(source, max_width) {
@@ -291,18 +292,22 @@ fn error_line_number(err: &str) -> Option<usize> {
     digits.trim().parse().ok()
 }
 
-pub(super) fn clip_lines(lines: &mut [String], max_width: Option<usize>) {
-    let cap = max_width.unwrap_or(crate::MAX_WIDTH).min(crate::MAX_WIDTH);
-    for line in lines {
-        if line.chars().count() > cap {
-            *line = line.chars().take(cap).collect();
-        }
-    }
+pub(super) fn push_wrapped(lines: &mut Vec<String>, text: &str, width: usize) {
+    lines.extend(graph::wrap_lines(text, width.max(1)));
 }
 
-pub(super) fn clip_cell(text: &str, width: usize) -> String {
-    let clipped: String = text.chars().take(width).collect();
-    format!("{clipped:<width$}")
+pub(super) fn check_min_width(
+    max_width: Option<usize>,
+    min_width: usize,
+    kind: &str,
+) -> Result<usize> {
+    let cap = max_width.unwrap_or(crate::MAX_WIDTH).min(crate::MAX_WIDTH);
+    if cap < min_width {
+        return Err(format!(
+            "The {kind} needs a --max-width of at least {min_width} columns"
+        ));
+    }
+    Ok(cap)
 }
 
 /// Trim a statement and strip any trailing `%%` comment outside quotes.
@@ -352,24 +357,37 @@ pub(super) fn prepend_title(
     let Some(title) = title else {
         return Ok(frame);
     };
-    let mut lines = vec![title.to_string()];
+    let cap = max_width.unwrap_or(crate::MAX_WIDTH).min(crate::MAX_WIDTH);
+    let mut lines = Vec::new();
+    push_wrapped(&mut lines, title, cap);
     lines.extend(frame.text().lines().map(str::to_string));
     lines_to_frame(lines, max_width, kind)
 }
 
 pub(super) fn lines_to_frame(
-    mut lines: Vec<String>,
+    lines: Vec<String>,
     max_width: Option<usize>,
     kind: &str,
 ) -> Result<crate::Frame> {
-    clip_lines(&mut lines, max_width);
+    let cap = max_width.unwrap_or(crate::MAX_WIDTH).min(crate::MAX_WIDTH);
+    let width = lines.iter().map(|l| l.chars().count()).max().unwrap_or(0);
+    if width > cap {
+        if width > crate::MAX_WIDTH {
+            return Err(format!(
+                "The {kind} exceeds the {}-column limit",
+                crate::MAX_WIDTH
+            ));
+        }
+        return Err(format!(
+            "The {kind} needs a --max-width of at least {width} columns"
+        ));
+    }
     if lines.len() > crate::MAX_HEIGHT {
         return Err(format!(
             "The {kind} exceeds the {}-row limit",
             crate::MAX_HEIGHT
         ));
     }
-    let width = lines.iter().map(|l| l.chars().count()).max().unwrap_or(0);
     let mut canvas = Canvas::new(width, lines.len())?;
     for (y, line) in lines.iter().enumerate() {
         let row = i32::try_from(y).map_err(|_| format!("{kind} row index overflow"))?;
@@ -438,7 +456,11 @@ pub(super) fn parse_kind_lines(
             return Err(format!("Line {number}: expected {}", headers.join(" or ")));
         }
         let indent = line.len() - line.trim_start().len();
-        on_body(number, indent, trimmed)
+        if expand_tabs {
+            visit_line(number, line, &mut |n, l| on_body(n, indent, l.trim()))
+        } else {
+            on_body(number, indent, trimmed)
+        }
     })?;
     if !started {
         return Err(format!("A {kind} starts with {}", headers.join(" or ")));
@@ -520,7 +542,7 @@ const FAMILIES: &[(&str, &[&str], Render)] = &[
     ("journey", &["journey"], journey::journey_fitted),
     ("mindmap", &["mindmap"], mindmap::mindmap_fitted),
     ("block", &["block", "block-beta"], block::block_fitted),
-    ("architecture", &["architecture-beta"], architecture::architecture_fitted),
+    ("architecture", &["architecture-beta", "architecture"], architecture::architecture_fitted),
     ("quadrant", &["quadrantChart"], quadrant::quadrant_fitted),
     ("xychart", &["xychart-beta", "xychart"], xychart::xychart_fitted),
     ("kanban", &["kanban"], kanban::kanban_fitted),
@@ -557,6 +579,22 @@ pub fn mermaid_families() -> impl Iterator<Item = (&'static str, &'static [&'sta
 
 const KINDS: &str = "a Mermaid diagram starts with flowchart, graph, sequenceDiagram, stateDiagram-v2, classDiagram, erDiagram, gantt, pie, gitGraph, timeline, journey, mindmap, block, architecture-beta, quadrantChart, xychart-beta, kanban, treemap-beta, packet-beta, treeView-beta, sankey-beta, info, radar-beta, requirementDiagram, ishikawa-beta, venn-beta, cynefin-beta, wardley-beta, C4Context, usecase-beta, eventmodeling, swimlane-beta, agentflow, railroad-beta or zenuml";
 
+pub(super) fn with_front_title(source: &str, render: Render) -> Result<crate::Frame> {
+    let frame = render(source, None)?;
+    let mut front_title = None;
+    let _ = mermaid_lines_with(
+        source,
+        |_, path, value| {
+            if path == ["title"] {
+                front_title = Some(value);
+            }
+            Ok(())
+        },
+        |_, _| Ok(()),
+    );
+    prepend_title(frame, front_title, None, "diagram")
+}
+
 pub(crate) fn mermaid_fitted(source: &str, max_width: Option<usize>) -> Result<crate::Frame> {
     if let Some(limit) = max_width {
         graph::check_max_width(limit)?;
@@ -564,63 +602,73 @@ pub(crate) fn mermaid_fitted(source: &str, max_width: Option<usize>) -> Result<c
     // A bad byte, unclosed front matter or a code fence that is unclosed, tagged otherwise or
     // followed by text is reported before the diagram type. The type is read from the first
     // statement; one that is a timeline comment defers to the next statement that is not.
-    let (mut first, mut after_comment, mut directive_line) = (None, None, None::<usize>);
-    mermaid_lines(source, |number, text| {
-        let mut line = text.trim();
-        loop {
-            if directive_line.is_some() {
-                if let Some(end) = line.find("}%%") {
-                    line = line[end + 3..].trim();
-                    directive_line = None;
-                    continue;
+    let (mut first, mut after_comment, mut directive_line, mut front_title) =
+        (None, None, None::<usize>, None);
+    mermaid_lines_with(
+        source,
+        |_, path, value| {
+            if path == ["title"] {
+                front_title = Some(value);
+            }
+            Ok(())
+        },
+        |number, text| {
+            let mut line = text.trim();
+            loop {
+                if directive_line.is_some() {
+                    if let Some(end) = line.find("}%%") {
+                        line = line[end + 3..].trim();
+                        directive_line = None;
+                        continue;
+                    }
+                    return Ok(());
                 }
+                if line.starts_with("%%{") {
+                    if let Some(end) = line[3..].find("}%%") {
+                        line = line[end + 6..].trim();
+                        continue;
+                    }
+                    directive_line = Some(number);
+                    return Ok(());
+                }
+                break;
+            }
+            if line.is_empty() || line.starts_with("%%") {
                 return Ok(());
             }
-            if line.starts_with("%%{") {
-                if let Some(end) = line[3..].find("}%%") {
-                    line = line[end + 6..].trim();
-                    continue;
+            match first {
+                None => first = Some((number, line)),
+                Some((_, head)) if after_comment.is_none() && timeline::comment(head) => {
+                    if !timeline::comment(line) {
+                        after_comment = Some(line);
+                    }
                 }
-                directive_line = Some(number);
-                return Ok(());
+                Some(_) => {}
             }
-            break;
-        }
-        if line.is_empty() || line.starts_with("%%") {
-            return Ok(());
-        }
-        match first {
-            None => first = Some((number, line)),
-            Some((_, head)) if after_comment.is_none() && timeline::comment(head) => {
-                if !timeline::comment(line) {
-                    after_comment = Some(line);
-                }
-            }
-            Some(_) => {}
-        }
-        Ok(())
-    })?;
+            Ok(())
+        },
+    )?;
     if let Some(open) = directive_line {
         return Err(format!("Line {open}: unclosed directive `%%{{`"));
     }
     let Some((number, line)) = first else {
         return Err(format!("The text is empty: {KINDS}"));
     };
-    if timeline::comment(line) && after_comment.is_some_and(timeline::header) {
-        return timeline::timeline_fitted(source, max_width);
-    }
-    let word = line.split([' ', '\t', ';']).next().unwrap_or_default();
-    if let Some((_, _, render)) = FAMILIES.iter().find(|(_, words, _)| words.contains(&word)) {
-        return render(source, max_width);
-    }
-    if timeline::header(line) {
-        return timeline::timeline_fitted(source, max_width);
-    }
-    // Another diagram type is named as such; anything else gets the flowchart's own error.
-    if word.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') {
-        return Err(format!("Line {number}: {KINDS}"));
-    }
-    flowchart::flowchart_fitted(source, max_width)
+    let frame = if timeline::comment(line) && after_comment.is_some_and(timeline::header) {
+        timeline::timeline_fitted(source, max_width)?
+    } else {
+        let word = line.split([' ', '\t', ';']).next().unwrap_or_default();
+        if let Some((_, _, render)) = FAMILIES.iter().find(|(_, words, _)| words.contains(&word)) {
+            render(source, max_width)?
+        } else if timeline::header(line) {
+            timeline::timeline_fitted(source, max_width)?
+        } else if word.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') {
+            return Err(format!("Line {number}: {KINDS}"));
+        } else {
+            flowchart::flowchart_fitted(source, max_width)?
+        }
+    };
+    prepend_title(frame, front_title, max_width, "diagram")
 }
 
 /// Split a Mermaid line at each `;` outside double quotes and `#entity;` codes.
@@ -719,6 +767,10 @@ fn entity_length(text: &str) -> Option<usize> {
 /// drawing is ASCII, one column a character.
 /// Strip optional surrounding single or double quotes, trim, and decode Mermaid entities.
 pub(super) fn clean_quoted(number: usize, raw: &str) -> Result<String> {
+    clean_quoted_span(number, raw, raw)
+}
+
+pub(super) fn clean_quoted_span(number: usize, raw: &str, source: &str) -> Result<String> {
     let trimmed = raw.trim();
     let unquoted = trimmed
         .strip_prefix('"')
@@ -729,11 +781,147 @@ pub(super) fn clean_quoted(number: usize, raw: &str) -> Result<String> {
                 .and_then(|s| s.strip_suffix('\''))
         })
         .unwrap_or(trimmed);
-    decode(number, unquoted)
+    let source = if std::ptr::eq(raw, source) {
+        unquoted
+    } else {
+        source
+    };
+    decode_span(number, unquoted, source)
 }
 
 fn decode(number: usize, text: &str) -> Result<String> {
+    decode_span(number, text, text)
+}
+
+pub(super) fn decode_span(number: usize, text: &str, source: &str) -> Result<String> {
+    CURRENT_LINE.with(|cell| {
+        let borrow = cell.borrow();
+        let dropped = borrow.as_ref().is_some_and(|ctx| {
+            ctx.number == number
+                && source
+                    .as_ptr()
+                    .addr()
+                    .checked_sub(ctx.start)
+                    .is_some_and(|base| {
+                        ctx.raw.len().checked_sub(base).is_some_and(|rem| {
+                            source.len() <= rem
+                                && ctx
+                                    .dropped()
+                                    .iter()
+                                    .any(|at| (base..base + source.len()).contains(at))
+                        })
+                    })
+        });
+        if dropped {
+            return match first_hex_entity(text) {
+                Some(code) => Err(format!(
+                    "Line {number}: write {code} in decimal; Mermaid draws no hexadecimal code as its character"
+                )),
+                None => Err(format!(
+                    "Line {number}: Mermaid's style or classDef rewrite drops the ; in this text; end the line with ;"
+                )),
+            };
+        }
+        decode_entities(text).map_err(|error| format!("Line {number}: {error}"))
+    })
+}
+
+pub(super) fn decode_unchecked(number: usize, text: &str) -> Result<String> {
     decode_entities(text).map_err(|error| format!("Line {number}: {error}"))
+}
+
+fn is_hex_entity_name(name: &str) -> bool {
+    name.len() > 1
+        && name.starts_with(['x', 'X'])
+        && name[1..].bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+fn first_hex_entity(text: &str) -> Option<&str> {
+    let mut rest = text;
+    while let Some(at) = rest.find('#') {
+        rest = &rest[at..];
+        let length = entity_length(rest).unwrap_or(1);
+        let code = &rest[..length];
+        let name = code.get(1..length - 1).unwrap_or("");
+        if is_hex_entity_name(name) {
+            return Some(code);
+        }
+        rest = &rest[length..];
+    }
+    None
+}
+
+/// The offsets of the `;`s Mermaid 12.3.0's `/style.*:\S*#.*;/g` and `/classDef.*:\S*#.*;/g`
+/// drop from `line`, in turn: each that matches drops the last `;` left.
+pub(super) fn dropped_semicolons(line: &str) -> Vec<usize> {
+    let mut gone = Vec::new();
+    for word in ["style", "classDef"] {
+        let mut left = line.rmatch_indices(';').map(|(at, _)| at);
+        let Some(last) = left.find(|at| !gone.contains(at)) else {
+            break;
+        };
+        let matched = line.find(word).is_some_and(|at| {
+            let from = (at + word.len()).min(last);
+            // `:\S*#` in one pass: a `#` after a `:` with no white space between.
+            let mut colon = false;
+            line[from..last].chars().any(|c| {
+                #[cfg(test)]
+                flowchart::count_scan_step();
+                match c {
+                    ':' => colon = true,
+                    '#' => return colon,
+                    c if c.is_whitespace() => colon = false,
+                    _ => {}
+                }
+                false
+            })
+        });
+        if matched {
+            gone.push(last);
+        }
+    }
+    gone
+}
+
+struct LineDrop {
+    number: usize,
+    start: usize,
+    raw: String,
+    dropped: std::cell::OnceCell<Vec<usize>>,
+}
+
+impl LineDrop {
+    fn dropped(&self) -> &[usize] {
+        self.dropped.get_or_init(|| dropped_semicolons(&self.raw))
+    }
+}
+
+std::thread_local! {
+    static CURRENT_LINE: std::cell::RefCell<Option<LineDrop>> = const { std::cell::RefCell::new(None) };
+}
+
+struct LineGuard(Option<LineDrop>);
+
+impl Drop for LineGuard {
+    fn drop(&mut self) {
+        CURRENT_LINE.with(|cell| *cell.borrow_mut() = self.0.take());
+    }
+}
+
+pub(super) fn visit_line<'a>(
+    number: usize,
+    text: &'a str,
+    statement: &mut impl FnMut(usize, &'a str) -> Result<()>,
+) -> Result<()> {
+    let drop_ctx = text.contains(';').then(|| LineDrop {
+        number,
+        start: text.as_ptr().addr(),
+        raw: text.to_owned(),
+        dropped: std::cell::OnceCell::new(),
+    });
+    let prev = CURRENT_LINE.with(|cell| std::mem::replace(&mut *cell.borrow_mut(), drop_ctx));
+    let _guard = LineGuard(prev);
+    statement(number, text)
 }
 
 fn decode_entities(text: &str) -> Result<String> {
@@ -745,9 +933,7 @@ fn decode_entities(text: &str) -> Result<String> {
         let length = entity_length(rest).unwrap_or(1);
         let code = &rest[..length];
         let name = code.get(1..length - 1).unwrap_or("");
-        let hexadecimal = name.len() > 1
-            && name.starts_with(['x', 'X'])
-            && name[1..].bytes().all(|b| b.is_ascii_hexdigit());
+        let hexadecimal = is_hex_entity_name(name);
         let character = if name.is_empty() {
             None
         } else if hexadecimal {
@@ -830,9 +1016,10 @@ fn case_sensitive_accessibility(text: &str) -> Option<bool> {
 
 /// Each line of Mermaid text with its number, inside one optional outer Markdown code fence
 /// (```` ``` ```` or `~~~`, untagged or `mermaid`) that opens on the first line with text.
-/// The diagram may open with YAML front matter, as [`front_matter`] reads it; blank lines before
-/// it are read past, as Mermaid's page loader trims them. Nothing in it is drawn, so its settings
-/// are read past, as `%%{init}%%` directives are, and a `title` there is refused.
+/// The diagram may open with YAML front matter, as [`front_matter::front_matter`] reads it; blank
+/// lines before it are read past, as Mermaid's page loader trims them. Unused settings are read
+/// past, as `%%{init}%%` directives are, whilst a valid top-level `title` is passed to the caller
+/// and drawn above the diagram.
 /// A byte outside printable ASCII, other than a tab, is refused with its line and column, except
 /// in front matter. Lines are read one at a time, so no copy of a long input is made.
 fn mermaid_lines<'a>(
@@ -868,16 +1055,16 @@ fn mermaid_lines_with<'a>(
     }
     if let Some((number, indent)) = raw
         .peek()
-        .and_then(|&(number, text)| Some((number, front_matter_indent(text)?)))
+        .and_then(|&(number, text)| Some((number, front_matter::front_matter_indent(text)?)))
     {
         raw.next();
-        front_matter(number, indent, &mut raw, &mut setting)?;
+        front_matter::front_matter(number, indent, &mut raw, &mut setting)?;
     }
     let mut lines = raw.map(|(number, text)| ascii_line(number, text));
     let Some((mark, opened)) = opened else {
         for line in lines {
             let (number, text) = line?;
-            statement(number, text)?;
+            visit_line(number, text, &mut statement)?;
         }
         return Ok(());
     };
@@ -893,7 +1080,7 @@ fn mermaid_lines_with<'a>(
             }
             return Ok(());
         }
-        statement(number, text)?;
+        visit_line(number, text, &mut statement)?;
     }
     Err(format!(
         "The code block opened on line {opened} is not closed"
@@ -938,348 +1125,6 @@ fn skip_blank<'a>(
         lines.next();
     }
     Ok(())
-}
-
-/// The indent of a line that opens front matter (`---` after spaces or tabs, then only
-/// whitespace), or `None`.
-fn front_matter_indent(line: &str) -> Option<&str> {
-    let rest = line.trim_start_matches([' ', '\t']);
-    (rest.trim_end() == "---").then(|| &line[..line.len() - rest.len()])
-}
-
-/// Read front matter opened on line `opened`, as Mermaid 12.3.0's `matchFrontMatter` does
-/// (`diagram-api/regexes.ts`). A closing line has the opening's indent, `---` and only
-/// whitespace, and a line after it. The opening runs on over the blank lines after it whilst a
-/// closing line stays at least 2 lines further on; the body is the lines after that, up to the
-/// first closing line past its first line.
-///
-/// The body is YAML, which Mermaid dedents by the opening's indent and reads with js-yaml's
-/// `JSON_SCHEMA`. This reader accepts only the grammar below, which js-yaml reads the same way,
-/// and refuses the front matter at the first line outside it, naming the line:
-/// - Every line holds only printable characters: no tab or other control character, and none of
-///   U+0085, U+2028, U+2029, U+FEFF, U+FFFE and U+FFFF; and no `="` and `"` after a `<` before
-///   a letter, digit or `_` and before the next `>`, over lines, since Mermaid's `cleanupText`
-///   rewrites the quotes in such a tag first.
-/// - A line is blank, a comment (`#` after any spaces), `---` unindented as the body's first
-///   line (a document start), or `key:` or `key: value` after spaces, each with at most a comment
-///   (` #` onwards) after it.
-/// - A key is ASCII letters, digits, `_` and `-`, starting with a letter or `_`, and not a
-///   null or boolean word (below), then `:` and a space or the line end.
-/// - A value is one line: a plain scalar, which starts with none of `- ? : , [ ] { } # & * ! |
-///   > ' " % @` and backtick, and holds no `: ` and does not end in `:`; or a scalar in single or
-///   double quotes, closed on the line, with no quote of its kind or `\` inside.
-/// - Or a value is a block scalar, read past as text: `|` or `>`, then at most one chomping
-///   indicator (`-` or `+`) and one indentation indicator (1 to 9) in either order, and at most
-///   a comment. Its text is the blank lines after it and the lines at least as deep as its first
-///   line deeper than the key, or as the key's indent plus the indentation indicator; the first
-///   other line ends it. A blank line before the text with more spaces than the text's indent
-///   is refused, since js-yaml takes those spaces as the indent.
-/// - Or, after `key:` with no value, a plain scalar over several lines, read past as text: the
-///   next line that is not blank or a comment is deeper than the key and is not `key:` or
-///   `key: value`, and it and each later line deeper than the key is a plain one-line value with
-///   no ` #`; blank lines inside are text, and the first other line ends it.
-/// - Mappings nest by indent, at most 3 deep: the line after `key:` opens its mapping when it
-///   is deeper, and the keys of one mapping share one indent and are not repeated.
-/// - A top-level `title` is refused, since it is not drawn. `config` > `gitGraph` >
-///   `mainBranchName` names the Git graph's main branch; it must be a quoted value or a plain
-///   one YAML types as text (not starting with a digit, `+` or `.`, and none of `~`, `null`,
-///   `Null`, `NULL`, `true`, `True`, `TRUE`, `false`, `False`, `FALSE`), in printable ASCII
-///   with no `#`, which could start an entity code. The key anywhere else is refused.
-///
-/// The rules on characters apply inside block and multi-line scalars too, and `mainBranchName`
-/// and a top-level `title` are refused as either. So quoted values over several lines, plain
-/// ones continuing a value on its key's line, flow values, tags, anchors, aliases, sequences,
-/// explicit, quoted and merge keys, tabs, repeated keys and document markers outside a block
-/// scalar's text (but for `...` in a plain one's) are refused, whatever they hold.
-/// Lines end in `\n`, `\r\n` or a lone `\r`, as [`mermaid_lines_with`] splits them.
-fn front_matter<'a, I: Iterator<Item = (usize, &'a str)> + Clone>(
-    opened: usize,
-    indent: &str,
-    lines: &mut std::iter::Peekable<I>,
-    setting: &mut impl FnMut(usize, &[&'a str], &'a str) -> Result<()>,
-) -> Result<()> {
-    let closes = |text: &str| {
-        text.strip_prefix(indent)
-            .is_some_and(|rest| rest.trim_end() == "---")
-    };
-    let not_closed = || format!("The front matter opened on line {opened} is not closed");
-    let mut scan = lines.clone();
-    let mut last = None;
-    while let Some((number, text)) = scan.next() {
-        if closes(text) && scan.peek().is_some() {
-            last = Some(number);
-        }
-    }
-    let last = last
-        .filter(|&last| last >= opened + 2)
-        .ok_or_else(not_closed)?;
-    while let Some(&(number, text)) = lines.peek() {
-        if !text.trim().is_empty() || number + 2 > last {
-            break;
-        }
-        lines.next();
-    }
-    // The keys above the current line, and each open mapping's indent and the keys read in it.
-    let mut keys: Vec<&str> = Vec::new();
-    let mut levels: Vec<(usize, Vec<&str>)> = Vec::new();
-    // A key just read with no value, which opens a mapping when the next line is deeper.
-    let mut opens = None;
-    // An open block scalar: its key's indent, its text's indent once known, and the most spaces
-    // on a blank line before its first line of text.
-    let mut block: Option<(usize, Option<usize>, usize)> = None;
-    // The indent of the key of an open plain scalar over several lines.
-    let mut plain = None;
-    // Inside a tag `cleanupText` may rewrite: the line of a `="` waiting for its `"`, if any.
-    let mut tag = None;
-    // The body runs to the first closing line past its first line, which `last` guarantees.
-    let mut first = true;
-    let body = lines.take_while(|&(_, text)| std::mem::take(&mut first) || !closes(text));
-    for (index, (number, text)) in body.enumerate() {
-        let not_read =
-            || format!("Line {number}: front matter is read only as block key: value lines");
-        // Mermaid dedents each line that starts with the opening's indent.
-        let line = text.strip_prefix(indent).unwrap_or(text);
-        // Mermaid's cleanupText rewrites `="..."` after a `<word` (to a `>`, across lines)
-        // before the YAML is read, so no such text is read.
-        if !line.chars().all(yaml_printable) || rewritten(number, line, &mut tag) {
-            return Err(not_read());
-        }
-        let content = line.trim_start_matches(' ');
-        let depth = line.len() - content.len();
-        let content = content.trim_end_matches(' ');
-        // A block scalar's text runs over blank lines and the lines at its text's indent (the
-        // first line deeper than its key, unless an indicator gives it); js-yaml takes a blank
-        // line before the text deeper than the text's indent as the indent instead.
-        if let Some((at, indented, blank)) = &mut block {
-            match *indented {
-                _ if content.is_empty() => *blank = (*blank).max(depth),
-                Some(indent) if depth >= indent => {}
-                None if depth > *at => {
-                    if *blank > depth {
-                        return Err(not_read());
-                    }
-                    *indented = Some(depth);
-                }
-                _ => block = None,
-            }
-            if block.is_some() {
-                continue;
-            }
-        }
-        // A plain scalar over several lines runs over blank lines and the lines deeper than its
-        // key, each plain text.
-        if let Some(at) = plain {
-            if content.is_empty() {
-                continue;
-            }
-            if depth > at {
-                if !plain_line(content) {
-                    return Err(not_read());
-                }
-                continue;
-            }
-            plain = None;
-        }
-        if content.is_empty()
-            || content.starts_with('#')
-            || index == 0 && depth == 0 && content == "---"
-        {
-            continue;
-        }
-        match opens.take() {
-            Some(key) if levels.last().is_some_and(|&(at, _)| depth > at) => {
-                // A deeper line that is not a key starts a plain scalar over several lines.
-                if key_value(content).is_none() {
-                    if !plain_line(content) {
-                        return Err(not_read());
-                    }
-                    plain = levels.last().map(|&(at, _)| at);
-                    continue;
-                }
-                if levels.len() == 3 {
-                    return Err(not_read());
-                }
-                keys.push(key);
-                levels.push((depth, Vec::new()));
-            }
-            _ => {
-                if levels.is_empty() {
-                    levels.push((depth, Vec::new()));
-                }
-                while levels.len() > 1 && levels.last().is_some_and(|&(at, _)| at > depth) {
-                    levels.pop();
-                    keys.pop();
-                }
-                if levels.last().is_some_and(|&(at, _)| at != depth) {
-                    return Err(not_read());
-                }
-            }
-        }
-        let Some((key, rest)) = key_value(content) else {
-            return Err(not_read());
-        };
-        if keys.is_empty() && key == "title" {
-            return Err(format!(
-                "Line {number}: a title in front matter is not drawn"
-            ));
-        }
-        // `levels` always holds the current mapping here.
-        if levels.last_mut().is_some_and(|(_, read)| {
-            let repeated = read.contains(&key);
-            read.push(key);
-            repeated
-        }) {
-            return Err(format!(
-                "Line {number}: a key repeated in front matter is not YAML"
-            ));
-        }
-        let value = scalar(rest);
-        if key == "mainBranchName" {
-            if keys != ["config", "gitGraph"] {
-                return Err(format!(
-                    "Line {number}: mainBranchName is read only on its own line under config: and gitGraph:"
-                ));
-            }
-            if !value.flatten().is_some_and(|name| {
-                // `#` may start an entity code, which Mermaid does not decode here, and a
-                // name is drawn in printable ASCII.
-                !name.contains('#')
-                    && name.bytes().all(|b| (32..=126).contains(&b))
-                    && (rest.starts_with(['"', '\'']) || text_typed(name))
-            }) {
-                return Err(format!(
-                    "Line {number}: mainBranchName is read only as a plain or quoted name on its line"
-                ));
-            }
-        }
-        match value {
-            None => {
-                let indicator = block_scalar(rest).ok_or_else(not_read)?;
-                block = Some((depth, indicator.map(|n| depth + n), 0));
-            }
-            Some(None) => opens = Some(key),
-            Some(Some(text)) => {
-                let mut path = keys.clone();
-                path.push(key);
-                setting(number, &path, text)?;
-            }
-        }
-    }
-    // A `"` after the front matter would close the `="`.
-    match tag {
-        Some(Some(number)) => Err(format!(
-            "Line {number}: front matter is read only as block key: value lines"
-        )),
-        _ => Ok(()),
-    }
-}
-
-/// Whether Mermaid's cleanupText, which turns each `="text"` between a `<word` and the next
-/// `>` into `='text'`, may change line `number`, whether or not a `>` comes. `tag` carries over
-/// lines: `Some` inside a tag, holding the line of a `="` whose `"` has not come.
-fn rewritten(number: usize, line: &str, tag: &mut Option<Option<usize>>) -> bool {
-    let bytes = line.as_bytes();
-    let mut at = 0;
-    while let Some(&byte) = bytes.get(at) {
-        let next = bytes.get(at + 1).copied().unwrap_or_default();
-        match (*tag, byte) {
-            (None, b'<') if next.is_ascii_alphanumeric() || next == b'_' => *tag = Some(None),
-            (Some(_), b'>') => *tag = None,
-            (Some(None), b'=') if next == b'"' => {
-                *tag = Some(Some(number));
-                at += 1;
-            }
-            (Some(Some(_)), b'"') => return true,
-            _ => {}
-        }
-        at += 1;
-    }
-    false
-}
-
-/// Whether js-yaml reads a character in front matter as printable text.
-fn yaml_printable(c: char) -> bool {
-    !c.is_control()
-        && !matches!(
-            c,
-            '\u{85}' | '\u{2028}' | '\u{2029}' | '\u{feff}' | '\u{fffe}' | '\u{ffff}'
-        )
-}
-
-/// A front matter line's key and the text after its `:` (and the spaces after that), or `None`
-/// when the line does not start with a key.
-fn key_value(content: &str) -> Option<(&str, &str)> {
-    let end = content
-        .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '-'))
-        .unwrap_or(content.len());
-    let (key, rest) = content.split_at(end);
-    let rest = rest.strip_prefix(':')?;
-    // A null or boolean word is not a text key, so 2 of them can be one key.
-    (key.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
-        && text_typed(key)
-        && (rest.is_empty() || rest.starts_with(' ')))
-    .then_some((key, rest.trim_start_matches(' ')))
-}
-
-/// A value: `Some(None)` when there is none (at most a comment), `Some(Some(text))` for a plain
-/// scalar or a quoted one without its quotes, or `None` when it is outside the grammar.
-fn scalar(rest: &str) -> Option<Option<&str>> {
-    let comment = |after: &str| after.is_empty() || after.starts_with(" #");
-    match rest.chars().next() {
-        None | Some('#') => Some(None),
-        Some(quote @ ('"' | '\'')) => {
-            let end = rest[1..].find(quote)? + 1;
-            let text = &rest[1..end];
-            (!text.contains('\\') && comment(rest[end + 1..].trim_end_matches(' ')))
-                .then_some(Some(text))
-        }
-        Some(first) => {
-            let text = rest
-                .find(" #")
-                .map_or(rest, |at| rest[..at].trim_end_matches(' '));
-            (!"-?:,[]{}#&*!|>'\"%@`".contains(first)
-                && !text.contains(": ")
-                && !text.ends_with(':'))
-            .then_some(Some(text))
-        }
-    }
-}
-
-/// Whether a line of a plain scalar over several lines is text js-yaml reads into it: a plain
-/// one-line value (so not a comment) with no ` #`, which would end the scalar.
-fn plain_line(content: &str) -> bool {
-    !content.starts_with(['\'', '"'])
-        && !content.contains(" #")
-        && matches!(scalar(content), Some(Some(_)))
-}
-
-/// A block scalar's header (`|` or `>`, at most one chomping indicator `-` or `+` and one
-/// indentation indicator 1 to 9 in either order, and at most a comment): `Some` with the
-/// indentation indicator, or `None` when the value is not one.
-fn block_scalar(rest: &str) -> Option<Option<usize>> {
-    let header = rest.strip_prefix(['|', '>'])?;
-    let header = header
-        .find(" #")
-        .map_or(header, |at| header[..at].trim_end_matches(' '));
-    let (mut chomp, mut indent) = (false, None);
-    for c in header.chars() {
-        match c {
-            '-' | '+' if !chomp => chomp = true,
-            '1'..='9' if indent.is_none() => indent = Some(c as usize - '0' as usize),
-            _ => return None,
-        }
-    }
-    Some(indent)
-}
-
-/// Whether js-yaml's `JSON_SCHEMA` reads a plain scalar as text: its null, boolean, integer
-/// and float forms are the listed words or start with a digit, `-`, `+` or `.`.
-fn text_typed(plain: &str) -> bool {
-    !plain.starts_with(|c: char| c.is_ascii_digit() || "+-.".contains(c))
-        && ![
-            "~", "null", "Null", "NULL", "true", "True", "TRUE", "false", "False", "FALSE",
-        ]
-        .contains(&plain)
 }
 
 fn join(existing: u8, stroke: u8) -> u8 {
@@ -1633,5 +1478,31 @@ mod streaming_and_chart_tests {
         }
         huge.push_str("  C --> D[unterminated");
         assert!(mermaid_best_effort(&huge, None).is_err());
+    }
+
+    #[test]
+    fn line_guard_restores_context_and_decode_span_checks_bounds() {
+        let buf = String::from("  style x:#59;extra");
+        let line = &buf[2..14];
+        visit_line(2, line, &mut |number, text| {
+            // Subslice of `line` triggers dropped-semicolon refusal.
+            assert!(decode_span(number, text, text).is_err());
+            // Slice starting before `line` (ptr < ctx.start) is outside `line`.
+            assert_eq!(
+                decode_span(number, &buf[..14], &buf[..14]).unwrap(),
+                "  style x:;"
+            );
+            // Slice extending past `line` (source.len() > ctx.raw.len() - base) is outside `line`.
+            assert_eq!(
+                decode_span(number, &buf[2..], &buf[2..]).unwrap(),
+                "style x:;extra"
+            );
+            // Slice starting past `line` (base > ctx.raw.len()) is outside `line`.
+            assert_eq!(decode_span(number, &buf[15..], &buf[15..]).unwrap(), "xtra");
+            Ok(())
+        })
+        .unwrap();
+        // After `visit_line` drops `LineGuard`, `CURRENT_LINE` is cleared.
+        assert_eq!(decode_span(2, line, line).unwrap(), "style x:;");
     }
 }
