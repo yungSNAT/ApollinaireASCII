@@ -237,19 +237,30 @@ impl Frame {
     }
     /// Surround the frame with a border in `style`, 2 columns wider and 2 rows taller.
     pub fn border_with(&self, style: BorderStyle) -> Result<Self> {
-        let [top_left, top_right, bottom_left, bottom_right, across, side] = match style {
-            BorderStyle::Plain => *b"++++-|",
-            BorderStyle::Rounded => *b"..''-|",
-            BorderStyle::Dotted => *b"..::.:",
-            BorderStyle::Heavy => *b"####=#",
-        }
-        .map(char::from);
+        let [top_left, top_right, bottom_left, bottom_right, across, side] = style.marks();
         dimensions(self.width + 2, self.height + 2)?;
         let line = across.to_string().repeat(self.width);
         let mut rows = vec![format!("{top_left}{line}{top_right}")];
         rows.extend(self.text().split('\n').map(|r| format!("{side}{r}{side}")));
         rows.push(format!("{bottom_left}{line}{bottom_right}"));
         Self::from_text(&rows.join("\n"))
+    }
+    /// Surround the frame with a border in `style`, with `title` centred above a rule. A title
+    /// wider than the frame widens the panel, and the frame sits in its middle.
+    ///
+    /// ```
+    /// use apollinaire_ascii::{BorderStyle, Frame};
+    /// let panel = Frame::from_text("Hi")?.panel(BorderStyle::Plain, "NEWS")?;
+    /// assert_eq!(panel.text(), "+------+\n| NEWS |\n|------|\n|  Hi  |\n+------+");
+    /// # Ok::<(), String>(())
+    /// ```
+    pub fn panel(&self, style: BorderStyle, title: &str) -> Result<Self> {
+        printable(title.as_bytes())?;
+        let width = self.width.max(title.len() + 2);
+        let [.., across, _] = style.marks();
+        let mut rows = vec![format!("{title:^width$}"), across.to_string().repeat(width)];
+        rows.extend(self.text().split('\n').map(|row| format!("{row:^width$}")));
+        Self::from_text(&rows.join("\n"))?.border_with(style)
     }
 }
 
@@ -272,4 +283,17 @@ pub enum BorderStyle {
     /// `#` corners and sides, `=` across.
     #[cfg_attr(feature = "cli", value(help = "#="))]
     Heavy,
+}
+
+impl BorderStyle {
+    /// The top-left, top-right, bottom-left and bottom-right corners, then across and side.
+    fn marks(self) -> [char; 6] {
+        match self {
+            Self::Plain => *b"++++-|",
+            Self::Rounded => *b"..''-|",
+            Self::Dotted => *b"..::.:",
+            Self::Heavy => *b"####=#",
+        }
+        .map(char::from)
+    }
 }

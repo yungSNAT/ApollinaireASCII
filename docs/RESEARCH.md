@@ -39,7 +39,15 @@ None supplied code or artwork to this repository. Some older or guessed reposito
 
 A terminal project's website animates its logo as text frames: selectable text cells changing over time. That behaviour is what ApollinaireASCII follows. No artwork was copied; ApollinaireASCII's ghost is a new procedural scene. Character-shaped pixels drawn in a canvas do not meet this project's selectable-text output requirement.
 
-The `leak`, `vortex`, `roots`, `cascade`, `pulse` and `horizon` scenes follow ideas seen on a [security scanner's website](https://vibeleak.app/) on 27 December 2026: shading with words, dripping letters over a pool, a clear oval for a title, forked branches that carry text and signals on dotted lines. That site publishes no licence for its code or artwork, so none was copied. The scenes were written from what the page shows, with their own geometry, timing and defaults, in plain ASCII instead of its colour and glow.
+On 27 December 2026 more ideas came from looking at other sites:
+
+| Site | Idea | What it became here |
+| --- | --- | --- |
+| [A security scanner's website](https://vibeleak.app/) | Shading with words, dripping letters over a pool, a clear oval for a title, forked branches that carry text, signals on dotted lines | The `leak`, `vortex`, `roots`, `cascade`, `pulse` and `horizon` scenes and `transform ... calligram` |
+| [vx.gay](https://vx.gay/), a personal site | Stars that fade in and out, text-mode panels with a title above a rule, a logo shaded in letters | The `twinkle` scene, `transform ... border --title` and the `letters` ramp |
+| [An ASCII art archive](https://www.asciiart.eu/animations) and [a text-mode playground](https://play.ertdfgcvb.xyz/) | Familiar demo scenes this repository lacked | The `tunnel`, `ripples`, `fireworks`, `kaleidoscope`, `plasma` and `lava` scenes and the `life` effect |
+
+No code, wording or artwork was copied from any of them. Each was written from the visible idea, with its own geometry, timing and defaults, in plain ASCII without the sites' colour and glow. Calligrams take their name from Guillaume Apollinaire's *Calligrammes*, poems set in the shape of their subject.
 
 ## Reuse boundary
 

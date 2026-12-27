@@ -518,7 +518,7 @@ fn every_effect_animates_any_art_into_equal_ascii_frames() {
         }
     }
     let cat = &sources[0];
-    for name in ["reveal", "decrypt", "scatter", "rain", "burn"] {
+    for name in ["reveal", "decrypt", "scatter", "rain", "burn", "glitch"] {
         let options = EffectOptions::default();
         let other = EffectOptions {
             seed: 8,

@@ -688,6 +688,7 @@ fn fields() -> Result<()> {
     }
     // The style applies only to a border; disabling it keeps its value and leaves the Tab order.
     node::<HtmlSelectElement>("border-style")?.set_disabled(!checked("border")?);
+    node::<HtmlInputElement>("border-title")?.set_disabled(!checked("border")?);
     Ok(())
 }
 fn generate(app: &mut App) -> Result<()> {
@@ -810,6 +811,7 @@ fn generate(app: &mut App) -> Result<()> {
             Some(_) => None,
             None => Some(boxes::design(&chosen)?),
         };
+        let title = node::<HtmlInputElement>("border-title")?.value();
         project = Animation::new(
             project
                 .frames()
@@ -818,7 +820,10 @@ fn generate(app: &mut App) -> Result<()> {
                     Ok(TimedFrame {
                         frame: match &design {
                             Some(design) => design.draw(&f.frame)?,
-                            None => f.frame.border_with(style.unwrap_or(BorderStyle::Plain))?,
+                            None if title.is_empty() => {
+                                f.frame.border_with(style.unwrap_or(BorderStyle::Plain))?
+                            }
+                            None => f.frame.panel(style.unwrap_or(BorderStyle::Plain), &title)?,
                         },
                         duration_ms: f.duration_ms,
                     })

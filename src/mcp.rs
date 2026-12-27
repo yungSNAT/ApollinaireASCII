@@ -306,6 +306,7 @@ const TOOLS: &[Tool] = &[
             ("design", Text),
             ("turns", Integer),
             ("message", Text),
+            ("title", Text),
         ],
         require: &[],
         content: Some(Content {

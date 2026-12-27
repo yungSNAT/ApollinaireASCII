@@ -5,6 +5,7 @@ use crate::{Canvas, Frame, MAX_FRAMES, MAX_PROJECT_CELLS, Result, dimensions};
 use serde_json::json;
 use std::ops::Range;
 
+mod fields;
 mod scenes;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -261,6 +262,13 @@ pub const SCENES: &[&str] = &[
     "cascade",
     "pulse",
     "horizon",
+    "tunnel",
+    "twinkle",
+    "ripples",
+    "fireworks",
+    "kaleidoscope",
+    "plasma",
+    "lava",
 ];
 
 #[derive(Clone, Debug)]
@@ -320,6 +328,13 @@ pub fn generate(scene: &str, options: &SceneOptions) -> Result<Animation> {
         "cascade" => |c, o, index, _, _| scenes::cascade(c, o, o.turn(index)),
         "pulse" => |c, o, index, _, _| scenes::pulse(c, o, o.turn(index)),
         "horizon" => |c, o, index, _, _| scenes::horizon(c, o, o.turn(index)),
+        "tunnel" => |c, o, index, _, _| scenes::tunnel(c, o, o.turn(index)),
+        "twinkle" => |c, o, index, _, _| fields::twinkle(c, o, o.turn(index)),
+        "ripples" => |c, o, index, _, _| fields::ripples(c, o, o.turn(index)),
+        "fireworks" => |c, o, index, _, _| fields::fireworks(c, o, o.turn(index)),
+        "kaleidoscope" => |c, o, index, _, _| fields::kaleidoscope(c, o, o.turn(index)),
+        "plasma" => |c, o, index, _, _| fields::plasma(c, o, o.turn(index)),
+        "lava" => |c, o, index, _, _| fields::lava(c, o, o.turn(index)),
         _ => {
             return Err(format!(
                 "Unknown scene {scene}; choose {}",

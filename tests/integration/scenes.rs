@@ -1,11 +1,35 @@
 // Copyright 2026 Ryan Duguid
 // SPDX-License-Identifier: MIT
 
-//! The scenes that shade with the caller's words, and the calligram that does it to any frame.
+//! The seamless scenes, and the calligram and panel that work on any frame.
 
-use apollinaire_ascii::{Animation, Frame, SceneOptions, animation};
+use apollinaire_ascii::lettering::{self, Alignment};
+use apollinaire_ascii::{
+    Animation, BorderStyle, EffectOptions, Frame, SceneOptions, animation, effects,
+};
 
-const WORDED: [&str; 6] = ["leak", "vortex", "roots", "cascade", "pulse", "horizon"];
+/// The scenes that loop without a seam, each with its reference frames.
+const SEAMLESS: [(&str, &str); 13] = [
+    ("leak", include_str!("../fixtures/scenes/leak.txt")),
+    ("vortex", include_str!("../fixtures/scenes/vortex.txt")),
+    ("roots", include_str!("../fixtures/scenes/roots.txt")),
+    ("cascade", include_str!("../fixtures/scenes/cascade.txt")),
+    ("pulse", include_str!("../fixtures/scenes/pulse.txt")),
+    ("horizon", include_str!("../fixtures/scenes/horizon.txt")),
+    ("tunnel", include_str!("../fixtures/scenes/tunnel.txt")),
+    ("twinkle", include_str!("../fixtures/scenes/twinkle.txt")),
+    ("ripples", include_str!("../fixtures/scenes/ripples.txt")),
+    (
+        "fireworks",
+        include_str!("../fixtures/scenes/fireworks.txt"),
+    ),
+    (
+        "kaleidoscope",
+        include_str!("../fixtures/scenes/kaleidoscope.txt"),
+    ),
+    ("plasma", include_str!("../fixtures/scenes/plasma.txt")),
+    ("lava", include_str!("../fixtures/scenes/lava.txt")),
+];
 
 fn options() -> SceneOptions {
     SceneOptions {
@@ -23,28 +47,69 @@ fn frame(scene: &str, options: &SceneOptions, index: usize) -> String {
     animation.frames()[index].frame.text()
 }
 
-/// Each fixture holds frames 1, 4 and 6 under a rule. `apollinaire animate SCENE --width 40
-/// --height 16 --frames 8 --seed 7 --text Leak --format text --frame N` prints one.
+/// Frames 1, 4 and 6, each under a rule.
+fn sample(animation: &Animation) -> String {
+    [1, 4, 6]
+        .map(|index| {
+            let frame = animation.frames()[index].frame.text();
+            format!("-- {index}\n{frame}\n")
+        })
+        .concat()
+}
+
+/// `apollinaire animate SCENE --width 40 --height 16 --frames 8 --seed 7 --text Leak --format text
+/// --frame N` prints a scene's frame.
 #[test]
-fn worded_scenes_draw_their_reference_frames() {
-    for (scene, expected) in [
-        ("leak", include_str!("../fixtures/scenes/leak.txt")),
-        ("vortex", include_str!("../fixtures/scenes/vortex.txt")),
-        ("roots", include_str!("../fixtures/scenes/roots.txt")),
-        ("cascade", include_str!("../fixtures/scenes/cascade.txt")),
-        ("pulse", include_str!("../fixtures/scenes/pulse.txt")),
-        ("horizon", include_str!("../fixtures/scenes/horizon.txt")),
-    ] {
-        let drawn: String = [1, 4, 6]
-            .map(|index| format!("-- {index}\n{}\n", frame(scene, &options(), index)))
-            .concat();
+fn seamless_scenes_draw_their_reference_frames() {
+    for (scene, expected) in SEAMLESS {
+        let drawn = sample(&animation::generate(scene, &options()).unwrap());
         assert_eq!(drawn, expected, "{scene}");
     }
 }
 
+/// `apollinaire text "Leak" --font small | apollinaire effect NAME - --duration 800 --fps 10
+/// --seed 7 --format text --frame N` prints an effect's frame.
 #[test]
-fn worded_scenes_loop_and_depend_only_on_how_far_through_the_loop_they_are() {
-    for scene in WORDED {
+fn glitch_and_life_draw_their_reference_frames() {
+    let source = lettering::render("Leak", "small", None, Alignment::Left, None).unwrap();
+    let options = EffectOptions {
+        duration_ms: 800,
+        fps: 10,
+        seed: 7,
+        reverse: false,
+    };
+    for (effect, expected) in [
+        ("glitch", include_str!("../fixtures/effects/glitch.txt")),
+        ("life", include_str!("../fixtures/effects/life.txt")),
+    ] {
+        let drawn = sample(&effects::apply(effect, &source, &options).unwrap());
+        assert_eq!(drawn, expected, "{effect}");
+    }
+}
+
+#[test]
+fn life_follows_conways_rules_from_the_source_and_ends_on_it() {
+    let two_frames = EffectOptions {
+        duration_ms: 100,
+        fps: 1,
+        ..EffectOptions::default()
+    };
+    // A blinker turns, a block stays, and nothing wraps round the edges.
+    for (source, before) in [
+        ("   \nabc\n   ", " o \n b \n o "),
+        ("ab  \ncd  ", "ab  \ncd  "),
+        ("a  b\nc  d\ne  f", "    \ncood\n    "),
+    ] {
+        let source = Frame::from_text(source).unwrap();
+        let life = effects::apply("life", &source, &two_frames).unwrap();
+        assert_eq!(life.frames()[1].frame, source);
+        assert_eq!(life.frames()[0].frame.text(), before);
+    }
+}
+
+#[test]
+fn seamless_scenes_loop_and_depend_only_on_how_far_through_the_loop_they_are() {
+    for (scene, _) in SEAMLESS {
         let coarse = animation::generate(scene, &options()).unwrap();
         let fine = SceneOptions {
             frames: 16,
@@ -60,8 +125,8 @@ fn worded_scenes_loop_and_depend_only_on_how_far_through_the_loop_they_are() {
 }
 
 #[test]
-fn worded_scenes_accept_any_size_and_draw_blank_text_as_hashes() {
-    for scene in WORDED {
+fn seamless_scenes_accept_any_size_and_draw_blank_text_as_hashes() {
+    for (scene, _) in SEAMLESS {
         for (width, height) in [(1, 1), (1, 256), (512, 1), (3, 2), (17, 5)] {
             for text in ["", "   ", "a much longer line of text than fits"] {
                 let small = SceneOptions {
@@ -80,8 +145,8 @@ fn worded_scenes_accept_any_size_and_draw_blank_text_as_hashes() {
             ..options()
         };
         let drawn = frame(scene, &blank, 3);
-        assert!(!drawn.contains(|c: char| c.is_ascii_alphanumeric() && c != 'o'));
-        if matches!(scene, "vortex" | "roots" | "cascade") {
+        assert!(!drawn.contains(|c: char| c.is_ascii_alphanumeric() && !"ox".contains(c)));
+        if matches!(scene, "vortex" | "roots" | "cascade" | "tunnel") {
             assert!(drawn.contains('#'), "{scene}");
         }
     }
@@ -120,4 +185,36 @@ fn a_calligram_spells_its_message_in_reading_order_and_keeps_faint_marks() {
     assert_eq!(blank.calligram("a").unwrap(), blank);
     let project = Animation::still(source.calligram("a").unwrap());
     assert_eq!(Animation::from_json(&project.to_json()).unwrap(), project);
+}
+
+#[test]
+fn a_panel_centres_its_title_above_a_rule_in_each_style() {
+    let art = Frame::from_text("ab\ncd").unwrap();
+    for (style, expected) in [
+        (
+            BorderStyle::Plain,
+            "+-----+\n| THE |\n|-----|\n| ab  |\n| cd  |\n+-----+",
+        ),
+        (
+            BorderStyle::Rounded,
+            ".-----.\n| THE |\n|-----|\n| ab  |\n| cd  |\n'-----'",
+        ),
+        (
+            BorderStyle::Dotted,
+            ".......\n: THE :\n:.....:\n: ab  :\n: cd  :\n:.....:",
+        ),
+        (
+            BorderStyle::Heavy,
+            "#=====#\n# THE #\n#=====#\n# ab  #\n# cd  #\n#=====#",
+        ),
+    ] {
+        assert_eq!(art.panel(style, "THE").unwrap().text(), expected);
+    }
+    let wide = Frame::from_text("abcdefg").unwrap();
+    assert_eq!(
+        wide.panel(BorderStyle::Plain, "I").unwrap().text(),
+        "+-------+\n|   I   |\n|-------|\n|abcdefg|\n+-------+"
+    );
+    assert!(art.panel(BorderStyle::Plain, "a\nb").is_err());
+    assert!(art.panel(BorderStyle::Plain, &"a".repeat(512)).is_err());
 }

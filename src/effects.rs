@@ -23,6 +23,8 @@ pub const EFFECTS: &[&str] = &[
     "rain",
     "wave",
     "burn",
+    "glitch",
+    "life",
 ];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -48,6 +50,24 @@ impl Default for EffectOptions {
 }
 
 const BURN: &[u8] = b"@%#*+=:-.";
+
+/// The next generation of Conway's Game of Life on a grid whose surroundings stay dead.
+fn next_generation(alive: &[bool], width: usize) -> Vec<bool> {
+    let at = |x: usize, y: usize| x < width && alive.get(y * width + x) == Some(&true);
+    (0..alive.len())
+        .map(|cell| {
+            let (x, y) = (cell % width, cell / width);
+            // The cell and its 8 neighbours; index 0 stands for the row or column before the grid.
+            let near = (0..9)
+                .filter(|i| {
+                    let (x, y) = ((x + i % 3).checked_sub(1), (y + i / 3).checked_sub(1));
+                    x.zip(y).is_some_and(|(x, y)| at(x, y))
+                })
+                .count();
+            near == 3 || (near == 4 && alive[cell])
+        })
+        .collect()
+}
 
 pub fn apply(effect: &str, source: &Frame, options: &EffectOptions) -> Result<Animation> {
     if !EFFECTS.contains(&effect) {
@@ -78,10 +98,36 @@ pub fn apply(effect: &str, source: &Frame, options: &EffectOptions) -> Result<An
         .filter(|&i| source.cells()[i] != b' ')
         .collect();
     let seed = options.seed;
+    // Life runs from the source, so its generations play last to first.
+    let mut generations = vec![
+        source
+            .cells()
+            .iter()
+            .map(|&b| b != b' ')
+            .collect::<Vec<_>>(),
+    ];
+    if effect == "life" {
+        while generations.len() < count {
+            generations.push(next_generation(&generations[generations.len() - 1], width));
+        }
+    }
     let mut frames = Vec::with_capacity(count);
     for index in 0..count {
         let p = index as f64 / (count - 1) as f64;
         let mut cells = vec![b' '; width * height];
+        if effect == "life" {
+            let alive = &generations[count - 1 - index];
+            for (cell, value) in cells
+                .iter_mut()
+                .enumerate()
+                .filter(|(cell, _)| alive[*cell])
+            {
+                *value = match source.cells()[cell] {
+                    b' ' => b'o',
+                    mark => mark,
+                };
+            }
+        }
         let mut put = |x: i64, y: i64, value: u8| {
             if (0..width as i64).contains(&x) && (0..height as i64).contains(&y) {
                 cells[y as usize * width + x as usize] = value;
@@ -140,6 +186,13 @@ pub fn apply(effect: &str, source: &Frame, options: &EffectOptions) -> Result<An
                     let drop = ((1.0 - fall * fall) * (y + 1) as f64).round() as i64;
                     put(x, y - drop, value);
                 }
+                // Pairs of rows jump sideways, less and less.
+                "glitch" => {
+                    let jump = random(seed.wrapping_add(index as u32 * 7919), y as u32 / 2);
+                    let slack = (1.0 - p).powi(2) * width as f64;
+                    put(x + ((jump - 0.5) * slack).round() as i64, y, value);
+                }
+                "life" => {}
                 "wave" => {
                     let swell = (std::f64::consts::PI * p).sin();
                     let phase = std::f64::consts::TAU * 2.0 * p + y as f64 * 0.7;

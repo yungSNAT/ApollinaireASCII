@@ -2490,6 +2490,25 @@ fn every_scene_is_listed_and_draws_the_message() {
 }
 
 #[wasm_bindgen_test]
+fn a_border_title_makes_a_panel_and_needs_the_border() {
+    blank(4, 1);
+    let title = element::<HtmlInputElement>("border-title");
+    assert!(title.disabled());
+    check("border", true);
+    assert!(!title.disabled());
+    title.set_value("Hi");
+    click("generate");
+    assert_eq!(
+        art(),
+        rows(&["+----+", "| Hi |", "|----|", "|    |", "+----+"])
+    );
+    set_value("width", "4");
+    title.set_value("");
+    click("generate");
+    assert_eq!(art(), rows(&["+----+", "|    |", "+----+"]));
+}
+
+#[wasm_bindgen_test]
 fn a_calligram_redraws_the_frame_in_words_as_one_undo_step() {
     blank(4, 2);
     apply_frame("## .\n:##-");

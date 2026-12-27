@@ -1,0 +1,18 @@
+-- 1
+    oo    o o      
+    oo   o_ o_ o   
+        _)o   |o   
+              |_   
+                   
+-- 4
+     oo      oo oo 
+|o  o       o   |_ 
+|  _    _)o_       
+|               \_ 
+ o            o oo 
+-- 6
+ _     o      o_oo 
+| | oo_   __ _| | _
+|                  
+|             | \ \
+ ooooooooooooooooo 

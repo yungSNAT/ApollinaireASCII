@@ -10,11 +10,11 @@ use crate::{Canvas, Frame, Result};
 use std::f64::consts::TAU;
 
 /// Light to dense, for shading without words.
-const TONES: &[u8] = b" .:-=+*#%@";
+pub(super) const TONES: &[u8] = b" .:-=+*#%@";
 
 /// The ramp character for a tone, held within 0 to 1. Between 2 levels, every second place takes
 /// the denser one.
-fn shade(ramp: &[u8], tone: f64, place: usize) -> u8 {
+pub(super) fn shade(ramp: &[u8], tone: f64, place: usize) -> u8 {
     let level = tone.clamp(0.0, 1.0) * (ramp.len() - 1) as f64;
     ramp[(level + [0.25, 0.75][place % 2]) as usize]
 }
@@ -38,7 +38,7 @@ fn ink(words: &str, tone: f64, x: usize, y: usize) -> u8 {
 }
 
 /// Fill the canvas from a function of column and row.
-fn fill(c: &mut Canvas, cell: impl Fn(usize, usize) -> u8) -> Result<()> {
+pub(super) fn fill(c: &mut Canvas, cell: impl Fn(usize, usize) -> u8) -> Result<()> {
     for y in 0..c.height() {
         for x in 0..c.width() {
             c.set(x as i32, y as i32, cell(x, y))?;
@@ -48,7 +48,7 @@ fn fill(c: &mut Canvas, cell: impl Fn(usize, usize) -> u8) -> Result<()> {
 }
 
 /// How far a cell's middle is from the canvas's, from -1 to 1.
-fn centred(at: usize, size: usize) -> f64 {
+pub(super) fn centred(at: usize, size: usize) -> f64 {
     (2 * at + 1) as f64 / size as f64 - 1.0
 }
 
@@ -61,6 +61,25 @@ pub(super) fn vortex(c: &mut Canvas, o: &SceneOptions, turn: f64) -> Result<()> 
         let arms = (2.0 * v.atan2(u) + 7.0 * radius - TAU * turn).sin();
         let rim = ((radius - 0.6) * 9.0).clamp(0.0, 1.0);
         ink(&words, rim * (1.0 + 0.8 * arms - 0.6 * radius), x, y)
+    })
+}
+
+/// Flying down a tunnel whose walls carry words, lit by rings that come out of the dark.
+pub(super) fn tunnel(c: &mut Canvas, o: &SceneOptions, turn: f64) -> Result<()> {
+    let words = words(o);
+    fill(c, |x, y| {
+        let (u, v) = (centred(x, o.width), centred(y, o.height));
+        let radius = u.hypot(v);
+        let depth = 1.0 / (radius + 0.05);
+        let round = (v.atan2(u) / TAU + 0.5) * 90.0;
+        let rings = (6.0 * depth + TAU * turn).sin();
+        let place = (depth * 8.0) as usize;
+        ink(
+            &words,
+            radius * (0.75 + 0.45 * rings),
+            round as usize,
+            place,
+        )
     })
 }
 

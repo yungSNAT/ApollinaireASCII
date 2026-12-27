@@ -1,0 +1,51 @@
+-- 1
+::e::kklllleaaKlllEaaKlaaKlleaallee::k::
+k:leeeeaaKaKLEEAAKLEEAKLAKKLEaKlleekkl:e
+akkakklKLELEaKkkleakeakleeKlEAKLEakkleea
+eleeEEEAAaakkk::........::kkealLAKKEeeak
+kkKaKKKKkkk:.....::::::.....:keeKKEEaKkk
+eElELlll::...:k:.. .. ..:k:...::llaAKlEe
+KaKKAEee....e:  :. .. .:  :e....ekKLEEaK
+ElELlkk:...:: .... .. .... ::...:eeaAKlE
+aELKKaa:..:k:.....    .....:k:..:llEEAEa
+lKAAEll::..:::... .... ...:::..::aaKLLKl
+aaELKKEek....::::..  ..::::....eeEEEAEaa
+lllKAALlaa:.....::::::::.....:lllLLLKlll
+lkaaaLLKEEkal::.:......:.::llkKKKAAaaaea
+kaaellKaELKAElaaelkalkaelllKAEAElEllkllk
+:eellaaeElKAELLKELKAAELKKAAELKlKkaaaaee:
+:e:kkaaeekkaeElKKElKKaEEElKkaeeeellkk:k:
+-- 4
+EAEAAKKLLLLEAAKllleaaklaaKLLEAALLEEAAKLE
+KLLEEEEAAKaklee::::::::::kkleaKLLEEKKLLE
+AKKAKKlkle::.:............:.::kleaKKLEEA
+ELEEEee::....:.::k::::e::.:....::kkEEEAK
+KKKakk::..:::lle:k::::k:kla:::..::eeaKKK
+EEle:....::lkk:. ..::.. .:kea::....:klEE
+Kakk...::kk::..............::ek::...eeaK
+Ele:....ela. .:.. .  . ..:. .lak....:klE
+ael::..::ke:.:.  .    .  .:.:ke::..::aea
+Lka::...::ae. .:  .  .  :. .kl::...::lkL
+Aael::..::eka:. ..:..:.. .:lee::..::aeaA
+LLlka::....:ekele::::::kaeee:....::lklLL
+LKAAallk::....::::ekee::::....::kaaaAAEA
+KAAELLKae::::..............::::elELLKLLK
+AEELLAAEElkael:k::::::::k:aelklKKAAAAEEL
+AELKKAAEEKKAEElKkelkkaeeElKKAEEEELLKKAKA
+-- 6
+EAEAakkll::::::...:..:...::::::lleeaAKLE
+Klleeee:::.:.::..:.::.:..::.:.:::eekkllE
+akk:::.:.:.:::kk:eakeak:ee:::.:.:.:::eea
+e::::::..::kkkleakllaleakakke::..::::::k
+k::.::::kkkkll::........::alekee::::.::k
+::.:.::llkl::...::::::::...::leal::.:.::
+:.::.:eelk:..::..: .. :..::..:klek:.::.:
+:.:.:kkae:. .:... .  . ...:. .:klee:.:.:
+.:.:::aelk:.:: .        . ::.:eakl:::.:.
+::..::lael:. .:. ..  .. .:. .:leaa::..::
+:.:.::eekaek.. .:::..:::. ..eeleee::.:.:
+::.:...::alaeke:...  ...:eeelll::...:.::
+lk::...:::kallklkaekeelkaelllk:::...::ea
+kaae:::.:.:.::::elkalkae::::.:.:.:::kllk
+AEella:::.:.:..::.:..:.::..:.:.:::aaaeEL
+AELKKaaeekk:::.:::.::.:::.:::eeeellKKAKA

@@ -302,7 +302,7 @@ enum Command {
         /// Rows of text, 1 to 256. Without it, rows follow the image's shape and --cell-aspect.
         #[arg(long)]
         height: Option<usize>,
-        /// A named ramp (standard, fine, simple, binary) or a literal sequence ordered from light
+        /// A named ramp (standard, fine, simple, binary, letters) or a literal sequence ordered from light
         /// to dense.
         #[arg(long, default_value = "standard")]
         ramp: String,
@@ -370,8 +370,8 @@ enum Command {
         /// The same seed always gives the same frames.
         #[arg(long, default_value_t = 42)]
         seed: u32,
-        /// Printable ASCII text for the reveal, scroll, leak, vortex, roots and cascade scenes, at
-        /// most 512 characters.
+        /// Printable ASCII text for the reveal, scroll, leak, vortex, roots, cascade and tunnel
+        /// scenes, at most 512 characters.
         #[arg(long, default_value = "HELLO, FRIEND")]
         text: String,
     },
@@ -397,7 +397,7 @@ enum Command {
         /// Where the light comes from, seen from the front.
         #[arg(long, value_enum, default_value_t = Light::TopLeft)]
         light: Light,
-        /// A named ramp (standard, fine, simple, binary) or a literal sequence ordered from light
+        /// A named ramp (standard, fine, simple, binary, letters) or a literal sequence ordered from light
         /// to dense; lit surfaces take the dense end.
         #[arg(long, default_value = "standard")]
         ramp: String,
@@ -495,6 +495,9 @@ enum Command {
         /// its designs, the first by default.
         #[arg(long, conflicts_with = "style")]
         design_file: Option<PathBuf>,
+        /// Border: printable ASCII centred above a rule, inside a border in `--style`.
+        #[arg(long, conflicts_with_all = ["design", "design_file"])]
+        title: Option<String>,
         /// Rotate: quarter turns clockwise, 1 (the default) to 3. Line characters turn too.
         #[arg(long, value_parser = clap::value_parser!(u8).range(1..=3))]
         turns: Option<u8>,
@@ -996,6 +999,7 @@ fn run(args: Args) -> Result<()> {
             style,
             design,
             design_file,
+            title,
             turns,
             message,
         } => {
@@ -1006,6 +1010,9 @@ fn run(args: Args) -> Result<()> {
                 && !matches!(operation, Transform::Border)
             {
                 return Err("Only the border operation takes --design and --design-file".into());
+            }
+            if title.is_some() && !matches!(operation, Transform::Border) {
+                return Err("Only the border operation takes --title".into());
             }
             let design = match (design_file, design) {
                 (Some(file), name) => {
@@ -1032,9 +1039,12 @@ fn run(args: Args) -> Result<()> {
                 let frame = match operation {
                     Transform::Horizontal => entry.frame.flip_horizontal(),
                     Transform::Vertical => entry.frame.flip_vertical(),
-                    Transform::Border => match &design {
-                        Some(design) => design.draw(&entry.frame)?,
-                        None => entry.frame.border_with(style.unwrap_or_default())?,
+                    Transform::Border => match (&design, &title) {
+                        (Some(design), _) => design.draw(&entry.frame)?,
+                        (None, Some(title)) => {
+                            entry.frame.panel(style.unwrap_or_default(), title)?
+                        }
+                        (None, None) => entry.frame.border_with(style.unwrap_or_default())?,
                     },
                     Transform::Crop => entry.frame.crop(
                         x,
@@ -1643,8 +1653,8 @@ fn choices_keep_their_values_help_and_defaults() {
             "apollinaire generate maze algorithm [depth-first] depth-first=Depth-first search: long, winding passages | prim=Randomised Prim: many short dead ends | wilson=Wilson's loop-erased random walks: every maze equally likely | sidewinder=Row by row, with an open top row",
             "apollinaire generate maze style [hash] hash=# walls | lines=+, - and | walls",
             "apollinaire generate sky phase [full] full | waxing=Lit on the right | waning=Lit on the left | random=Each moon full, waxing or waning by the seed",
-            "apollinaire effect effect [] reveal | typewriter | decrypt | scatter | wipe-left | wipe-right | wipe-up | wipe-down | rain | wave | burn",
-            "apollinaire transform operation [] horizontal | vertical | border | crop | rotate",
+            "apollinaire effect effect [] reveal | typewriter | decrypt | scatter | wipe-left | wipe-right | wipe-up | wipe-down | rain | wave | burn | glitch | life",
+            "apollinaire transform operation [] horizontal | vertical | border | crop | rotate | calligram",
             &format!("apollinaire transform style [] {border}"),
             "apollinaire completions shell [] bash | elvish | fish | powershell | zsh",
         ]

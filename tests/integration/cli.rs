@@ -176,6 +176,11 @@ fn check_and_transform_report_dimensions_and_preserve_frame_content() {
         text(&cli(&["transform", path, "vertical", "--turns", "1"]).stderr)
             .contains("Only the rotate operation takes --turns")
     );
+    let panel = cli(&["transform", path, "border", "--title", "T"]);
+    assert_eq!(
+        text(&panel.stdout),
+        "+---+\n| T |\n|---|\n|ab |\n|cd |\n+---+\n"
+    );
     let calligram = cli(&["transform", path, "calligram", "--message", "x y z"]);
     assert!(calligram.status.success(), "{}", text(&calligram.stderr));
     assert_eq!(text(&calligram.stdout), "xy\nzx\n");
@@ -184,6 +189,10 @@ fn check_and_transform_report_dimensions_and_preserve_frame_content() {
         (
             &["vertical", "--message", "x"],
             "Only the calligram operation takes --message",
+        ),
+        (
+            &["vertical", "--title", "x"],
+            "Only the border operation takes --title",
         ),
     ] {
         let refused = cli(&[&["transform", path], args].concat());
