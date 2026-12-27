@@ -8,7 +8,7 @@ use super::graph::{
     BoxNode, Edge, Flow, Graph, MAX_LINKS, MAX_NODES, block_part, count_entry, direction_statement,
     layout_fitted,
 };
-use super::{decode, split_statements};
+use super::{Accessibility, decode, split_statements, timeline};
 use crate::{Frame, MAX_INPUT_BYTES, Result};
 use std::collections::HashMap;
 
@@ -28,6 +28,7 @@ const RIGHT_CARDS: &[&str] = &["||", "o|", "|o", "|{", "}|", "o{", "}o"];
 ///   an optional `: label`. Identifying links draw solid lines; non-identifying links draw dotted
 ///   lines.
 /// - `direction TD|TB|BT|LR|RL` chooses the flow direction (default `TD`).
+/// - `accTitle` and `accDescr` are skipped.
 ///
 /// ```
 /// use apollinaire_ascii::diagram::er_diagram;
@@ -60,6 +61,7 @@ struct Reader {
     entries: usize,
     /// Currently open `ENTITY {` block: (entity id, opening line number).
     open_block: Option<(usize, usize)>,
+    accessibility: Accessibility,
 }
 
 fn valid_entity_name(name: &str) -> bool {
@@ -114,7 +116,15 @@ impl Reader {
                 self.started = true;
                 continue;
             }
-            self.statement(number, stmt)?;
+            let Some(stmt) = self
+                .accessibility
+                .strip(number, stmt, timeline::accessibility)
+            else {
+                return Ok(());
+            };
+            if !stmt.is_empty() {
+                self.statement(number, stmt)?;
+            }
         }
         Ok(())
     }
@@ -245,6 +255,7 @@ impl Reader {
                 "The entity block opened on line {line} is not closed"
             ));
         }
+        self.accessibility.finish()?;
         if self.nodes.is_empty() {
             return Err("An ER diagram needs at least one entity".into());
         }

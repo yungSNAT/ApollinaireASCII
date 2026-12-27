@@ -6,6 +6,7 @@
 use super::graph::{
     BoxNode, Edge, EndMark, Flow, Graph, MAX_LINKS, MAX_NODES, layout_fitted, parse_direction,
 };
+use super::{Accessibility, case_sensitive_accessibility};
 use crate::{Frame, MAX_INPUT_BYTES, Result};
 use std::collections::HashMap;
 
@@ -20,7 +21,8 @@ use std::collections::HashMap;
 ///   `[..]`, `(..)`, `{..}`, `((..))`, `(((..)))`, `([..])`, `[[..]]`, `[(..)]`, `{{..}}`,
 ///   `>..]`, `[/../]` and the like. Text may be double-quoted and breaks at `<br>`, `<br/>`,
 ///   `<br />` or `</br>`. Every shape is drawn as the same box, a decision included; a node's
-///   text defaults to its name, and a later shape replaces it.
+///   text defaults to its name, and a later shape replaces it. A written `\n` breaks a line
+///   too, as in Mermaid.
 /// - Links: `-->`, `---`, `<-->`, dotted `-.->` and `-.-`, thick `==>` and `===`, drawn alike;
 ///   each extra `-`, `.` or `=` asks for one more rank. Text on a link, written
 ///   `-->|text|` or `-- text -->` (optionally double-quoted, with `<br>` line breaks), takes a
@@ -34,7 +36,7 @@ use std::collections::HashMap;
 /// - Chains (`A --> B --> C`) and groups (`A & B --> C`, linking every pair), with a space on
 ///   each side of each `&`, as Mermaid requires.
 /// - `classDef`, `class`, `style` and `linkStyle` statements and `:::class` suffixes are
-///   skipped: the output has no colour.
+///   skipped: the output has no colour. So are `accTitle` and `accDescr`.
 ///
 /// - Node metadata straight after a node's name or shape, `A@{ shape: cyl, label: Text }`, as
 ///   Mermaid 12.3.0 reads it: keys `shape` (any shape name or alias Mermaid documents that it
@@ -158,6 +160,7 @@ fn parse(source: &str) -> Result<Graph> {
 struct Reader {
     flow: Option<Flow>,
     parser: Parser,
+    accessibility: Accessibility,
 }
 
 impl Reader {
@@ -173,17 +176,19 @@ impl Reader {
                 after
             }
         };
-        self.parser.line(&mut Cursor {
+        let mut cursor = Cursor {
             line,
             at: 0,
             number,
             dropped: dropped(line),
-        })
+        };
+        self.parser.line(&mut cursor, &mut self.accessibility)
     }
     fn finish(self) -> Result<Graph> {
         let flow = self
             .flow
             .ok_or("A flowchart starts with flowchart or graph")?;
+        self.accessibility.finish()?;
         if self.parser.labels.is_empty() {
             return Err("A flowchart needs at least one node".into());
         }
@@ -217,9 +222,13 @@ fn direction(number: usize, header: &str) -> Result<Flow> {
 }
 
 impl Parser {
-    fn line(&mut self, c: &mut Cursor) -> Result<()> {
+    fn line(&mut self, c: &mut Cursor, accessibility: &mut Accessibility) -> Result<()> {
         loop {
-            c.skip_spaces();
+            let left = accessibility.strip(c.number, c.rest(), case_sensitive_accessibility);
+            let Some(left) = left.map(str::len) else {
+                return Ok(());
+            };
+            c.at = c.line.len() - left;
             match c.peek() {
                 None => return Ok(()),
                 Some(b';') => {
@@ -648,7 +657,7 @@ fn markup(text: &str) -> Option<&'static str> {
         )
 }
 
-/// Node or link text split at `<br>` breaks and decoded, or refused where Mermaid 12.3.0
+/// Node or link text split at `<br>` and written `\n` breaks and decoded, or refused where Mermaid 12.3.0
 /// draws other than it: an icon or maths ([`markup`]), a hexadecimal code such as `#x3B;`
 /// (shown as `&x3B;`), a decimal code naming no character (shown as U+FFFD), and a `;` that
 /// the line's `style` or `classDef` rewrite drops. The text ran from `from` to the cursor.
@@ -661,7 +670,8 @@ fn drawn(c: &Cursor, text: &str, from: usize) -> Result<Vec<String>> {
             "Mermaid's style or classDef rewrite drops the ; in this text; end the line with ;",
         ));
     }
-    super::split_breaks(c.number, text)?
+    let text = text.replace("\\n", "<br>");
+    super::split_breaks(c.number, &text)?
         .into_iter()
         .map(|line| super::decode_unchecked(c.number, line.trim()))
         .collect()

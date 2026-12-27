@@ -3,7 +3,7 @@
 
 //! Mermaid XY charts (`xychart-beta` / `xychart`) rendered as ASCII bar/line plots.
 
-use super::{clean_quoted, decode};
+use super::{Accessibility, clean_quoted, decode, timeline};
 use crate::{Frame, MAX_INPUT_BYTES, Result};
 
 const BAR_WIDTH: usize = 30;
@@ -22,6 +22,7 @@ pub(super) fn xychart_fitted(source: &str, max_width: Option<usize>) -> Result<F
     if !reader.started {
         return Err("An XY chart starts with xychart-beta or xychart".into());
     }
+    reader.accessibility.finish()?;
     if reader.series.is_empty() {
         return Err("An XY chart needs at least one bar or line series".into());
     }
@@ -41,6 +42,7 @@ struct Series {
 #[derive(Default)]
 struct Reader {
     started: bool,
+    accessibility: Accessibility,
     title: Option<String>,
     x_labels: Vec<String>,
     y_label: Option<String>,
@@ -64,6 +66,15 @@ impl Reader {
                 return Ok(());
             }
             return Err(format!("Line {number}: expected xychart-beta"));
+        }
+        let Some(line) = self
+            .accessibility
+            .strip(number, line, timeline::accessibility)
+        else {
+            return Ok(());
+        };
+        if line.is_empty() {
+            return Ok(());
         }
         if let Some(rest) = line.strip_prefix("title ") {
             self.title = Some(clean_quoted(number, rest)?);
@@ -110,9 +121,6 @@ impl Reader {
                 kind: SeriesKind::Line,
                 values,
             });
-            return Ok(());
-        }
-        if line.starts_with("accTitle") || line.starts_with("accDescr") {
             return Ok(());
         }
         Err(format!(

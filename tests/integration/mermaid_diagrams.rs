@@ -213,7 +213,7 @@ classDiagram
     assert!(text.contains("<<interface>>"), "{text}");
     assert!(text.contains("+investigate()"), "{text}");
     assert!(text.contains("<|-- extends"), "{text}");
-    assert!(text.contains("1..* members"), "{text}");
+    assert!(text.contains("1 to * members"), "{text}");
     assert!(text.contains("*"), "{text}");
     assert!(text.contains("o"), "{text}");
     assert!(text.contains(":"), "{text}");
@@ -225,7 +225,7 @@ classDiagram
     )
     .unwrap();
     assert_ascii(&lr);
-    assert!(lr.text().contains("1..2..0..1 uses"), "{}", lr.text());
+    assert!(lr.text().contains("1..2 to 0..1 uses"), "{}", lr.text());
     assert!(lr.text().contains("a;b"), "{}", lr.text());
 }
 
@@ -484,4 +484,47 @@ fn every_diagram_refuses_entity_codes_mermaid_draws_as_other_text() {
             );
         }
     }
+}
+
+#[test]
+fn accessibility_lines_and_blocks_draw_nothing() {
+    // Each family's header and body, and whether Mermaid reads its keywords in any letter case.
+    for (head, body, any_case) in [
+        ("flowchart TD", "A --> B", false),
+        ("sequenceDiagram", "A->>B: hi", true),
+        ("stateDiagram-v2", "A --> B", true),
+        ("classDiagram", "A --> B", false),
+        ("erDiagram", "A ||--o{ B : has", true),
+        ("quadrantChart", "A: [0.3, 0.6]", true),
+        ("xychart-beta", "bar [1, 2]", true),
+    ] {
+        let plain = mermaid(&format!("{head}\n  {body}")).unwrap().text();
+        for described in [
+            // The rest of the line is text, `;` and `}` included.
+            format!("{head}\n  accTitle: One; two }} three\n  accDescr : A; B\n  {body}"),
+            format!("{head}\n  accDescr {{ on 1 line }}\n  {body}"),
+            format!("{head}\n  {body}\n  accDescr {{\n    A --> C; D\n    %% }}\n  }}"),
+            // What follows a block on its last line is read.
+            format!("{head}\n  accDescr {{\n    text }} accDescr{{more}} {body}"),
+        ] {
+            assert_eq!(mermaid(&described).unwrap().text(), plain, "{described}");
+        }
+        let upper = mermaid(&format!("{head}\n  ACCTITLE: Shown\n  {body}"));
+        assert_eq!(upper.is_ok_and(|f| f.text() == plain), any_case, "{head}");
+        assert_eq!(
+            mermaid(&format!("{head}\n  {body}\n  accDescr {{\n  text")).unwrap_err(),
+            "The accDescr block opened on line 3 is not closed",
+        );
+        // Before the header they are no part of the diagram.
+        assert!(mermaid(&format!("accTitle: Early\n{head}\n  {body}")).is_err());
+    }
+    // After a `;` too.
+    let plain = mermaid("stateDiagram-v2\n  A --> B").unwrap().text();
+    let after = mermaid("stateDiagram-v2; A --> B; accTitle: x; y").unwrap();
+    assert_eq!(after.text(), plain);
+    // Other names that start the same way, and a class's member, are drawn.
+    let named = mermaid("flowchart TD\n  accTitleX --> accDescr").unwrap();
+    assert!(named.text().contains("| accTitleX |") && named.text().contains("| accDescr |"));
+    let member = class_diagram("classDiagram\n  class A {\n    accTitle: String\n  }").unwrap();
+    assert!(member.text().contains("| accTitle: String |"));
 }

@@ -6,6 +6,7 @@ use crate::common;
 #[cfg(target_os = "linux")]
 #[path = "cli/terminal_edit.rs"]
 mod terminal_edit;
+use apollinaire_ascii::Animation;
 use cli_support::{cli, cli_stdin, scratch};
 use std::io::Write;
 use std::process::Command;
@@ -82,6 +83,8 @@ fn output_names_of_files_the_tool_cannot_write_are_refused() {
         ("a.svg", "it cannot be a .svg file"),
         ("a.mp4", "it cannot be a .mp4 file"),
         ("a.js", ".js output needs --format react, ink or opentui"),
+        ("a.txt", "or select --frame N for text"),
+        ("a.TXT", "or select --frame N for text"),
     ] {
         let (output, path) = ghost(name, &[]);
         assert!(!output.status.success(), "{name}");
@@ -102,7 +105,71 @@ fn output_names_of_files_the_tool_cannot_write_are_refused() {
         assert!(output.status.success(), "{name}: {}", text(&output.stderr));
         assert!(path.exists(), "{name}");
     }
+    // An extension picks its format in any letter case.
+    for (name, more, start) in [
+        ("c.HTML", &[][..], "<!doctype html>"),
+        ("c.Cast", &[], "{\"version\":"),
+        ("c.JSON", &[], "{\"format\":"),
+        ("c.PY", &[], "#"),
+        ("c.txt", &["--frame", "0"], " "),
+    ] {
+        let (output, path) = ghost(name, more);
+        assert!(output.status.success(), "{name}: {}", text(&output.stderr));
+        let written = std::fs::read_to_string(path).unwrap();
+        assert!(written.to_lowercase().starts_with(start), "{name}");
+    }
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_byte_order_mark_before_a_diagram_table_or_tree_is_read_past() {
+    for (args, source) in [
+        (&["diagram", "-"][..], "flowchart TD\n  A --> B"),
+        (&["table", "-"], "a,b\n1,2"),
+        (&["tree", "-"], "a\n  b"),
+    ] {
+        let plain = cli_stdin(args, source.as_bytes());
+        assert!(plain.status.success(), "{}", text(&plain.stderr));
+        let marked = cli_stdin(args, format!("\u{feff}{source}").as_bytes());
+        assert!(marked.status.success(), "{}", text(&marked.stderr));
+        assert_eq!(marked.stdout, plain.stdout, "{args:?}");
+        // Only the first one is a mark.
+        let twice = cli_stdin(args, format!("\u{feff}\u{feff}{source}").as_bytes());
+        assert!(!twice.status.success(), "{args:?}");
+    }
+    // Markdown is written back with its mark.
+    let page = "\u{feff}# Title\n";
+    let kept = cli_stdin(&["diagram", "-", "--markdown"], page.as_bytes());
+    assert_eq!(text(&kept.stdout), page);
+}
+
+#[test]
+fn errors_send_no_control_characters_to_the_terminal() {
+    let dir = scratch("control");
+    let project = dir.join("shared.json");
+    let field = "\\u001b]0;owned\\u0007\\u001b[2J\\u009b";
+    std::fs::write(
+        &project,
+        format!("{{\"format\":\"asciiforge\",\"{field}\":1}}"),
+    )
+    .unwrap();
+    let path = project.to_str().unwrap();
+    for args in [&["check", path][..], &["import", path]] {
+        let refused = cli(args);
+        assert!(!refused.status.success(), "{args:?}");
+        let shown = text(&refused.stderr);
+        assert!(
+            !shown.contains(|c: char| c.is_control() && !matches!(c, '\n' | '\r')),
+            "{shown:?}"
+        );
+    }
+    let shown = cli(&["import", path]);
+    assert!(
+        text(&shown.stderr).contains("?]0;owned??[2J?"),
+        "{}",
+        text(&shown.stderr)
+    );
+    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]
@@ -407,7 +474,7 @@ fn animation_commands_report_invalid_scene_and_effect_options() {
 }
 
 #[test]
-fn compose_clips_a_transparent_stamp_and_rejects_animations() {
+fn compose_clips_a_transparent_stamp_and_titles_an_animation() {
     let dir = scratch("compose");
     let background = dir.join("background.txt");
     let stamp = dir.join("stamp.txt");
@@ -436,7 +503,30 @@ fn compose_clips_a_transparent_stamp_and_rejects_animations() {
         project.to_str().unwrap(),
     ]);
     assert!(!refused.status.success());
-    assert!(text(&refused.stderr).contains("Compose needs 2 static frames"));
+    assert!(text(&refused.stderr).contains("Compose needs a static overlay"));
+
+    // Onto an animation, the overlay is drawn on every frame, whose timing is kept.
+    let titled = cli(&[
+        "compose",
+        project.to_str().unwrap(),
+        background.to_str().unwrap(),
+    ]);
+    assert!(titled.status.success(), "{}", text(&titled.stderr));
+    let read = |json: &[u8]| Animation::from_json(std::str::from_utf8(json).unwrap()).unwrap();
+    let (before, after) = (
+        read(&std::fs::read(&project).unwrap()),
+        read(&titled.stdout),
+    );
+    assert_eq!(after.frames().len(), 2);
+    assert_eq!(after.looping(), before.looping());
+    for (old, new) in before.frames().iter().zip(after.frames()) {
+        assert_eq!(new.duration_ms, old.duration_ms);
+        let (old, new) = (old.frame.text(), new.frame.text());
+        for (row, (old, new)) in old.lines().zip(new.lines()).enumerate() {
+            let title = ["abc", "def"].get(row).copied().unwrap_or(&old[..3]);
+            assert_eq!(new, format!("{title}{}", &old[3..]));
+        }
+    }
     std::fs::remove_dir_all(dir).unwrap();
 }
 

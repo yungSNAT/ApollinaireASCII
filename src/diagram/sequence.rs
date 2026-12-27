@@ -50,6 +50,7 @@ enum Event {
     End,
 }
 
+/// Each text holds a line feed at each of its line breaks.
 struct Diagram {
     labels: Vec<String>,
     events: Vec<Event>,
@@ -82,9 +83,12 @@ struct WrappedDiagram {
 
 impl WrappedDiagram {
     fn from_diagram(diagram: &Diagram, wrap: Option<usize>) -> Self {
-        let wrap_non_empty = |text: &str| match wrap {
-            Some(width) => wrap_lines(text, width),
-            None => vec![text.to_owned()],
+        let wrap_non_empty = |text: &str| {
+            let lines = text.split('\n');
+            match wrap {
+                Some(width) => lines.flat_map(|line| wrap_lines(line, width)).collect(),
+                None => lines.map(str::to_owned).collect(),
+            }
         };
         let wrap_opt = |text: &str| {
             if text.is_empty() {
@@ -156,6 +160,8 @@ impl WrappedDiagram {
 ///   its own lifeline. `+` or `-` before the receiver, and `activate`
 ///   and `deactivate` statements, are read but draw no activation bar.
 /// - `autonumber` numbers the messages after it from 1.
+/// - The text of a participant, message or note breaks at `<br>`, `<br/>`, `<br />` or `</br>`;
+///   in a block's text, which takes 1 line, the break is a space.
 /// - Text may hold entity codes: `#59;` (any decimal code for a printable ASCII character)
 ///   and HTML names such as `#quot;`, `#amp;` or `#nbsp;` (a space), as in
 ///   [`flowchart`](super::flowchart); a `;` inside one does not end the statement, and a
@@ -164,7 +170,8 @@ impl WrappedDiagram {
 ///   `Note over A,B: text`.
 /// - Blocks `loop`, `opt`, `alt` with `else`, `par` with `and`, `critical` with `option`
 ///   and `break`, each closed by `end`, are framed with their kind and text. `rect` blocks
-///   are read but not drawn: they only colour a background.
+///   are read but not drawn: they only colour a background. `accTitle` and `accDescr` are
+///   skipped.
 ///
 /// `box`, `create`, `destroy`, `title`, links, `autonumber` with a start or step, half
 /// arrowheads, other entities, participant names in other characters and any other syntax are

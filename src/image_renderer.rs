@@ -212,12 +212,23 @@ pub(crate) fn check_pixels(width: u32, height: u32) -> Result<()> {
     }
     Ok(())
 }
-fn limits() -> Limits {
+fn limits(max_alloc: u64) -> Limits {
     let mut limits = Limits::default();
     limits.max_image_width = Some(4096);
     limits.max_image_height = Some(4096);
-    limits.max_alloc = Some(128 * 1024 * 1024);
+    limits.max_alloc = Some(max_alloc);
     limits
+}
+/// A still image's decoder. A small PNG can hold a colour profile that unpacks to hundreds of MiB.
+/// No profile is used, and the first limit drops one that size. A picture with more than that of
+/// other data beside it is opened again under the full limit.
+fn open_still(bytes: &[u8], format: ImageFormat) -> image::ImageResult<impl ImageDecoder + '_> {
+    let open = |max_alloc| {
+        let mut reader = ImageReader::with_format(Cursor::new(bytes), format);
+        reader.limits(limits(max_alloc));
+        reader.into_decoder()
+    };
+    open(16 * 1024 * 1024).or_else(|_| open(128 * 1024 * 1024))
 }
 /// GIFs become timed text frames. Zero GIF delays use 100 ms.
 pub fn decode_media(bytes: &[u8], options: &RenderOptions) -> Result<Animation> {
@@ -246,11 +257,7 @@ pub fn decode_media_as(bytes: &[u8], options: &RenderOptions, glyphs: Glyphs) ->
         }
         decode_gif_frames(bytes, options, glyphs, count)
     } else {
-        let mut reader = ImageReader::with_format(Cursor::new(bytes), format);
-        reader.limits(limits());
-        let mut decoder = reader
-            .into_decoder()
-            .map_err(|e| format!("Image header: {e}"))?;
+        let mut decoder = open_still(bytes, format).map_err(|e| format!("Image header: {e}"))?;
         let (w, h) = decoder.dimensions();
         check_pixels(w, h)?;
         // Phones store a photo as the sensor read it, with a tag saying how to turn it. A tag
@@ -510,4 +517,52 @@ fn multi_batch_gif_preserves_frame_order_and_delays() {
         let expected = if i % 2 == 0 { " @" } else { "@ " };
         assert_eq!(tf.frame.text(), expected);
     }
+}
+
+#[cfg(test)]
+#[test]
+fn a_png_drops_a_vast_colour_profile_and_keeps_its_picture() {
+    use std::io::Write;
+    const MIB: usize = 1024 * 1024;
+    let mut plain = Cursor::new(Vec::new());
+    image::GrayImage::from_fn(2, 1, |x, _| image::Luma([255 * x as u8]))
+        .write_to(&mut plain, ImageFormat::Png)
+        .unwrap();
+    let plain = plain.into_inner();
+    let with = |chunk: Vec<u8>| {
+        let mut sum = flate2::Crc::new();
+        sum.update(&chunk);
+        let length = (chunk.len() as u32 - 4).to_be_bytes();
+        // The header's chunk ends at byte 33.
+        let parts = [
+            &plain[..33],
+            &length,
+            &chunk,
+            &sum.sum().to_be_bytes(),
+            &plain[33..],
+        ];
+        parts.concat()
+    };
+    let profile = |size| {
+        let mut unpacked =
+            flate2::write::ZlibEncoder::new(b"iCCPp\0\0".to_vec(), flate2::Compression::fast());
+        unpacked.write_all(&vec![0; size]).unwrap();
+        with(unpacked.finish().unwrap())
+    };
+    let options = RenderOptions {
+        width: 2,
+        height: Some(1),
+        ..RenderOptions::default()
+    };
+    let drawn = |png: &[u8]| decode_media(png, &options).unwrap();
+    for (png, kept) in [(profile(5 * MIB), true), (profile(20 * MIB), false)] {
+        assert!(png.len() < MIB);
+        let mut decoder = open_still(&png, ImageFormat::Png).unwrap();
+        assert_eq!(decoder.icc_profile().unwrap().is_some(), kept);
+        assert_eq!(drawn(&png), drawn(&plain));
+    }
+    // Text over the first limit.
+    let mut text = b"tEXtk\0".to_vec();
+    text.resize(20 * MIB, b'x');
+    assert_eq!(drawn(&with(text)), drawn(&plain));
 }

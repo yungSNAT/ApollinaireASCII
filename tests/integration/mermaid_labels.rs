@@ -73,7 +73,7 @@ fn quoted_labels_with_delimiters_work_across_other_mermaid_families() {
     assert!(cls_text.contains("Box {a, b}"), "{cls_text}");
     assert!(cls_text.contains("+int size"), "{cls_text}");
     assert!(cls_text.contains("List [T] (v2)"), "{cls_text}");
-    assert!(cls_text.contains("0:1..1:n maps"), "{cls_text}");
+    assert!(cls_text.contains("0:1 to 1:n maps"), "{cls_text}");
 
     // State diagrams: arrows, brackets, braces, colons and semicolons inside quoted descriptions.
     let st = state_diagram(
@@ -344,12 +344,12 @@ fn multiline_br_labels_render_across_nodes_edges_and_directions() {
     let many_node = format!("flowchart TD\n  A[{}]", "x<br>".repeat(300));
     assert_eq!(
         flowchart(&many_node).unwrap_err(),
-        "Line 2: the node's text needs more than 256 rows"
+        "Line 2: the text needs more than 256 rows"
     );
     let many_edge = format!("flowchart TD\n  A -->|{}| B", "x<br>".repeat(300));
     assert_eq!(
         flowchart(&many_edge).unwrap_err(),
-        "Line 2: the node's text needs more than 256 rows"
+        "Line 2: the text needs more than 256 rows"
     );
 
     // Mindmap and timeline `<br>` parity check.
@@ -403,4 +403,13 @@ fn whitespace_handling_trims_outer_spaces_preserves_inner_spaces_and_refuses_tab
             "{bad:?}"
         );
     }
+}
+
+#[test]
+fn flowchart_text_breaks_at_a_written_line_feed() {
+    let tagged = "flowchart TD\n  A[\"API<br>Server\"] -->|yes<br>now| B";
+    assert_eq!(
+        mermaid(&tagged.replace("<br>", "\\n")).unwrap().text(),
+        mermaid(tagged).unwrap().text()
+    );
 }

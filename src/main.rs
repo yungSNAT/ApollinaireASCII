@@ -450,9 +450,9 @@ enum Command {
         #[arg(long)]
         bin: bool,
     },
-    /// Overlay one static text frame onto another.
+    /// Overlay a static text frame onto another, or onto every frame of an animation.
     Compose {
-        /// Static .txt or .json frame to draw onto.
+        /// Static or animated .txt or .json art to draw onto.
         background: PathBuf,
         /// Static .txt or .json frame to draw over it.
         overlay: PathBuf,
@@ -573,10 +573,15 @@ fn command() -> std::process::ExitCode {
             } else {
                 ("apollinaire", 1)
             };
-            eprintln!("{prefix}: {error}");
+            eprintln!("{prefix}: {}", printable(&error));
             std::process::ExitCode::from(code)
         }
     }
+}
+/// `text` with `?` for each control character but a line feed. An error can quote a file, whose
+/// text must not reach the terminal as commands.
+fn printable(text: &str) -> String {
+    text.replace(|c: char| c.is_control() && c != '\n', "?")
 }
 fn run(args: Args) -> Result<()> {
     if args.export.format.is_none() {
@@ -715,8 +720,8 @@ fn run(args: Args) -> Result<()> {
             input,
             separator,
             rules,
-        } => Animation::still(diagram::table(&read_text(&input)?, separator, rules)?),
-        Command::Tree { input } => Animation::still(diagram::tree(&read_text(&input)?)?),
+        } => Animation::still(diagram::table(&read_source(&input)?, separator, rules)?),
+        Command::Tree { input } => Animation::still(diagram::tree(&read_source(&input)?)?),
         Command::Diagram {
             capabilities: true, ..
         } => {
@@ -737,8 +742,13 @@ fn run(args: Args) -> Result<()> {
             budget,
             capabilities: false,
         } => {
-            let source =
-                read_text(&input.expect("clap requires the input without --capabilities"))?;
+            let input = input.expect("clap requires the input without --capabilities");
+            // Markdown is written back as it was read, mark included.
+            let source = if markdown {
+                read_text(&input)?
+            } else {
+                read_source(&input)?
+            };
             match budget {
                 BudgetName::Default => diagram::Budget::DEFAULT,
                 BudgetName::Strict => diagram::Budget::STRICT,
@@ -986,12 +996,19 @@ fn run(args: Args) -> Result<()> {
         } => {
             let base = load(&background, true)?;
             let stamp = load(&overlay, true)?;
-            if base.frames().len() != 1 || stamp.frames().len() != 1 {
-                return Err("Compose needs 2 static frames".into());
+            let [stamp] = stamp.frames() else {
+                return Err("Compose needs a static overlay".into());
+            };
+            let mut frames = Vec::with_capacity(base.frames().len());
+            for entry in base.frames() {
+                let mut canvas = Canvas::from_frame(&entry.frame);
+                canvas.overlay(&stamp.frame, x, y, transparent_spaces)?;
+                frames.push(TimedFrame {
+                    frame: canvas.finish(),
+                    duration_ms: entry.duration_ms,
+                });
             }
-            let mut canvas = Canvas::from_frame(&base.frames()[0].frame);
-            canvas.overlay(&stamp.frames()[0].frame, x, y, transparent_spaces)?;
-            Animation::still(canvas.finish())
+            Animation::new(frames, base.looping())?
         }
         Command::Transform {
             input,
@@ -1158,13 +1175,17 @@ pub(crate) fn emit(bytes: &[u8]) -> Result<()> {
         _ => Ok(()),
     }
 }
-/// Refuse an output name whose extension promises a file the export would not be.
-fn check_output_name(output: Option<&Path>) -> Result<()> {
-    let extension = output
+/// The extension of an output name in lower case, or nothing.
+fn extension(output: Option<&Path>) -> String {
+    output
         .and_then(|p| p.extension())
         .and_then(|s| s.to_str())
         .unwrap_or_default()
-        .to_ascii_lowercase();
+        .to_ascii_lowercase()
+}
+/// Refuse an output name whose extension promises a file the export would not be.
+fn check_output_name(output: Option<&Path>) -> Result<()> {
+    let extension = extension(output);
     match extension.as_str() {
         "js" | "jsx" => Err(format!(
             "3 formats write JavaScript, so .{extension} output needs --format react, ink or opentui"
@@ -1177,19 +1198,20 @@ fn check_output_name(output: Option<&Path>) -> Result<()> {
 }
 /// Choose the format from --format, the output extension or the frame count, and render it.
 fn export(project: &Animation, args: &Export, output: Option<&Path>) -> Result<(Format, String)> {
-    let format = args.format.unwrap_or_else(|| {
-        match output.and_then(|p| p.extension()).and_then(|s| s.to_str()) {
-            Some("json") => Format::Json,
-            Some("html") => Format::Html,
-            Some("cast") => Format::Cast,
-            Some("go") => Format::Bubbletea,
-            Some("py") => Format::Python,
-            Some("rb") => Format::Ruby,
-            Some("cs") => Format::Csharp,
+    let format = args
+        .format
+        .unwrap_or_else(|| match extension(output).as_str() {
+            "txt" => Format::Text,
+            "json" => Format::Json,
+            "html" => Format::Html,
+            "cast" => Format::Cast,
+            "go" => Format::Bubbletea,
+            "py" => Format::Python,
+            "rb" => Format::Ruby,
+            "cs" => Format::Csharp,
             _ if project.frames().len() > 1 && args.frame.is_none() => Format::Json,
             _ => Format::Text,
-        }
-    });
+        });
     if args.frame.is_some() && !matches!(format, Format::Text) {
         return Err("--frame applies only to text output".into());
     }
@@ -1235,6 +1257,10 @@ fn create_new(path: &Path, content: &str) -> Result<()> {
 /// nested parallelism.
 fn is_heavy_batch_input(input: &Path) -> bool {
     const HEAVY_DECODED_BYTES: u64 = 8 * 1024 * 1024;
+    // A small PNG can hold a colour profile that unpacks to hundreds of MiB, so the check stops at
+    // what decoding allows for it.
+    let mut limits = image::Limits::default();
+    limits.max_alloc = Some(16 * 1024 * 1024);
     if ffmpeg::is_video(input) || fetch::is_url(&input.to_string_lossy()) {
         return true;
     }
@@ -1248,7 +1274,10 @@ fn is_heavy_batch_input(input: &Path) -> bool {
     image::ImageReader::open(input)
         .ok()
         .and_then(|r| r.with_guessed_format().ok())
-        .and_then(|r| r.into_decoder().ok())
+        .and_then(|mut r| {
+            r.limits(limits);
+            r.into_decoder().ok()
+        })
         .is_none_or(|decoder| decoder.total_bytes() > HEAVY_DECODED_BYTES)
 }
 
@@ -1318,7 +1347,8 @@ fn batch(
             }
             Err(error) => {
                 failed += 1;
-                eprintln!("apollinaire: {}: {error}", input.display());
+                let line = format!("{}: {error}", input.display());
+                eprintln!("apollinaire: {}", printable(&line));
             }
         }
     }
@@ -1456,6 +1486,14 @@ fn read_font(path: &Path, index: Option<usize>) -> Result<String> {
 }
 fn read_text(path: &Path) -> Result<String> {
     utf8(read_bounded(path, MAX_INPUT_BYTES)?)
+}
+/// [`read_text`] without the byte order mark some Windows programs write first.
+fn read_source(path: &Path) -> Result<String> {
+    let mut text = read_text(path)?;
+    if text.starts_with('\u{feff}') {
+        text.drain(..'\u{feff}'.len_utf8());
+    }
+    Ok(text)
 }
 fn utf8(bytes: Vec<u8>) -> Result<String> {
     String::from_utf8(bytes)
@@ -1702,6 +1740,24 @@ fn heavy_batch_input_checks_decoded_dimensions_and_gif_magic() {
     let overflow_pnm = dir.join("overflow.ppm");
     std::fs::write(&overflow_pnm, b"P6\n2147483648 2147483648\n255\n").unwrap();
     assert!(is_heavy_batch_input(&overflow_pnm));
+
+    // Text beside the picture counts once it passes what the check sets aside.
+    for (mib, heavy) in [(5, false), (20, true)] {
+        let mut chunk = b"tEXtk\0".to_vec();
+        chunk.resize(mib * 1024 * 1024, b'x');
+        let mut sum = flate2::Crc::new();
+        sum.update(&chunk);
+        let length = (chunk.len() as u32 - 4).to_be_bytes();
+        let mut bytes = std::fs::read(&small).unwrap();
+        // The header's chunk ends at byte 33.
+        bytes.splice(
+            33..33,
+            [&length, &chunk[..], &sum.sum().to_be_bytes()].concat(),
+        );
+        let wordy = dir.join("wordy.png");
+        std::fs::write(&wordy, bytes).unwrap();
+        assert_eq!(is_heavy_batch_input(&wordy), heavy, "{mib} MiB");
+    }
 
     let disguised_gif = dir.join("disguised.png");
     std::fs::write(&disguised_gif, b"GIF89a\x01\x00\x01\x00").unwrap();
