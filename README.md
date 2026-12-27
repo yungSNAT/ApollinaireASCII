@@ -19,7 +19,9 @@
 
 ![A ghost drawn in # and : characters floats up and down](docs/media/ghost.gif)
 
-<sub>A preview of `apollinaire animate ghost`. The tools themselves output text, never images.</sub>
+![The word ASCII, its letters built from its own letters, drips into a rippling pool](docs/media/leak.gif)
+
+<sub>Previews of `apollinaire animate ghost` and `apollinaire animate leak --text "ASCII" --height 22 --frames 48 --fps 12`. The tools themselves output text, never images.</sub>
 
 ApollinaireASCII creates static art, block letters and animated scenes made of real, selectable ASCII characters. The `apollinaire-ascii` Rust library and CLI share their rendering and validation code with the browser editor.
 
