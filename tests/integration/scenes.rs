@@ -8,6 +8,18 @@ use apollinaire_ascii::{
     Animation, BorderStyle, EffectOptions, Frame, SceneOptions, animation, effects,
 };
 
+/// The scenes timed by the clock or the frame number, each with its reference frames.
+const TIMED: [(&str, &str); 5] = [
+    ("donut", include_str!("../fixtures/scenes/donut.txt")),
+    (
+        "starfield",
+        include_str!("../fixtures/scenes/starfield.txt"),
+    ),
+    ("rain", include_str!("../fixtures/scenes/rain.txt")),
+    ("reveal", include_str!("../fixtures/scenes/reveal.txt")),
+    ("scroll", include_str!("../fixtures/scenes/scroll.txt")),
+];
+
 /// The scenes that loop without a seam, each with its reference frames.
 const SEAMLESS: [(&str, &str); 17] = [
     ("ghost", include_str!("../fixtures/scenes/ghost.txt")),
@@ -64,15 +76,17 @@ fn sample(animation: &Animation) -> String {
 /// `apollinaire animate SCENE --width 40 --height 16 --frames 8 --seed 7 --text Leak --format text
 /// --frame N` prints a scene's frame.
 #[test]
-fn seamless_scenes_draw_their_reference_frames() {
-    for (scene, expected) in SEAMLESS {
+fn every_scene_draws_its_reference_frames() {
+    let pinned: Vec<_> = TIMED.into_iter().chain(SEAMLESS).collect();
+    assert_eq!(pinned.len(), animation::SCENES.len());
+    for (scene, expected) in pinned {
         let drawn = sample(&animation::generate(scene, &options()).unwrap());
         assert_eq!(drawn, expected, "{scene}");
     }
 }
 
 /// `apollinaire text "Leak" --font small | apollinaire effect NAME - --duration 800 --fps 10
-/// --seed 7 --format text --frame N` prints an effect's frame.
+/// --seed 27 --format text --frame N` prints an effect's frame.
 #[test]
 fn glitch_life_and_dissolve_draw_their_reference_frames() {
     let source = lettering::render("Leak", "small", None, Alignment::Left, None).unwrap();
