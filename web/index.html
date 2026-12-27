@@ -42,7 +42,7 @@
         <select id="mode"><option value="scene">Animated scene</option><option value="art">Static artwork</option><option value="letters">Block letters</option><option value="generator">Maze, sky or pattern</option><option value="blank">Blank canvas</option></select>
         <div id="scene-fields">
           <label for="scene">Scene</label>
-          <select id="scene"><option>ghost</option><option>donut</option><option>wave</option><option>starfield</option><option>rain</option><option>fire</option><option>reveal</option><option>scroll</option></select>
+          <select id="scene"></select>
           <div class="pair"><div><label for="frames">Frames</label><input id="frames" type="number" min="1" max="600" value="80"></div><div><label for="fps">Frames / second</label><input id="fps" type="number" min="1" max="60" value="20"></div></div>
         </div>
         <div id="generator-fields" hidden>
@@ -72,7 +72,7 @@
           <p id="art-matches" aria-live="polite"></p>
         </div>
         <div id="text-fields">
-          <label for="message">Text for lettering, reveal, scroll or the text pattern</label>
+          <label for="message">Text for lettering, scenes that use words or the text pattern</label>
           <textarea id="message" rows="2" maxlength="512">HELLO, FRIEND</textarea>
         </div>
         <div id="letter-fields" hidden>
@@ -86,6 +86,7 @@
         <div class="pair"><div><label for="width">Columns</label><input id="width" type="number" min="1" max="512" value="72"></div><div><label for="height">Rows</label><input id="height" type="number" min="1" max="256" value="24"></div></div>
         <label class="check"><input id="border" type="checkbox"> Add a text border</label>
         <label for="border-style">Border style</label><select id="border-style"><option value="plain">Plain +-|</option><option value="rounded">Rounded .-'</option><option value="dotted">Dotted .:</option><option value="heavy">Heavy #=</option><optgroup label="Box designs"><option value="curly">Curly {~}</option><option value="zigzag">Zigzag /\</option><option value="rail">Rail ||=</option><option value="film">Film []</option><option value="ticket">Ticket /~\</option><option value="shadow">Shadow #</option><option value="bracket">Bracket +-</option><option value="crest">Crest &lt;o&gt;</option></optgroup></select>
+        <label for="border-title">Border title (optional; box designs have none)</label><input id="border-title" type="text" maxlength="80" autocomplete="off">
         <button id="generate" class="primary" type="button" disabled>Generate artwork</button>
         <details>
           <summary>Convert an image, video or camera</summary>
@@ -282,6 +283,9 @@
           <div class="actions"><button id="flip-horizontal" type="button">Flip columns</button><button id="flip-vertical" type="button">Flip rows</button></div>
            <label class="check"><input id="mirror-glyphs" type="checkbox"> Mirror directional characters when flipping or rotating</label>
            <p class="hint">Horizontal mirrors swap slash and bracket pairs. Vertical mirrors swap slashes and ^/v arrowheads; leave this off when v is text.</p>
+          <label for="calligram-text">Calligram words</label><textarea id="calligram-text" rows="2" maxlength="512">HELLO, FRIEND</textarea>
+          <div class="actions"><button id="calligram" type="button">Draw this frame in these words</button></div>
+          <p class="hint">The letters replace the frame's marks in reading order. Spaces and faint marks such as . and : stay.</p>
           <p>Undo history is limited to 16 million cells. Save the project to keep all frames and timings.</p>
         </details>
       </section>

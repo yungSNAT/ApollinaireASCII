@@ -1,0 +1,51 @@
+-- 1
+le:.  ::.   ..    ak:.              ::  
+kle.. e:.   :     ea:.. .     .     k:. 
+ak::. le..  :.    le::  .     .     ak..
+Eak:. k::.  :..   Kle:. :     .     e::.
+Leak..ak:.  ::    Akl:....    ..    le:.
+Kle::.eak.. k:.   Eak:: :.    :.    kle.
+      le::. a:..        ::    ::    ak::
+      Kle:. e::         e..   k..   Eak:
+      Akle..le:.        l:.   a:.   Leak
+      Eak::.kl:..       k::   e::   Kle:
+            ak::        ak..  le..      
+            Eak:.       ea:.. kl:.      
+            Lea:..      le::  ak::      
+.           Kle::       Kle:. Eak..     
+                        Akl:..lea:.     
+.                 .     Eak:: Kle::     
+-- 4
+.     ak::.             Leak..::        
+:     Eak:.             Kle::.e..       
+..    Leak..                  l:.       
+:.    Kle::.                  k::   .   
+::                            ak..  .   
+k..                           ea:.  :   
+a:.                           le::  ..  
+e::         .                 Kle.. :.  
+le..        .                 akl:. ::  
+kl:.        .     .     .     Eak:: k.. 
+ak::        ..    .           LEak..a:. 
+Eak:. .     :.    :     .           e:: 
+Lea:..      :.    :.    ..          le..
+Kle:: .     k..   :..   :.          kl:.
+AKle:...    ::.   ::    :.          ak::
+      :.    e::   k:.   e..         Eak.
+-- 6
+            le::  :.    le..        LEak
+      .     Kle.. :..   k::.            
+      ..    akl:. ::    ak:.            
+      :.    Eak:: k:.   eak..           
+      :.    LEak..a:..  le::.           
+.     e..         e::   Kle:.           
+.     ::.         le:.  Akle..          
+:     k:.         kl:.. Eak::..         
+..    ak..        ak::        .         
+:.    e::.        Eak:.       .     .   
+::    le:.        Lea:..      ..    .   
+e..   kle..       Kle::       :.    :   
+l:.   ak::.                   ::    ..  
+k::   Eak:. .                 e..   :.  
+ak..  Leak...                 l:.   ::  
+ea:.  Kle::..           .     k::   e.. 

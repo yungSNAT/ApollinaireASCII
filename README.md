@@ -19,7 +19,9 @@
 
 ![A ghost drawn in # and : characters floats up and down](docs/media/ghost.gif)
 
-<sub>A preview of `apollinaire animate ghost`. The tools themselves output text, never images.</sub>
+![The word ASCII, its letters built from its own letters, drips into a rippling pool](docs/media/leak.gif)
+
+<sub>Previews of `apollinaire animate ghost` and `apollinaire animate leak --text "ASCII" --height 22 --frames 48 --fps 12`. The tools themselves output text, never images.</sub>
 
 ApollinaireASCII creates static art, block letters and animated scenes made of real, selectable ASCII characters. The `apollinaire-ascii` Rust library and CLI share their rendering and validation code with the browser editor.
 
@@ -31,11 +33,12 @@ Every frame contains bytes 32 through 126. Line feeds separate rows when saved a
 
 | Area | Included |
 | --- | --- |
-| Static art | 161 original pieces in 7 categories (animals, nature, objects, characters, borders and dividers, emoticons, banners), searchable by name or tag; blank canvases, character editing, borders in 4 styles or 8 box designs, with design files in the format of the boxes program, crops, flips, clipped composition and speech bubbles above any art or a cowsay `.cow` file's art, never run as Perl (`apollinaire say`) |
+| Static art | 161 original pieces in 7 categories (animals, nature, objects, characters, borders and dividers, emoticons, banners), searchable by name or tag; blank canvases, character editing, borders in 4 styles, with an optional title above a rule, or 8 box designs, with design files in the format of the boxes program, crops, flips, clipped composition and speech bubbles above any art or a cowsay `.cow` file's art, never run as Perl (`apollinaire say`) |
 | Tables, trees and diagrams | `apollinaire table` draws rules around delimited rows. `apollinaire tree` draws an indented outline. `apollinaire diagram` renders [34 Mermaid diagram types](#how-do-i-turn-a-mermaid-diagram-into-ascii) in printable ASCII. Use `--max-width` to fit a column or `--markdown` to replace fenced diagrams in the output. In the browser editor, place the result as a stamp with the pointer or keyboard. |
 | Lettering | 24 FIGlet and TOIlet fonts, including all 18 from FIGlet 2.2.5, plus filled block and outline styles; font-default, full-width, fitted and smushed layout for letters and lines; word wrap; multiline text; alignment; validated ASCII-only `.flf`, `.tlf` and TheDraw `.tdf` import (CLI and browser) |
-| Animation | Ghost, rotating donut, wave, starfield, rain, fire, text reveal and scrolling text; deterministic seeds |
-| Text effects | Reveal, typewriter, decrypt, scatter, wipes in 4 directions, rain, wave and burn, applied to any art or lettering, forwards or in reverse; set duration, FPS and seed |
+| Animation | Ghost, rotating donut, wave, starfield, rain, fire, text reveal and scrolling text; dripping letters over a pool, a vortex, a tunnel, growing roots and falling bands, all shaded with your words; ribbons of dither that part around a title; twinkling stars, water ripples, fireworks, a kaleidoscope, plasma, lava, signal lines and a glowing horizon; 17 of the 22 scenes loop without a seam; deterministic seeds |
+| Calligrams | Any art, lettering, converted photo or animation redrawn in the letters of a message, with its faint shading kept (`apollinaire transform art.txt calligram --message "..."`) |
+| Text effects | Reveal, typewriter, decrypt, scatter, glitch, wipes in 4 directions, rain, wave, burn, an ordered dissolve and Conway's Game of Life, applied to any art or lettering, forwards or in reverse; set duration, FPS and seed |
 | Media conversion | PNG, JPEG, GIF, WebP, BMP and PNM input; animated GIF timing; custom character ramps, aspect correction, transparency, inversion, gamma, contrast, dithering and edges, optionally drawn as `|`, `/`, `-` and `\` along their direction; characters matched to each cell's shape from all 95; presets in the browser editor; CLI batches and `https://` URLs; ANSI and CP437 art (`.ans`, `.asc`, `.nfo`, `.diz`, and UTF-8 ANSI as `.utf8.ans`) and XBIN, Artworx, iCE Draw, TundraDraw and BIN art (`.xb`, `.adf`, `.idf`, `.tnd`, and `.bin` on request) read as ASCII, with box drawing and shading mapped to ASCII characters, colour dropped and the SAUCE width kept; `.stl` (binary or text) and `.obj` 3D models drawn turning a full circle about one or 2 axes, shaded from a chosen light side with any ramp (`apollinaire model` and the browser editor's converter); REXPaint images (`.xp`) read the same way, each of their layers a layer in the browser editor |
 | Video and camera | In the browser editor: any video the browser plays, sampled at 1 to 60 frames per second between chosen start and end times; a live text preview from the camera and timed recordings of 1 to 60 seconds. From the CLI: MP4, MOV, WebM, MKV, AVI, Ogg and MPEG files sampled at the same rates and times through an installed ffmpeg, which can pick a neighbouring frame in a video with a variable frame rate (`apollinaire image clip.mp4`) |
 | Browser editor | Pencil, eraser, line, rectangle, ellipse, Bezier curve, fill, linear, radial and dithered character gradients, typing, area select/move/copy/paste/rotate and reusable art stamps on the character grid, each usable by keyboard; a character picker showing any of 5 built-in palettes or palettes added in the session, read from and saved as character palette JSON and usable as gradient or conversion characters; an option that keeps rectangles square and ellipses round; optional directional ASCII mirrors; diagram mode for joined `+-|` boxes, labels and arrows; up to 16 layers that share the frames, with show, hide, lock, show-only, reorder and merge, and named groups of neighbouring layers that show, hide, lock, show alone, move and delete together, saved in JSON and flattened in text and player exports; keyframes that move, stretch and turn a layer about an anchor, eased by 8 presets or a custom cubic curve drawn in ASCII, with line characters turning as the layer turns, shown in every export and CLI command; onion skin; select/copy text, timeline, frame-range timing/duplication/deletion/reordering, undo/redo, local file imports and opt-in local recovery |
@@ -53,13 +56,13 @@ Download the archive for your platform from [Releases](https://github.com/yungSN
 From v0.3.0, each archive has a signed build provenance attestation. To confirm an archive was built by this repository's release workflow from its release tag, run:
 
 ```sh
-gh attestation verify apollinaire-v0.12.3-x86_64-unknown-linux-musl.tar.gz \
+gh attestation verify apollinaire-v0.13.0-x86_64-unknown-linux-musl.tar.gz \
   --repo yungSNAT/ApollinaireASCII \
   --signer-workflow yungSNAT/ApollinaireASCII/.github/workflows/release.yml \
-  --source-ref refs/tags/v0.12.3
+  --source-ref refs/tags/v0.13.0
 ```
 
-From v0.4.2, each release also attaches the attestation itself as `apollinaire-<tag>.sigstore.json`. Add `--bundle apollinaire-v0.12.3.sigstore.json` to the command above to check an archive against that file instead of fetching the attestation from GitHub.
+From v0.4.2, each release also attaches the attestation itself as `apollinaire-<tag>.sigstore.json`. Add `--bundle apollinaire-v0.13.0.sigstore.json` to the command above to check an archive against that file instead of fetching the attestation from GitHub.
 
 v0.3.0 was built before the account was renamed, so its attestation names EquityBot, a name this repository no longer holds. The `--source-digest` line pins the commit the v0.3.0 tag points to, so only an archive built from that commit passes:
 
@@ -95,6 +98,8 @@ apollinaire text "RUST" --font block
 apollinaire text "Hello there, friend" --font slant --wrap 40 --horizontal fitted
 apollinaire say "Hello there" --art cat --style rounded
 apollinaire animate ghost --output ghost.json
+apollinaire animate leak --text "LEAK" --format html --output leak.html
+apollinaire art rocket | apollinaire transform - calligram --message "to the moon"
 apollinaire text "HELLO" --font block | apollinaire effect decrypt - --output hello.json
 apollinaire play ghost.json
 apollinaire edit ghost.json
@@ -165,7 +170,7 @@ The library has no browser or CLI dependency when default features are disabled:
 
 ```toml
 [dependencies]
-apollinaire-ascii = { version = "0.12", default-features = false }
+apollinaire-ascii = { version = "0.13", default-features = false }
 ```
 
 ```rust

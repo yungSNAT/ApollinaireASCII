@@ -23,6 +23,8 @@ Every drawing command prints to stdout; `--output FILE` writes a new file instea
 | A photo, logo or GIF as text | `apollinaire image logo.png --width 72` |
 | A border, crop, flip or rotation of existing art | `apollinaire transform art.txt border --style dotted` |
 | An animation (typewriter, decrypt, wave, burn) | `apollinaire effect typewriter cat.txt --output cat.json` |
+| A looping scene shaded with words (leak, vortex, roots, cascade, tunnel) | `apollinaire animate leak --text "LEAK" --output leak.json` |
+| Art redrawn in the letters of a message | `apollinaire transform art.txt calligram --message "to the moon"` |
 | A maze, night sky or pattern | `apollinaire generate --help` |
 | Whether a file is valid ASCII art | `apollinaire check art.txt` |
 
