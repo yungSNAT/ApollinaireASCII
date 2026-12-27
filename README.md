@@ -82,6 +82,8 @@ cargo install --locked apollinaire-ascii
 
 For unreleased changes on `master`, use `cargo install --locked --git https://github.com/yungSNAT/ApollinaireASCII apollinaire-ascii`.
 
+For Mermaid diagrams only, run `npm install -g apollinaire-ascii` with Node.js 20 or later, then `apollinaire diagram flow.mmd`.
+
 From v0.4.0, each archive holds shell completions in `completions/` and a manual page in `man/`, and the release attaches:
 
 - `apollinaire_<version>_amd64.deb` and `_arm64.deb`, which install the command, manual page and bash, zsh and fish completions: `sudo apt install ./apollinaire_<version>_amd64.deb`.
