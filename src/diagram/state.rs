@@ -8,7 +8,7 @@ use super::graph::{
     BoxNode, Edge, EndMark, Flow, Graph, MAX_LINKS, MAX_NODES, count_entry, direction_statement,
     layout_fitted,
 };
-use super::{decode, split_statements};
+use super::{Accessibility, decode, split_statements, timeline};
 use crate::{Frame, MAX_INPUT_BYTES, Result};
 use std::collections::{HashMap, HashSet};
 
@@ -32,7 +32,8 @@ use std::collections::{HashMap, HashSet};
 ///   `Id` meet. Composites nest up to 11 deep, as far as Mermaid lays them out on their own. A
 ///   statement naming a state of another composite or of the top level, concurrent regions
 ///   (`--`) and a description or self-transition on a composite are refused.
-/// - `classDef`, `class` and `style` statements are skipped because the output has no colour.
+/// - `classDef`, `class` and `style` statements are skipped because the output has no colour, as
+///   are `accTitle` and `accDescr`.
 ///
 /// ```
 /// use apollinaire_ascii::diagram::state_diagram;
@@ -83,6 +84,7 @@ struct Reader {
     states: usize,
     transitions: usize,
     entries: usize,
+    accessibility: Accessibility,
 }
 
 /// The deepest composite Mermaid lays out on its own, with its own `direction`.
@@ -130,7 +132,15 @@ impl Reader {
                 self.started = true;
                 continue;
             }
-            self.statement(number, stmt)?;
+            let Some(stmt) = self
+                .accessibility
+                .strip(number, stmt, timeline::accessibility)
+            else {
+                return Ok(());
+            };
+            if !stmt.is_empty() {
+                self.statement(number, stmt)?;
+            }
         }
         Ok(())
     }
@@ -399,6 +409,7 @@ impl Reader {
         if !self.started {
             return Err("A state diagram starts with stateDiagram-v2 or stateDiagram".into());
         }
+        self.accessibility.finish()?;
         let top = self.scopes.pop().expect("the top level stays open");
         if let Some((_, name, line)) = top.owner {
             return Err(format!(

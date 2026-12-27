@@ -980,7 +980,7 @@ pub(super) fn split_breaks(number: usize, text: &str) -> Result<Vec<&str>> {
         if let Some(rest) = tail.strip_prefix('>') {
             if lines.len() == crate::MAX_HEIGHT {
                 return Err(format!(
-                    "Line {number}: the node's text needs more than {} rows",
+                    "Line {number}: the text needs more than {} rows",
                     crate::MAX_HEIGHT
                 ));
             }
@@ -1011,6 +1011,60 @@ fn case_sensitive_accessibility(text: &str) -> Option<bool> {
         Some(b':') => Some(false),
         Some(b'{') if describes => Some(true),
         _ => None,
+    }
+}
+
+/// Passes over `accTitle:` and `accDescr:` lines and `accDescr { .. }` blocks, which describe a
+/// diagram to a screen reader and draw nothing.
+#[derive(Default)]
+struct Accessibility {
+    /// The line of a block still open.
+    block: Option<usize>,
+    /// Whether an `accTitle:` or `accDescr:` ended its line. As in Mermaid, its text is then the
+    /// next line with any.
+    pending: bool,
+}
+
+impl Accessibility {
+    /// What is left of `text`, a line from the start of a statement, after any block; `None`
+    /// when the rest of the line is a title or description. `kind` is
+    /// [`case_sensitive_accessibility`], or [`timeline::accessibility`] for a grammar that reads
+    /// keywords in any case.
+    fn strip<'a>(
+        &mut self,
+        number: usize,
+        mut text: &'a str,
+        kind: fn(&str) -> Option<bool>,
+    ) -> Option<&'a str> {
+        loop {
+            text = text.trim_start();
+            if self.block.is_none() {
+                if std::mem::take(&mut self.pending) {
+                    return None;
+                }
+                match kind(text) {
+                    None => return Some(text),
+                    Some(false) => {
+                        self.pending = text.split_once(':').is_some_and(|t| t.1.trim().is_empty());
+                        return None;
+                    }
+                    Some(true) => self.block = Some(number),
+                }
+            }
+            let Some((_, rest)) = text.split_once('}') else {
+                return Some("");
+            };
+            self.block = None;
+            text = rest;
+        }
+    }
+
+    fn finish(&self) -> Result<()> {
+        self.block.map_or(Ok(()), |line| {
+            Err(format!(
+                "The accDescr block opened on line {line} is not closed"
+            ))
+        })
     }
 }
 

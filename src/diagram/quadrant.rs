@@ -3,7 +3,7 @@
 
 //! Mermaid quadrant charts (`quadrantChart`) rendered as a 2x2 ASCII plot with legend.
 
-use super::clean_quoted;
+use super::{Accessibility, clean_quoted, timeline};
 use crate::{Frame, MAX_INPUT_BYTES, Result};
 
 const DEFAULT_PLOT_W: usize = 41;
@@ -24,6 +24,7 @@ pub(super) fn quadrant_fitted(source: &str, max_width: Option<usize>) -> Result<
     if !reader.started {
         return Err("A quadrant chart starts with quadrantChart".into());
     }
+    reader.accessibility.finish()?;
     draw(&reader, max_width)
 }
 
@@ -36,6 +37,7 @@ struct Point {
 #[derive(Default)]
 struct Reader {
     started: bool,
+    accessibility: Accessibility,
     title: Option<String>,
     x_low: Option<String>,
     x_high: Option<String>,
@@ -57,6 +59,15 @@ impl Reader {
                 return Ok(());
             }
             return Err(format!("Line {number}: expected quadrantChart"));
+        }
+        let Some(line) = self
+            .accessibility
+            .strip(number, line, timeline::accessibility)
+        else {
+            return Ok(());
+        };
+        if line.is_empty() {
+            return Ok(());
         }
         if let Some(rest) = line.strip_prefix("title ") {
             self.title = Some(clean_quoted(number, rest)?);
@@ -80,9 +91,6 @@ impl Reader {
                 self.quadrants[q - 1] = Some(clean_quoted(number, rest)?);
                 return Ok(());
             }
-        }
-        if line.starts_with("accTitle") || line.starts_with("accDescr") {
-            return Ok(());
         }
         if let Some((label, coords)) = line.split_once(':') {
             if self.points.len() >= MAX_POINTS {

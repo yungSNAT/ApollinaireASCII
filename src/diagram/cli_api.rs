@@ -68,6 +68,8 @@ fn render_diagram(
         let content = render_markdown(source, max_width)?;
         return Ok((content, Vec::new()));
     }
+    // Some Windows programs write a byte order mark first.
+    let source = source.strip_prefix('\u{feff}').unwrap_or(source);
     if best_effort {
         let rendered = mermaid_best_effort(source, max_width)?;
         let warnings = rendered
@@ -109,6 +111,10 @@ mod tests {
         assert_eq!(parsed["ok"], true);
         assert_eq!(parsed["output"], format!("{}\n", browser.text()));
         assert_eq!(parsed["warnings"], serde_json::json!([]));
+        assert_eq!(
+            render_diagram_json(&format!("\u{feff}{src}"), None, false, false, false),
+            render_diagram_json(src, None, false, false, false)
+        );
 
         let bad = "notADiagram\n  A --> B";
         let browser_err = mermaid(bad).expect_err("browser mermaid rejects unknown kind");

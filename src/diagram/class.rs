@@ -8,7 +8,7 @@ use super::graph::{
     BoxNode, Edge, EndMark, Flow, Graph, MAX_LINKS, MAX_NODES, block_part, count_entry,
     direction_statement, layout_fitted,
 };
-use super::{decode, split_statements};
+use super::{Accessibility, case_sensitive_accessibility, decode, split_statements};
 use crate::{Frame, MAX_INPUT_BYTES, Result};
 use std::collections::HashMap;
 
@@ -147,8 +147,10 @@ const RELATIONS: &[RelationOp] = &[
 /// - Members containing `(` and `)` sit in the methods compartment; other members sit in fields.
 /// - Relationships support `<|--`, `--|>`, `<|..`, `..|>`, `*--`, `--*`, `o--`, `--o`, `<-->`,
 ///   `-->`, `<--`, `<..>`, `..>`, `<..`, `--` and `..`, with optional quoted multiplicities and
-///   `: label`. Dotted connectors draw with `.` and `:`.
+///   `: label`. Multiplicities at both ends are drawn as `1 to *`. Dotted connectors draw with
+///   `.` and `:`.
 /// - `direction TD|TB|BT|LR|RL` chooses the flow direction (default `TD`).
+/// - `accTitle` and `accDescr` are skipped.
 ///
 /// ```
 /// use apollinaire_ascii::diagram::class_diagram;
@@ -218,6 +220,7 @@ struct Reader {
     entries: usize,
     /// Currently open `class Name {` block: (class id, opening line number).
     open_block: Option<(usize, usize)>,
+    accessibility: Accessibility,
 }
 
 fn valid_class_name(name: &str) -> bool {
@@ -260,7 +263,15 @@ impl Reader {
                 self.started = true;
                 continue;
             }
-            self.statement(number, stmt)?;
+            let Some(stmt) = self
+                .accessibility
+                .strip(number, stmt, case_sensitive_accessibility)
+            else {
+                return Ok(());
+            };
+            if !stmt.is_empty() {
+                self.statement(number, stmt)?;
+            }
         }
         Ok(())
     }
@@ -419,6 +430,7 @@ impl Reader {
                 "The class block opened on line {line} is not closed"
             ));
         }
+        self.accessibility.finish()?;
         if self.classes.is_empty() {
             return Err("A class diagram needs at least one class".into());
         }
@@ -506,7 +518,7 @@ fn compose_edge_label(
         parts.push(tag.to_owned());
     }
     match (card_left, card_right) {
-        (Some(l), Some(r)) => parts.push(format!("{l}..{r}")),
+        (Some(l), Some(r)) => parts.push(format!("{l} to {r}")),
         (Some(c), None) | (None, Some(c)) => parts.push(c.to_owned()),
         (None, None) => {}
     }
