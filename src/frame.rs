@@ -67,7 +67,7 @@ impl Frame {
         for row in &rows {
             printable(row.as_bytes())?;
             if !pad && row.len() != width {
-                return Err("Rows have different widths; use explicit right padding".into());
+                return Err("Rows have different widths; pad short rows with spaces".into());
             }
             cells.extend_from_slice(row.as_bytes());
             cells.resize(cells.len() + width - row.len(), b' ');

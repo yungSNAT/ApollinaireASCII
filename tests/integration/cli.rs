@@ -65,6 +65,68 @@ fn output_files_are_never_overwritten_and_playback_refuses_redirection() {
 }
 
 #[test]
+fn output_names_of_files_the_tool_cannot_write_are_refused() {
+    let dir = std::env::temp_dir().join(format!("apollinaire-names-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let ghost = |name: &str, more: &[&str]| {
+        let path = dir.join(name);
+        let args = ["animate", "ghost", "--output", path.to_str().unwrap()];
+        (cli(&[&args, more].concat()), path)
+    };
+    for (name, reason) in [
+        (
+            "a.gif",
+            "it cannot be a .gif file; use .txt, .json, .html or .cast",
+        ),
+        ("a.PNG", "it cannot be a .png file"),
+        ("a.svg", "it cannot be a .svg file"),
+        ("a.mp4", "it cannot be a .mp4 file"),
+        ("a.js", ".js output needs --format react, ink or opentui"),
+    ] {
+        let (output, path) = ghost(name, &[]);
+        assert!(!output.status.success(), "{name}");
+        assert!(
+            text(&output.stderr).contains(reason),
+            "{}",
+            text(&output.stderr)
+        );
+        assert!(!path.exists(), "{name}");
+    }
+    // --format says what to write, and an extension with no such promise is left alone.
+    for (name, more) in [
+        ("b.js", &["--format", "react"][..]),
+        ("b.gif", &["--format", "json"]),
+        ("b.art", &[]),
+    ] {
+        let (output, path) = ghost(name, more);
+        assert!(output.status.success(), "{name}: {}", text(&output.stderr));
+        assert!(path.exists(), "{name}");
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn transform_and_play_pad_uneven_art() {
+    let path = std::env::temp_dir().join(format!("apollinaire-uneven-{}.txt", std::process::id()));
+    std::fs::write(&path, "o\n/|\\\n").unwrap();
+    let art = path.to_str().unwrap();
+    let bordered = cli(&["transform", art, "border"]);
+    assert_eq!(text(&bordered.stdout), "+---+\n|o  |\n|/|\\|\n+---+\n");
+    // Play reads the art, then refuses because the test has no terminal.
+    let play = cli(&["play", art]);
+    assert!(!play.status.success());
+    assert!(
+        !text(&play.stderr).contains("widths"),
+        "{}",
+        text(&play.stderr)
+    );
+    // import stays strict unless it is told to pad.
+    let import = cli(&["import", art]);
+    assert!(text(&import.stderr).contains("pad short rows with spaces"));
+    std::fs::remove_file(&path).unwrap();
+}
+
+#[test]
 fn stdin_ascii_can_start_with_an_opening_brace() {
     let mut child = Command::new(env!("CARGO_BIN_EXE_apollinaire"))
         .args(["import", "-"])
