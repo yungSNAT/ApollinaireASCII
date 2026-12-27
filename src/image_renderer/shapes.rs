@@ -394,10 +394,10 @@ fn best(ink: &[[f64; 8]; 8]) -> u8 {
 fn exact_cost(ink: &[[f64; 8]; 8], index: usize) -> f64 {
     let mut covered = 0.0;
     for (row, &bits) in BITMAPS[index].iter().enumerate() {
-        let mut rest = bits;
-        while rest != 0 {
-            covered += ink[row][rest.trailing_zeros() as usize];
-            rest &= rest - 1;
+        for (column, &value) in ink[row].iter().enumerate() {
+            if bits & (1 << column) != 0 {
+                covered += value;
+            }
         }
     }
     INKED[index] - 2.0 * covered
@@ -469,6 +469,7 @@ mod tests {
         for (index, &count) in INKED.iter().enumerate() {
             assert_eq!(exact_cost(&[[0.0; 8]; 8], index), count);
             assert_eq!(exact_cost(&[[2.0; 8]; 8], index), -count);
+            assert_eq!(exact_cost(&drawn(b' ' + index as u8), index), -count);
         }
     }
 
