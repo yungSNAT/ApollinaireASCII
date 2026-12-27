@@ -5,6 +5,7 @@
 //! from 0 to 1 over the project and each moving part makes a whole number of passes in it.
 
 use super::{SceneOptions, random};
+use crate::canvas::ordered;
 use crate::lettering;
 use crate::{Canvas, Frame, Result};
 use std::f64::consts::TAU;
@@ -182,6 +183,32 @@ fn title(o: &SceneOptions, words: &str) -> Result<Frame> {
         return large.calligram(words);
     }
     lettered("small").map_or_else(|| Frame::from_text(&format!("{} ", o.text)), Ok)
+}
+
+/// Ribbons of ordered dither that curl past both sides of the words and part around them. Each side
+/// is the other turned half round.
+pub(super) fn ribbons(c: &mut Canvas, o: &SceneOptions, turn: f64) -> Result<()> {
+    let title = title(o, &words(o))?;
+    let clear = |at: usize, size: usize, taken: usize| {
+        ((centred(at, size).abs() * size as f64 - taken as f64) / 2.0).max(0.0)
+    };
+    fill(c, |x, y| {
+        let across = centred(x, o.width);
+        let down = centred(y, o.height) * across.signum();
+        let sway = 3.0 * down + TAU * turn;
+        let curl = (across.abs() - 0.7 - 0.2 * sway.sin()) / (0.16 + 0.06 * sway.cos());
+        let mist = 0.15 + 0.15 * (9.0 * down + 6.0 * across.abs() - TAU * turn).sin();
+        let away = clear(x, o.width, title.width()).hypot(2.0 * clear(y, o.height, title.height()));
+        let tone = ((-curl * curl).exp() + mist) * (away / 8.0).min(1.0);
+        if ordered(x, y) < (tone * 64.0) as usize {
+            shade(TONES, tone, 0)
+        } else {
+            b' '
+        }
+    })?;
+    let left = (o.width as i32 - title.width() as i32) / 2;
+    let top = (o.height as i32 - title.height() as i32) / 2;
+    c.overlay(&title, left, top, true)
 }
 
 /// Lettering whose lower edge runs and drips into a pool.

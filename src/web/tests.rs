@@ -2744,7 +2744,8 @@ async fn palettes_fill_the_picker_feed_gradients_and_conversion_and_round_trip()
             "Ramp: standard",
             "Ramp: fine",
             "Ramp: simple",
-            "Ramp: binary"
+            "Ramp: binary",
+            "Ramp: letters"
         ]
     );
     choose_palette(3);

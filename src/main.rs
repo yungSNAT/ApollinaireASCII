@@ -1653,7 +1653,7 @@ fn choices_keep_their_values_help_and_defaults() {
             "apollinaire generate maze algorithm [depth-first] depth-first=Depth-first search: long, winding passages | prim=Randomised Prim: many short dead ends | wilson=Wilson's loop-erased random walks: every maze equally likely | sidewinder=Row by row, with an open top row",
             "apollinaire generate maze style [hash] hash=# walls | lines=+, - and | walls",
             "apollinaire generate sky phase [full] full | waxing=Lit on the right | waning=Lit on the left | random=Each moon full, waxing or waning by the seed",
-            "apollinaire effect effect [] reveal | typewriter | decrypt | scatter | wipe-left | wipe-right | wipe-up | wipe-down | rain | wave | burn | glitch | life",
+            "apollinaire effect effect [] reveal | typewriter | decrypt | scatter | wipe-left | wipe-right | wipe-up | wipe-down | rain | wave | burn | glitch | life | dissolve",
             "apollinaire transform operation [] horizontal | vertical | border | crop | rotate | calligram",
             &format!("apollinaire transform style [] {border}"),
             "apollinaire completions shell [] bash | elvish | fish | powershell | zsh",

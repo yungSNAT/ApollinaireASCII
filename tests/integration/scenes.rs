@@ -9,7 +9,7 @@ use apollinaire_ascii::{
 };
 
 /// The scenes that loop without a seam, each with its reference frames.
-const SEAMLESS: [(&str, &str); 13] = [
+const SEAMLESS: [(&str, &str); 14] = [
     ("leak", include_str!("../fixtures/scenes/leak.txt")),
     ("vortex", include_str!("../fixtures/scenes/vortex.txt")),
     ("roots", include_str!("../fixtures/scenes/roots.txt")),
@@ -17,6 +17,7 @@ const SEAMLESS: [(&str, &str); 13] = [
     ("pulse", include_str!("../fixtures/scenes/pulse.txt")),
     ("horizon", include_str!("../fixtures/scenes/horizon.txt")),
     ("tunnel", include_str!("../fixtures/scenes/tunnel.txt")),
+    ("ribbons", include_str!("../fixtures/scenes/ribbons.txt")),
     ("twinkle", include_str!("../fixtures/scenes/twinkle.txt")),
     ("ripples", include_str!("../fixtures/scenes/ripples.txt")),
     (
@@ -70,7 +71,7 @@ fn seamless_scenes_draw_their_reference_frames() {
 /// `apollinaire text "Leak" --font small | apollinaire effect NAME - --duration 800 --fps 10
 /// --seed 7 --format text --frame N` prints an effect's frame.
 #[test]
-fn glitch_and_life_draw_their_reference_frames() {
+fn glitch_life_and_dissolve_draw_their_reference_frames() {
     let source = lettering::render("Leak", "small", None, Alignment::Left, None).unwrap();
     let options = EffectOptions {
         duration_ms: 800,
@@ -81,6 +82,7 @@ fn glitch_and_life_draw_their_reference_frames() {
     for (effect, expected) in [
         ("glitch", include_str!("../fixtures/effects/glitch.txt")),
         ("life", include_str!("../fixtures/effects/life.txt")),
+        ("dissolve", include_str!("../fixtures/effects/dissolve.txt")),
     ] {
         let drawn = sample(&effects::apply(effect, &source, &options).unwrap());
         assert_eq!(drawn, expected, "{effect}");

@@ -71,7 +71,7 @@ Borders come in 4 styles: `plain` (`+-|`, the default), `rounded` (`.-'|`), `dot
 
 `transform ... calligram` redraws every frame in the letters of `--message` (printable ASCII with at least 1 character that is not a space), repeated in reading order and starting again on each frame. Spaces in the message are dropped. Spaces in the art and its faint marks (`` .,:;'`"-_~^ ``) stay, so an image keeps its light shading. Every other mark becomes a letter, including `|`, `/` and `\`, so solid art suits it better than line art. The editor has it under Edit characters and frames, for the selected frame.
 
-`animate SCENE` draws a scene of `--frames` frames (80 by default, at `--fps` 20), 72 by 24 unless `--width` and `--height` say otherwise. `ghost`, `donut`, `wave`, `starfield`, `rain` and `fire` ignore `--text`; `reveal` and `scroll` show it as a line. 13 more loop without a seam:
+`animate SCENE` draws a scene of `--frames` frames (80 by default, at `--fps` 20), 72 by 24 unless `--width` and `--height` say otherwise. `ghost`, `donut`, `wave`, `starfield`, `rain` and `fire` ignore `--text`; `reveal` and `scroll` show it as a line. 14 more loop without a seam:
 
 | Scene | What it draws |
 | --- | --- |
@@ -80,6 +80,7 @@ Borders come in 4 styles: `plain` (`+-|`, the default), `rounded` (`.-'|`), `dot
 | `roots` | Branches that grow down behind the text, fork, then let go from the top |
 | `cascade` | Bands of the text lit from above, each at its own time |
 | `tunnel` | Flying down a tunnel with the text on its walls |
+| `ribbons` | Ribbons of ordered dither curling past both sides of the text, lettered as in `leak`, and parting around it |
 | `pulse` | Signals running along dotted lines, 1 to a row; `--height 1` makes an animated divider |
 | `horizon` | A band of light with brighter patches drifting along it |
 | `twinkle` | Still stars that brighten and fade |
@@ -107,7 +108,7 @@ Files named `.xp` are REXPaint images, read wherever a command takes art, with t
 
 `list --tag TEXT` prints each catalogue piece whose name, category or tag contains the text, ignoring case, with its category and tags. It fails when nothing matches.
 
-`effect NAME INPUT` animates one frame of a `.txt` or `.json` input (or `-` for stdin), or a catalogue piece with `--art NAME` instead of an input: `reveal`, `typewriter`, `decrypt`, `scatter`, `wipe-left`, `wipe-right`, `wipe-up`, `wipe-down`, `rain`, `wave`, `burn`, `glitch` or `life`. Spaces are background; the other characters move, appear or burn. The frame count is `--duration` (100 to 60,000 ms, default 2,000) times `--fps` (1 to 60, default 20) divided by 1,000, rounded up and at least 2, within the 600-frame and 8,000,000-cell project limits. The frames share the duration exactly. The same `--seed` always gives the same frames. Every effect except `burn` ends on the unchanged source; `burn` ends blank. `--reverse` plays the frames backwards, so the art leaves instead of arriving. `--source-frame` chooses the frame of a JSON project, counting from zero. Ragged text rows are padded.
+`effect NAME INPUT` animates one frame of a `.txt` or `.json` input (or `-` for stdin), or a catalogue piece with `--art NAME` instead of an input: `reveal`, `typewriter`, `decrypt`, `scatter`, `wipe-left`, `wipe-right`, `wipe-up`, `wipe-down`, `rain`, `wave`, `burn`, `glitch`, `life` or `dissolve`. Spaces are background; the other characters move, appear or burn. The frame count is `--duration` (100 to 60,000 ms, default 2,000) times `--fps` (1 to 60, default 20) divided by 1,000, rounded up and at least 2, within the 600-frame and 8,000,000-cell project limits. The frames share the duration exactly. The same `--seed` always gives the same frames. Every effect except `burn` ends on the unchanged source; `burn` ends blank. `--reverse` plays the frames backwards, so the art leaves instead of arriving. `--source-frame` chooses the frame of a JSON project, counting from zero. Ragged text rows are padded.
 
 `image` accepts several inputs with `--output-dir DIR`. It creates the directory if needed and writes one new file per input, named after the input's file name plus the output extension: `.txt` for a still and `.json` for an animated GIF unless `--format` says otherwise, so `clip.gif` becomes `clip.gif.json`. Inputs whose names would collide, ignoring letter case, are refused before anything is written. Existing files are never replaced. A failed input is reported on stderr and the others are still converted; the exit status is nonzero if any input failed.
 

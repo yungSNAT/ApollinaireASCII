@@ -9,6 +9,7 @@
 //! `reverse`, the frames play backwards, so the art leaves instead of arriving.
 
 use crate::animation::random;
+use crate::canvas::ordered;
 use crate::{Animation, Frame, MAX_FRAMES, MAX_PROJECT_CELLS, Result, TimedFrame};
 
 pub const EFFECTS: &[&str] = &[
@@ -25,6 +26,7 @@ pub const EFFECTS: &[&str] = &[
     "burn",
     "glitch",
     "life",
+    "dissolve",
 ];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -193,6 +195,12 @@ pub fn apply(effect: &str, source: &Frame, options: &EffectOptions) -> Result<An
                     put(x + ((jump - 0.5) * slack).round() as i64, y, value);
                 }
                 "life" => {}
+                // Characters print in the order of an 8 by 8 dither.
+                "dissolve" => {
+                    if ordered(cell % width, cell / width) < (p * 64.0) as usize {
+                        put(x, y, value);
+                    }
+                }
                 "wave" => {
                     let swell = (std::f64::consts::PI * p).sin();
                     let phase = std::f64::consts::TAU * 2.0 * p + y as f64 * 0.7;

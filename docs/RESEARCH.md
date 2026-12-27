@@ -45,6 +45,7 @@ On 27 December 2026 more ideas came from looking at other sites:
 | --- | --- | --- |
 | [A security scanner's website](https://vibeleak.app/) | Shading with words, dripping letters over a pool, a clear oval for a title, forked branches that carry text, signals on dotted lines | The `leak`, `vortex`, `roots`, `cascade`, `pulse` and `horizon` scenes and `transform ... calligram` |
 | [vx.gay](https://vx.gay/), a personal site | Stars that fade in and out, text-mode panels with a title above a rule, a logo shaded in letters | The `twinkle` scene, `transform ... border --title` and the `letters` ramp |
+| [Sauce](https://github.com/abundantbeing/sauce), design guides for coding agents (MIT) | Banks of moving dither that leave the middle clear for words, and pictures printed in ordered dither | The `ribbons` scene and the `dissolve` effect |
 | [An ASCII art archive](https://www.asciiart.eu/animations) and [a text-mode playground](https://play.ertdfgcvb.xyz/) | Familiar demo scenes this repository lacked | The `tunnel`, `ripples`, `fireworks`, `kaleidoscope`, `plasma` and `lava` scenes and the `life` effect |
 
 No code, wording or artwork was copied from any of them. Each was written from the visible idea, with its own geometry, timing and defaults, in plain ASCII without the sites' colour and glow. Calligrams take their name from Guillaume Apollinaire's *Calligrammes*, poems set in the shape of their subject.
