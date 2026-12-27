@@ -1707,7 +1707,10 @@ fn heavy_batch_input_checks_decoded_dimensions_and_gif_magic() {
     std::fs::write(&disguised_gif, b"GIF89a\x01\x00\x01\x00").unwrap();
     assert!(is_heavy_batch_input(&disguised_gif));
 
-    assert!(is_heavy_batch_input(Path::new("clip.mp4")));
+    // A video name alone is enough, whatever the file holds.
+    let clip = dir.join("clip.mp4");
+    std::fs::copy(&small, &clip).unwrap();
+    assert!(is_heavy_batch_input(&clip));
     assert!(is_heavy_batch_input(Path::new("https://example.com/a.png")));
 
     let _ = std::fs::remove_dir_all(&dir);
