@@ -18,6 +18,7 @@ use apollinaire_ascii::{
     rexpaint, thedraw,
 };
 use clap::{CommandFactory, Parser, Subcommand, ValueEnum};
+use image::ImageDecoder;
 use rayon::prelude::*;
 use std::{
     fs::File,
@@ -578,6 +579,9 @@ fn command() -> std::process::ExitCode {
     }
 }
 fn run(args: Args) -> Result<()> {
+    if args.export.format.is_none() {
+        check_output_name(args.export.output.as_deref())?;
+    }
     let project = match args.command {
         Command::List { tag: Some(tag) } => {
             no_export(&args.export, "List")?;
@@ -1033,7 +1037,7 @@ fn run(args: Args) -> Result<()> {
             if message.is_some() && !matches!(operation, Transform::Calligram) {
                 return Err("Only the calligram operation takes --message".into());
             }
-            let project = load(&input, false)?;
+            let project = load(&input, true)?;
             let mut frames = Vec::with_capacity(project.frames().len());
             for entry in project.frames() {
                 let frame = match operation {
@@ -1066,7 +1070,7 @@ fn run(args: Args) -> Result<()> {
         }
         Command::Play { input, loops } => {
             no_export(&args.export, "Play")?;
-            return play(&load(&input, false)?, loops);
+            return play(&load(&input, true)?, loops);
         }
         Command::Edit {
             file,
@@ -1154,6 +1158,23 @@ pub(crate) fn emit(bytes: &[u8]) -> Result<()> {
         _ => Ok(()),
     }
 }
+/// Refuse an output name whose extension promises a file the export would not be.
+fn check_output_name(output: Option<&Path>) -> Result<()> {
+    let extension = output
+        .and_then(|p| p.extension())
+        .and_then(|s| s.to_str())
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    match extension.as_str() {
+        "js" | "jsx" => Err(format!(
+            "3 formats write JavaScript, so .{extension} output needs --format react, ink or opentui"
+        )),
+        "gif" | "png" | "jpg" | "jpeg" | "webp" | "svg" | "mp4" | "webm" => Err(format!(
+            "Output is text, so it cannot be a .{extension} file; use .txt, .json, .html or .cast"
+        )),
+        _ => Ok(()),
+    }
+}
 /// Choose the format from --format, the output extension or the frame count, and render it.
 fn export(project: &Animation, args: &Export, output: Option<&Path>) -> Result<(Format, String)> {
     let format = args.format.unwrap_or_else(|| {
@@ -1208,14 +1229,12 @@ fn create_new(path: &Path, content: &str) -> Result<()> {
         .map_err(|e| format!("Write failed: {e}"))
 }
 /// Classify inputs for `--output-dir` batching by format magic and decoded dimensions so only
-/// confirmed small still images (<= 8 MiB worst-case decoded pixel storage) run in parallel.
+/// confirmed small still images (<= 8 MiB decoded pixel storage) run in parallel.
 /// Videos, GIFs (regardless of extension), URLs, large still images (even tightly compressed or
 /// 16-bit) and unrecognised headers run one at a time, bounding peak decoded memory and avoiding
 /// nested parallelism.
 fn is_heavy_batch_input(input: &Path) -> bool {
     const HEAVY_DECODED_BYTES: u64 = 8 * 1024 * 1024;
-    // Worst-case pixel size across enabled decoders (PNG RGBA16 = 8 B/px; JPEG/WebP/BMP/PNM <= 6).
-    const MAX_BYTES_PER_PIXEL: u64 = 8;
     if ffmpeg::is_video(input) || fetch::is_url(&input.to_string_lossy()) {
         return true;
     }
@@ -1229,13 +1248,8 @@ fn is_heavy_batch_input(input: &Path) -> bool {
     image::ImageReader::open(input)
         .ok()
         .and_then(|r| r.with_guessed_format().ok())
-        .and_then(|r| r.into_dimensions().ok())
-        .is_none_or(|(w, h)| {
-            u64::from(w)
-                .saturating_mul(u64::from(h))
-                .saturating_mul(MAX_BYTES_PER_PIXEL)
-                > HEAVY_DECODED_BYTES
-        })
+        .and_then(|r| r.into_decoder().ok())
+        .is_none_or(|decoder| decoder.total_bytes() > HEAVY_DECODED_BYTES)
 }
 
 /// Convert each input to a new file in `dir`. A failed input is reported and skipped;
@@ -1671,8 +1685,9 @@ fn heavy_batch_input_checks_decoded_dimensions_and_gif_magic() {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
 
+    // Exactly 8 MiB of RGBA pixels, just over a 1920 x 1080 screenshot.
     let small = dir.join("small.png");
-    image::RgbaImage::new(1280, 720).save(&small).unwrap();
+    image::RgbaImage::new(2048, 1024).save(&small).unwrap();
     assert!(!is_heavy_batch_input(&small));
 
     // A 1300x1300 16-bit RGBA PNG decodes to ~12.9 MiB (> 8 MiB) even when tightly compressed.
@@ -1692,7 +1707,10 @@ fn heavy_batch_input_checks_decoded_dimensions_and_gif_magic() {
     std::fs::write(&disguised_gif, b"GIF89a\x01\x00\x01\x00").unwrap();
     assert!(is_heavy_batch_input(&disguised_gif));
 
-    assert!(is_heavy_batch_input(Path::new("clip.mp4")));
+    // A video name alone is enough, whatever the file holds.
+    let clip = dir.join("clip.mp4");
+    std::fs::copy(&small, &clip).unwrap();
+    assert!(is_heavy_batch_input(&clip));
     assert!(is_heavy_batch_input(Path::new("https://example.com/a.png")));
 
     let _ = std::fs::remove_dir_all(&dir);

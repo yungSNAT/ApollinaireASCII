@@ -202,12 +202,6 @@ jobs:
           awk -F'[:,]' '/^SF:/ { file = substr($0, 4) }
             /^DA:/ { lines++; if ($3 == 0) { print file ":" $2; missed = 1 } }
             END { exit missed || !lines }' coverage-rust.lcov
-      # Scope release thin-LTO override to release-build steps so rust-cache keys stay aligned with master.
-      # Windows compiles the release binary inside the parallel windows-conpty job via CARGO_BIN_EXE_apollinaire.
-      - if: runner.os == 'Linux'
-        env:
-          CARGO_PROFILE_RELEASE_LTO: ${{ github.event_name == 'pull_request' && 'thin' || 'true' }}
-        run: cargo build --locked --release
       # The release packaging and benchmark tools, a separate crate with its own lockfile. The
       # coverage step runs its tests.
       - name: xtask
@@ -257,8 +251,6 @@ jobs:
           shared-key: windows-conpty-release
           save-if: ${{ github.ref == 'refs/heads/master' }}
       - name: Terminal editor in a Windows pseudo console
-        env:
-          CARGO_PROFILE_RELEASE_LTO: ${{ github.event_name == 'pull_request' && 'thin' || 'true' }}
         run: cargo test --locked --release --test conpty -- --ignored --nocapture the_editor_works
 
   # The shared SonarCloud reader imports one artifact, coverage-rust. Bundle the
@@ -730,9 +722,7 @@ jobs:
       # covers the whole suite, which now includes timed video conversions.
       - name: Editor tests in headless Chrome
         run: CHROMEDRIVER="$CHROMEWEBDRIVER/chromedriver" WASM_BINDGEN_TEST_TIMEOUT=180 cargo test-editor
-      - env:
-          CARGO_PROFILE_RELEASE_LTO: ${{ github.event_name == 'pull_request' && 'thin' || 'true' }}
-        run: cargo build --locked --release --target wasm32-unknown-unknown --no-default-features --features web
+      - run: cargo build --locked --release --target wasm32-unknown-unknown --no-default-features --features web
       - run: wasm-bindgen target/wasm32-unknown-unknown/release/apollinaire_ascii.wasm --target web --out-dir web/pkg --out-name apollinaire_ascii
       # -O3 rather than -Os or -Oz: it favours conversion speed over a few more kilobytes.
       - run: wasm-opt -O3 web/pkg/apollinaire_ascii_bg.wasm -o web/pkg/apollinaire_ascii_bg.wasm
@@ -742,14 +732,10 @@ jobs:
         run: CHROMEDRIVER="$CHROMEWEBDRIVER/chromedriver" cargo test --locked --test editor_keyboard -- --ignored
       # Every effect through the release CLI; a failed run or a byte outside 32 to 126 stops the deploy.
       - name: Render the effect showroom
-        env:
-          CARGO_PROFILE_RELEASE_LTO: ${{ github.event_name == 'pull_request' && 'thin' || 'true' }}
         run: |
           APOLLINAIRE_SHOWROOM=web/showroom cargo test --locked --release --test showroom
           test -s web/showroom/index.html
       - name: Build and verify the local npm WASM diagram CLI
-        env:
-          CARGO_PROFILE_RELEASE_LTO: ${{ github.event_name == 'pull_request' && 'thin' || 'true' }}
         run: |
           set -euo pipefail
           cargo build --locked --release --target wasm32-unknown-unknown --no-default-features --features wasm-cli
