@@ -394,8 +394,8 @@ fn donut(c: &mut Canvas, o: &SceneOptions, t: f64) -> Result<()> {
     let scale = (o.width as f64 / 5.2).min(o.height as f64 / 2.6);
     for ring in 0..96 {
         for tube in 0..36 {
-            let u = ring as f64 / 96.0 * TAU;
-            let v = tube as f64 / 36.0 * TAU;
+            let u = ring as f64 / 96.0 * std::f64::consts::TAU;
+            let v = tube as f64 / 36.0 * std::f64::consts::TAU;
             let radius = 1.0 + 0.4 * v.cos();
             let x = radius * u.cos();
             let y = radius * u.sin();
@@ -458,7 +458,7 @@ pub(crate) fn random(seed: u32, index: u32) -> f64 {
 }
 fn stars(c: &mut Canvas, o: &SceneOptions, t: f64) -> Result<()> {
     for i in 0..100 {
-        let angle = random(o.seed, i * 3) * TAU;
+        let angle = random(o.seed, i * 3) * std::f64::consts::TAU;
         let distance =
             (random(o.seed, i * 3 + 1) + t * (0.08 + random(o.seed, i * 3 + 2) * 0.15)).fract();
         let x = o.width as f64 / 2.0 + angle.cos() * distance * o.width as f64 * 0.65;

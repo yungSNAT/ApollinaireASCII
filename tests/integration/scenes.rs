@@ -9,7 +9,10 @@ use apollinaire_ascii::{
 };
 
 /// The scenes that loop without a seam, each with its reference frames.
-const SEAMLESS: [(&str, &str); 14] = [
+const SEAMLESS: [(&str, &str); 17] = [
+    ("ghost", include_str!("../fixtures/scenes/ghost.txt")),
+    ("wave", include_str!("../fixtures/scenes/wave.txt")),
+    ("fire", include_str!("../fixtures/scenes/fire.txt")),
     ("leak", include_str!("../fixtures/scenes/leak.txt")),
     ("vortex", include_str!("../fixtures/scenes/vortex.txt")),
     ("roots", include_str!("../fixtures/scenes/roots.txt")),
@@ -76,7 +79,7 @@ fn glitch_life_and_dissolve_draw_their_reference_frames() {
     let options = EffectOptions {
         duration_ms: 800,
         fps: 10,
-        seed: 7,
+        seed: 27,
         reverse: false,
     };
     for (effect, expected) in [
