@@ -222,7 +222,9 @@ pub(super) fn leak(c: &mut Canvas, o: &SceneOptions, turn: f64) -> Result<()> {
             let bead = reach * (2.0 * time).min(1.0) + (fall - reach) * falling * falling;
             c.set(x, start as i32 + bead as i32, b'o')?;
         }
-        for (at, light) in light.iter_mut().enumerate() {
+        // The light is too faint to matter more than 12 columns away.
+        let near = (x - 12).max(0) as usize;
+        for (at, light) in light.iter_mut().enumerate().skip(near).take(25) {
             let away = (at as f64 - f64::from(x)) / 2.0;
             *light += weight * (1.0 - time) * (-away * away).exp();
         }

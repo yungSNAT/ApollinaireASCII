@@ -202,6 +202,10 @@ fn a_calligram_spells_its_message_in_reading_order_and_keeps_faint_marks() {
         source.calligram("a B c").unwrap().text(),
         "aB .,:;\nc  '`\"-\naBc_~^a"
     );
+    // Each letter once took a pass over every space, so this frame took a minute.
+    let full = Frame::new(512, 256, vec![b'#'; 512 * 256]).unwrap();
+    let spaced = full.calligram(&format!("x{:30000}", "")).unwrap();
+    assert_eq!(spaced, full.calligram("x").unwrap());
     for (message, refusal) in [
         ("", "at least 1 letter"),
         ("  ", "at least 1 letter"),

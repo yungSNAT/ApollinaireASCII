@@ -159,17 +159,18 @@ impl Frame {
     /// ```
     pub fn calligram(&self, message: &str) -> Result<Self> {
         printable(message.as_bytes())?;
-        if message.trim().is_empty() {
+        let letters: Vec<u8> = message.bytes().filter(|b| *b != b' ').collect();
+        if letters.is_empty() {
             return Err("A calligram needs a message with at least 1 letter or mark".into());
         }
-        let mut letters = message.bytes().filter(|b| *b != b' ').cycle();
+        let mut letters = letters.iter().cycle();
         let cells = self
             .cells
             .iter()
             .map(|cell| match cell {
                 b' ' | b'.' | b',' | b':' | b';' | b'\'' | b'`' | b'"' | b'-' | b'_' | b'~'
                 | b'^' => *cell,
-                _ => letters.next().expect("the message has a letter"),
+                _ => *letters.next().expect("the message has a letter"),
             })
             .collect();
         Self::new(self.width, self.height, cells)

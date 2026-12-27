@@ -1018,7 +1018,9 @@ fn action(id: &str) -> Result<()> {
             }
             "calligram" => {
                 let entry = &app.project().frames()[app.selected];
-                let frame = entry.frame.calligram(&text("calligram-text")?)?;
+                let frame = entry
+                    .frame
+                    .calligram(&text("calligram-text")?.replace('\n', " "))?;
                 app.update_frame(frame, entry.duration_ms)?;
             }
             "download-text" => download(

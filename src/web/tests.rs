@@ -2520,7 +2520,7 @@ fn a_calligram_redraws_the_frame_in_words_as_one_undo_step() {
     apply_frame("## .\n:##-");
     let start = rows(&["## .", ":##-"]);
     assert_eq!(art(), start);
-    input_event("calligram-text", "a b c");
+    input_event("calligram-text", "a b\nc");
     click("calligram");
     assert_eq!(art(), rows(&["ab .", ":ca-"]));
     click("undo");
