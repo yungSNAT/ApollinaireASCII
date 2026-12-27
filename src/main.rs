@@ -578,10 +578,10 @@ fn command() -> std::process::ExitCode {
         }
     }
 }
-/// `text` with `?` for each control character but a line feed. An error can quote a file, whose
-/// text must not reach the terminal as commands.
+/// `text` with `?` for each control character but a line feed or tab. An error can quote a file,
+/// whose text must not reach the terminal as commands.
 fn printable(text: &str) -> String {
-    text.replace(|c: char| c.is_control() && c != '\n', "?")
+    text.replace(|c: char| c.is_control() && !matches!(c, '\n' | '\t'), "?")
 }
 fn run(args: Args) -> Result<()> {
     if args.export.format.is_none() {
@@ -747,13 +747,12 @@ fn run(args: Args) -> Result<()> {
             capabilities: false,
         } => {
             let input = input.expect("clap requires the input without --capabilities");
-            let text = read_text(&input)?;
-            let source = unmarked(&text);
+            let source = read_text(&input)?;
             match budget {
                 BudgetName::Default => diagram::Budget::DEFAULT,
                 BudgetName::Strict => diagram::Budget::STRICT,
             }
-            .check(source)?;
+            .check(&source)?;
             if markdown {
                 if args.export.format.is_some() || args.export.frame.is_some() {
                     return Err(
@@ -761,14 +760,13 @@ fn run(args: Args) -> Result<()> {
                             .into(),
                     );
                 }
-                // The page is written back with its byte order mark.
-                let mark = &text[..text.len() - source.len()];
-                let content = format!("{mark}{}", diagram::render_markdown(source, max_width)?);
+                let content = diagram::render_markdown(&source, max_width)?;
                 return match &args.export.output {
                     Some(path) => create_new(path, &content),
                     None => emit(content.as_bytes()),
                 };
             }
+            let source = unmarked(&source);
             if best_effort {
                 let rendered = diagram::mermaid_best_effort(source, max_width)?;
                 for warn in &rendered.warnings {

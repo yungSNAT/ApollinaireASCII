@@ -293,7 +293,10 @@ test('bin/apollinaire.mjs matches native apollinaire diagram output and errors b
     { name: 'strict-budget', args: ['diagram', '-', '--budget', 'strict'], input: 'graph LR\n  A --> B\n' },
     { name: 'unknown-kind-error', args: ['diagram', '-'], input: 'notADiagram\n  A --> B\n' },
     { name: 'bad-max-width-error', args: ['diagram', '-', '--max-width', '0'], input: 'graph LR\n  A --> B\n' },
-    { name: 'bom-error', args: ['diagram', '-'], input: Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from('graph LR\n  A --> B\n')]) },
+    { name: 'bom', args: ['diagram', '-'], input: '\ufeffgraph LR\n  A --> B\n' },
+    { name: 'bom-markdown', args: ['diagram', '-', '--markdown'], input: '\ufeff```mermaid\ngraph LR\n  A --> B\n```\n' },
+    { name: 'bom-twice-error', args: ['diagram', '-'], input: '\ufeff\ufeffgraph LR\n  A --> B\n' },
+    { name: 'tab-in-error', args: ['diagram', '-'], input: 'classDiagram\n  a\tb\n' },
     { name: 'invalid-utf8-error', args: ['diagram', '-'], input: Buffer.from([0xff, 0xfe]) },
   ];
 
