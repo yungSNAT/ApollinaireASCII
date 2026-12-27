@@ -5,7 +5,10 @@ use apollinaire_ascii::{
     Animation, BorderStyle, Canvas, EffectOptions, Frame, MAX_FRAMES, RenderOptions, SceneOptions,
     TimedFrame, animation, art, decode_media, effects, export, lettering, render_image,
 };
-use image::{DynamicImage, Rgba, RgbaImage};
+use image::{
+    DynamicImage, ExtendedColorType, ImageEncoder, Rgba, RgbaImage,
+    codecs::{jpeg::JpegEncoder, png::PngEncoder},
+};
 use lettering::Alignment;
 
 use crate::common;
@@ -1241,4 +1244,69 @@ fn editor_page_declares_canonical_share_metadata_and_mobile_touch_targets() {
         base < mobile,
         "mobile #char-picker rules must follow base rules in CSS cascade order"
     );
+}
+
+/// A 16 by 16 picture, black above white, whose EXIF block holds the orientation tag `tag`.
+fn tagged(jpeg: bool, tag: u8) -> Vec<u8> {
+    fn encode(mut encoder: impl ImageEncoder, tag: u8) {
+        // A little-endian TIFF header, then 1 entry: tag 0x0112, type short, count 1, the value.
+        let exif = [
+            b'I', b'I', 42, 0, 8, 0, 0, 0, 1, 0, 0x12, 1, 3, 0, 1, 0, 0, 0, tag, 0, 0, 0, 0, 0, 0,
+            0,
+        ];
+        encoder.set_exif_metadata(exif.to_vec()).unwrap();
+        let pixels: Vec<u8> = (0..256).map(|i| if i < 128 { 0 } else { 255 }).collect();
+        encoder
+            .write_image(&pixels, 16, 16, ExtendedColorType::L8)
+            .unwrap();
+    }
+    let mut bytes = Vec::new();
+    if jpeg {
+        encode(JpegEncoder::new(&mut bytes), tag);
+    } else {
+        encode(PngEncoder::new(&mut bytes), tag);
+    }
+    bytes
+}
+
+#[test]
+fn photos_are_turned_the_way_their_exif_tag_says() {
+    let options = RenderOptions {
+        width: 2,
+        height: Some(2),
+        ..RenderOptions::default()
+    };
+    let drawn = |bytes: &[u8]| {
+        decode_media(bytes, &options).unwrap().frames()[0]
+            .frame
+            .text()
+    };
+    for jpeg in [false, true] {
+        let upright = drawn(&tagged(jpeg, 1));
+        let (dark, light) = (&upright[..1], &upright[3..4]);
+        assert_ne!(dark, light);
+        assert_eq!(upright, format!("{dark}{dark}\n{light}{light}"));
+        // Half a turn, a quarter turn clockwise and a quarter turn anticlockwise.
+        for (tag, expected) in [
+            (3, format!("{light}{light}\n{dark}{dark}")),
+            (6, format!("{light}{dark}\n{light}{dark}")),
+            (8, format!("{dark}{light}\n{dark}{light}")),
+            // Not an orientation, so nothing turns.
+            (99, upright.clone()),
+        ] {
+            assert_eq!(
+                drawn(&tagged(jpeg, tag)),
+                expected,
+                "jpeg {jpeg}, tag {tag}"
+            );
+        }
+    }
+}
+
+#[test]
+fn the_editor_page_puts_the_artwork_above_the_drawing_options() {
+    let page = include_str!("../../web/index.html");
+    let at = |id: &str| page.find(&format!("id=\"{id}\"")).unwrap();
+    assert!(at("tools") < at("grid"));
+    assert!(at("grid") < at("tool-options"));
 }

@@ -5,6 +5,7 @@ use crate::{
     Animation, Frame, MAX_FRAMES, MAX_MEDIA_BYTES, MAX_PROJECT_CELLS, Result, TimedFrame,
     dimensions, printable,
 };
+use image::metadata::Orientation;
 use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader, Limits};
 use std::f64::consts::{FRAC_PI_4, PI};
 use std::io::Cursor;
@@ -247,13 +248,17 @@ pub fn decode_media_as(bytes: &[u8], options: &RenderOptions, glyphs: Glyphs) ->
     } else {
         let mut reader = ImageReader::with_format(Cursor::new(bytes), format);
         reader.limits(limits());
-        let decoder = reader
+        let mut decoder = reader
             .into_decoder()
             .map_err(|e| format!("Image header: {e}"))?;
         let (w, h) = decoder.dimensions();
         check_pixels(w, h)?;
-        let image =
+        // Phones store a photo as the sensor read it, with a tag saying how to turn it. A tag
+        // that cannot be read turns nothing.
+        let orientation = decoder.orientation().unwrap_or(Orientation::NoTransforms);
+        let mut image =
             DynamicImage::from_decoder(decoder).map_err(|e| format!("Image decode: {e}"))?;
+        image.apply_orientation(orientation);
         Ok(Animation::still(render_image_as(&image, options, glyphs)?))
     }
 }
