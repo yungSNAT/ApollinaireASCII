@@ -176,6 +176,20 @@ fn check_and_transform_report_dimensions_and_preserve_frame_content() {
         text(&cli(&["transform", path, "vertical", "--turns", "1"]).stderr)
             .contains("Only the rotate operation takes --turns")
     );
+    let calligram = cli(&["transform", path, "calligram", "--message", "x y z"]);
+    assert!(calligram.status.success(), "{}", text(&calligram.stderr));
+    assert_eq!(text(&calligram.stdout), "xy\nzx\n");
+    for (args, refusal) in [
+        (&["calligram"][..], "Calligram needs --message"),
+        (
+            &["vertical", "--message", "x"],
+            "Only the calligram operation takes --message",
+        ),
+    ] {
+        let refused = cli(&[&["transform", path], args].concat());
+        assert!(!refused.status.success(), "{args:?}");
+        assert!(text(&refused.stderr).contains(refusal), "{args:?}");
+    }
     let outside = cli(&[
         "transform",
         path,

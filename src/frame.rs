@@ -147,6 +147,33 @@ impl Frame {
         }
         frame
     }
+    /// Draw the picture with the letters of `message`, repeated in reading order, as Apollinaire's
+    /// calligrams do. Spaces in the message are dropped. The faint marks ``.,:;'`"-_~^`` stay, so
+    /// light shading and thin edges survive.
+    ///
+    /// ```
+    /// use apollinaire_ascii::Frame;
+    /// let heart = Frame::from_text(".## ##.\n ##### \n  ':'  ")?;
+    /// assert_eq!(heart.calligram("mon coeur")?.text(), ".mo nc.\n oeurm \n  ':'  ");
+    /// # Ok::<(), String>(())
+    /// ```
+    pub fn calligram(&self, message: &str) -> Result<Self> {
+        printable(message.as_bytes())?;
+        if message.trim().is_empty() {
+            return Err("A calligram needs a message with at least 1 letter or mark".into());
+        }
+        let mut letters = message.bytes().filter(|b| *b != b' ').cycle();
+        let cells = self
+            .cells
+            .iter()
+            .map(|cell| match cell {
+                b' ' | b'.' | b',' | b':' | b';' | b'\'' | b'`' | b'"' | b'-' | b'_' | b'~'
+                | b'^' => *cell,
+                _ => letters.next().expect("the message has a letter"),
+            })
+            .collect();
+        Self::new(self.width, self.height, cells)
+    }
     /// Turn the frame clockwise by `quarter_turns` quarter turns (taken modulo 4), swapping
     /// width and height for an odd count. `-`, `|`, `/` and `\` turn with it, as they do when a
     /// keyed layer turns; with `arrows`, the arrowheads `<`, `^`, `>` and `v` turn too. Cells are

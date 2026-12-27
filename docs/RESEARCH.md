@@ -39,6 +39,8 @@ None supplied code or artwork to this repository. Some older or guessed reposito
 
 A terminal project's website animates its logo as text frames: selectable text cells changing over time. That behaviour is what ApollinaireASCII follows. No artwork was copied; ApollinaireASCII's ghost is a new procedural scene. Character-shaped pixels drawn in a canvas do not meet this project's selectable-text output requirement.
 
+The `leak`, `vortex`, `roots`, `cascade`, `pulse` and `horizon` scenes follow ideas seen on a [security scanner's website](https://vibeleak.app/) on 27 December 2026: shading with words, dripping letters over a pool, a clear oval for a title, forked branches that carry text and signals on dotted lines. That site publishes no licence for its code or artwork, so none was copied. The scenes were written from what the page shows, with their own geometry, timing and defaults, in plain ASCII instead of its colour and glow.
+
 ## Reuse boundary
 
 The starting commit is RASCII `8d33a3670e51298d530ab202090b212501310cdd`. The resize, weighted luminance and ramp-index approach in `src/image_renderer.rs` is adapted from it, with the MIT notice preserved. ASCII validation, alpha compositing, resource bounds, dithering, edges and timed GIF import extend that component.

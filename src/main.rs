@@ -170,6 +170,7 @@ enum Transform {
     Border,
     Crop,
     Rotate,
+    Calligram,
 }
 #[derive(Subcommand)]
 enum Command {
@@ -369,7 +370,8 @@ enum Command {
         /// The same seed always gives the same frames.
         #[arg(long, default_value_t = 42)]
         seed: u32,
-        /// Printable ASCII text for the reveal and scroll scenes, at most 512 characters.
+        /// Printable ASCII text for the reveal, scroll, leak, vortex, roots and cascade scenes, at
+        /// most 512 characters.
         #[arg(long, default_value = "HELLO, FRIEND")]
         text: String,
     },
@@ -467,8 +469,8 @@ enum Command {
     Transform {
         /// A .txt or .json project, or `-` for stdin.
         input: PathBuf,
-        /// Flip horizontally or vertically, add a border (see `--style`), crop, or rotate
-        /// clockwise (see `--turns`).
+        /// Flip horizontally or vertically, add a border (see `--style`), crop, rotate
+        /// clockwise (see `--turns`), or redraw as a calligram, in the letters of `--message`.
         #[arg(value_enum)]
         operation: Transform,
         /// Crop: zero-based column of the left edge.
@@ -496,6 +498,10 @@ enum Command {
         /// Rotate: quarter turns clockwise, 1 (the default) to 3. Line characters turn too.
         #[arg(long, value_parser = clap::value_parser!(u8).range(1..=3))]
         turns: Option<u8>,
+        /// Calligram: printable ASCII whose letters draw the picture, repeated in reading order;
+        /// spaces are dropped. Required for calligram.
+        #[arg(long)]
+        message: Option<String>,
     },
     /// Play a project in a terminal. Escape codes are playback transport only.
     Play {
@@ -991,6 +997,7 @@ fn run(args: Args) -> Result<()> {
             design,
             design_file,
             turns,
+            message,
         } => {
             if style.is_some() && !matches!(operation, Transform::Border) {
                 return Err("Only the border operation takes --style".into());
@@ -1016,6 +1023,9 @@ fn run(args: Args) -> Result<()> {
             if turns.is_some() && !matches!(operation, Transform::Rotate) {
                 return Err("Only the rotate operation takes --turns".into());
             }
+            if message.is_some() && !matches!(operation, Transform::Calligram) {
+                return Err("Only the calligram operation takes --message".into());
+            }
             let project = load(&input, false)?;
             let mut frames = Vec::with_capacity(project.frames().len());
             for entry in project.frames() {
@@ -1033,6 +1043,9 @@ fn run(args: Args) -> Result<()> {
                         height.ok_or("Crop needs --height")?,
                     )?,
                     Transform::Rotate => entry.frame.rotate(turns.unwrap_or(1), false)?,
+                    Transform::Calligram => entry
+                        .frame
+                        .calligram(message.as_deref().ok_or("Calligram needs --message")?)?,
                 };
                 frames.push(TimedFrame {
                     frame,

@@ -25,6 +25,8 @@ printf 'src\n  lib.rs\n  main.rs\n' | apollinaire tree -
 apollinaire diagram flow.mmd --output flow.txt
 apollinaire animate donut --width 72 --height 24 --frames 120 --fps 30 --output donut.json
 apollinaire animate scroll --text "HELLO, FRIEND" --seed 42 --output scroll.html
+apollinaire animate vortex --text "stay a while" --width 100 --height 30 --output vortex.html
+apollinaire animate pulse --height 1 --width 60 --format text --frame 20
 apollinaire image photo.jpg --width 100 --ramp fine --gamma 1.2 --contrast 1.3 --dither
 apollinaire image movie.gif --width 72 --output movie.json
 apollinaire image logo.png --width 72 --background 255 --invert
@@ -48,6 +50,8 @@ apollinaire transform art.txt border --style dotted
 apollinaire transform art.txt border --design film
 apollinaire transform art.txt border --design-file my-boxes.cfg --design stars
 apollinaire transform art.txt rotate --turns 3
+apollinaire transform movie.json calligram --message "lights, camera" --output words.json
+apollinaire image photo.jpg --width 100 | apollinaire transform - calligram --message "wish you were here"
 apollinaire check movie.json
 apollinaire play movie.json --loops 3
 apollinaire edit cat.txt
@@ -63,6 +67,21 @@ Borders come in 4 styles: `plain` (`+-|`, the default), `rounded` (`.-'|`), `dot
 `transform ... border` also draws box designs written in the design-file format of the [boxes](https://boxes.thomasjensen.com/) program, with `--design NAME` in place of `--style`. 8 designs drawn for ApollinaireASCII are bundled: `curly`, `zigzag`, `rail`, `film`, `ticket`, `shadow`, `bracket` and `crest` (`apollinaire list` names them; none is copied from boxes). `--design-file FILE` reads your own designs, and `--design` picks one of them by name or alias, the first by default. A design gives up to 16 shapes around the box, clockwise from `nw` to `wnw`; elastic shapes repeat to fit the art, as evenly as their widths allow, and where they cannot fit it exactly the box grows and the art sits in its middle. `SHAPES`, `ELASTIC`, `PADDING`, `SAMPLE`, `DELIM` and `INDENT` are read; `REVERSE`, `TAGS` and other entries are read and not used. As in boxes, a side of spaces alone is left out, and `INDENT` says what happens to the art's indentation, the blank columns left of every row that is not blank: `box`, the default, moves the box in by it and takes it from the art, `text` keeps it inside the box, and `none` drops it. `REPLACE`, which rewrites the text inside the box, `PARENT`, which reads another file, and a shape holding a byte outside printable ASCII, such as a colour code, are refused with their line number, as is a design whose shapes do not fit together, with the line of its `BOX`. The browser editor's border style list includes the bundled designs.
 
 `transform ... rotate` turns every frame clockwise by `--turns` quarter turns (1 by default, up to 3), and turns `-`, `|`, `/` and `\` with it; arrowheads keep their glyphs, as they do in the flips. Cells are about twice as tall as they are wide, so a quarter turn stretches a shape, and a turn whose result would pass 256 rows is refused. The editor's Rotate area buttons also turn arrowheads when Mirror directional characters is on.
+
+`transform ... calligram` redraws every frame in the letters of `--message` (printable ASCII with at least 1 character that is not a space), repeated in reading order and starting again on each frame. Spaces in the message are dropped. Spaces in the art and its faint marks (`` .,:;'`"-_~^ ``) stay, so an image keeps its light shading. Every other mark becomes a letter, including `|`, `/` and `\`, so solid art suits it better than line art. The editor has it under Edit characters and frames, for the selected frame.
+
+`animate SCENE` draws a scene of `--frames` frames (80 by default, at `--fps` 20), 72 by 24 unless `--width` and `--height` say otherwise. `ghost`, `donut`, `wave`, `starfield`, `rain` and `fire` ignore `--text`; `reveal` and `scroll` show it as a line. 6 more loop without a seam:
+
+| Scene | What it draws |
+| --- | --- |
+| `leak` | The text as letters whose lower edges run and drip into a rippling pool. The letters are large and drawn in the text itself when that leaves half the height clear, otherwise small, otherwise a plain line |
+| `vortex` | The text turning about a clear oval, with room in the middle for a title added with `compose` or an editor layer |
+| `roots` | Branches that grow down behind the text, fork, then let go from the top |
+| `cascade` | Bands of the text lit from above, each at its own time |
+| `pulse` | Signals running along dotted lines, 1 to a row; `--height 1` makes an animated divider |
+| `horizon` | A band of light with brighter patches drifting along it |
+
+`leak`, `vortex` and `cascade` shade with the text: dots where a cell is faint, then lower case, then capitals. Spaces in it are dropped, and blank text draws as `#`. `pulse` and `horizon` use no text.
 
 `--format text|json|html|cast|react|ink|opentui|bubbletea|python|ruby|csharp` overrides extension/default inference. `.json`, `.html` and `.cast` output extensions select those formats, `.go` selects `bubbletea`, and `.py`, `.rb` and `.cs` select `python`, `ruby` and `csharp`; the 3 JavaScript formats share `.js`, so they need `--format`. [The format notes](FORMAT.md) describe each code export. Otherwise a still defaults to text and an animation to JSON. Animated text export requires an explicit zero-based `--frame`. `--frame` is valid only with text export.
 

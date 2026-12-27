@@ -5,6 +5,8 @@ use crate::{Canvas, Frame, MAX_FRAMES, MAX_PROJECT_CELLS, Result, dimensions};
 use serde_json::json;
 use std::ops::Range;
 
+mod scenes;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TimedFrame {
     pub frame: Frame,
@@ -253,6 +255,12 @@ pub const SCENES: &[&str] = &[
     "fire",
     "reveal",
     "scroll",
+    "leak",
+    "vortex",
+    "roots",
+    "cascade",
+    "pulse",
+    "horizon",
 ];
 
 #[derive(Clone, Debug)]
@@ -274,6 +282,13 @@ impl Default for SceneOptions {
             seed: 42,
             text: "HELLO, FRIEND".into(),
         }
+    }
+}
+
+impl SceneOptions {
+    /// How far through the loop a frame is, from 0 up to but not including 1.
+    fn turn(&self, index: usize) -> f64 {
+        index as f64 / self.frames as f64
     }
 }
 
@@ -299,6 +314,12 @@ pub fn generate(scene: &str, options: &SceneOptions) -> Result<Animation> {
         "fire" => |c, o, _, _, phase| field(c, o, phase, true),
         "reveal" => |c, o, index, _, _| moving_text(c, o, index, false),
         "scroll" => |c, o, index, _, _| moving_text(c, o, index, true),
+        "leak" => |c, o, index, _, _| scenes::leak(c, o, o.turn(index)),
+        "vortex" => |c, o, index, _, _| scenes::vortex(c, o, o.turn(index)),
+        "roots" => |c, o, index, _, _| scenes::roots(c, o, o.turn(index)),
+        "cascade" => |c, o, index, _, _| scenes::cascade(c, o, o.turn(index)),
+        "pulse" => |c, o, index, _, _| scenes::pulse(c, o, o.turn(index)),
+        "horizon" => |c, o, index, _, _| scenes::horizon(c, o, o.turn(index)),
         _ => {
             return Err(format!(
                 "Unknown scene {scene}; choose {}",
@@ -313,7 +334,7 @@ pub fn generate(scene: &str, options: &SceneOptions) -> Result<Animation> {
     let mut frames = Vec::with_capacity(options.frames);
     for index in 0..options.frames {
         let t = index as f64 / options.fps as f64;
-        let phase = index as f64 / options.frames as f64 * std::f64::consts::TAU;
+        let phase = options.turn(index) * std::f64::consts::TAU;
         let mut canvas = Canvas::new(options.width, options.height)?;
         draw(&mut canvas, options, index, t, phase)?;
         frames.push(TimedFrame {

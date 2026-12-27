@@ -46,6 +46,7 @@ mod motion;
 mod palette;
 mod readme;
 mod rexpaint;
+mod scenes;
 mod sequence;
 mod shapes;
 mod state_composite;

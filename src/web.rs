@@ -386,6 +386,7 @@ impl App {
             "apply-range-duration",
             "flip-horizontal",
             "flip-vertical",
+            "calligram",
             "apply-effect",
         ] {
             media::set_disabled(id, busy)?;
@@ -476,6 +477,7 @@ pub fn start() -> std::result::Result<(), JsValue> {
         "apply-range-duration",
         "flip-horizontal",
         "flip-vertical",
+        "calligram",
         "undo",
         "redo",
         "copy",
@@ -1007,6 +1009,11 @@ fn action(id: &str) -> Result<()> {
                 };
                 app.update_frame(frame, entry.duration_ms)?;
             }
+            "calligram" => {
+                let entry = &app.project().frames()[app.selected];
+                let frame = entry.frame.calligram(&text("calligram-text")?)?;
+                app.update_frame(frame, entry.duration_ms)?;
+            }
             "download-text" => download(
                 &(app.layers.frame(app.selected).text() + "\n"),
                 "frame.txt",
@@ -1099,11 +1106,13 @@ fn element(tag: &str, text: &str) -> Result<Element> {
     Ok(element)
 }
 fn fill_catalogues() -> Result<()> {
-    let list = node::<Element>("effect")?;
-    for name in effects::EFFECTS {
-        let option = element("option", name)?;
-        list.append_child(&option)
-            .map_err(|_| "Cannot list effects")?;
+    for (id, names) in [("scene", animation::SCENES), ("effect", effects::EFFECTS)] {
+        let list = node::<Element>(id)?;
+        for name in names {
+            let option = element("option", name)?;
+            list.append_child(&option)
+                .map_err(|_| "Cannot list scenes and effects")?;
+        }
     }
     let headers = node::<Element>("mermaid-headers")?;
     let names = crate::diagram::mermaid_families().flat_map(|(_, names)| names);
