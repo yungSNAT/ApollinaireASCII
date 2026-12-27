@@ -170,21 +170,21 @@ struct Taps {
 
 fn triangle_taps(src_len: usize, dst_len: usize) -> Taps {
     let ratio = src_len as f32 / dst_len as f32;
-    let sratio = if ratio < 1.0 { 1.0 } else { ratio };
+    let sratio = ratio.max(1.0);
     let mut bounds = Vec::with_capacity(dst_len);
     let mut weights = Vec::new();
-    let max_left = src_len as i64 - 1;
-    let max_right = src_len as i64;
     for out in 0..dst_len {
         let input = (out as f32 + 0.5) * ratio;
-        let left = ((input - sratio).floor() as i64).clamp(0, max_left) as usize;
-        let right = ((input + sratio).ceil() as i64).clamp(left as i64 + 1, max_right) as usize;
+        // Destination centres lie inside the source. The unsigned cast clips the
+        // lower edge to zero and the upper bound clips the last source pixel.
+        let left = (input - sratio).floor() as usize;
+        let right = ((input + sratio).ceil() as usize).min(src_len);
         let center = input - 0.5;
         let start = weights.len();
         let mut sum = 0.0f32;
         for i in left..right {
             let d = ((i as f32 - center) / sratio).abs();
-            let w = if d < 1.0 { 1.0 - d } else { 0.0 };
+            let w = (1.0 - d).max(0.0);
             weights.push(w);
             sum += w;
         }
@@ -366,7 +366,6 @@ fn best(ink: &[[f64; 8]; 8]) -> u8 {
     }
     let mut costs = [0.0f64; 95];
     let mut min_cost = f64::INFINITY;
-    let mut best_idx = 0usize;
     for (i, bitmap) in BITMAPS.iter().enumerate() {
         let covered = (lo[0][usize::from(bitmap[0] & 0x0f)] + hi[0][usize::from(bitmap[0] >> 4)])
             + (lo[1][usize::from(bitmap[1] & 0x0f)] + hi[1][usize::from(bitmap[1] >> 4)])
@@ -378,43 +377,30 @@ fn best(ink: &[[f64; 8]; 8]) -> u8 {
             + (lo[7][usize::from(bitmap[7] & 0x0f)] + hi[7][usize::from(bitmap[7] >> 4)]);
         let cost = INKED[i] - 2.0 * covered;
         costs[i] = cost;
-        if cost < min_cost {
-            min_cost = cost;
-            best_idx = i;
-        }
+        min_cost = min_cost.min(cost);
     }
-    let limit = min_cost + TIE_EPS;
-    if !costs
+    // A unique candidate needs no exact sum. min_by keeps the first exact tie.
+    let contenders = min_cost..=min_cost + TIE_EPS;
+    let index = costs
         .iter()
         .enumerate()
-        .any(|(i, &cost)| i != best_idx && cost <= limit)
-    {
-        return b' ' + best_idx as u8;
-    }
-    best_exact(ink, &costs, limit)
+        .filter_map(|(i, cost)| contenders.contains(cost).then_some(i))
+        .min_by(|&a, &b| exact_cost(ink, a).total_cmp(&exact_cost(ink, b)))
+        .unwrap_or_default();
+    b' ' + index as u8
 }
 
-/// Exact left-to-right tie-break for candidates within [`TIE_EPS`] of the fast minimum.
-fn best_exact(ink: &[[f64; 8]; 8], costs: &[f64; 95], limit: f64) -> u8 {
-    let mut chosen = (f64::INFINITY, b' ');
-    for (i, (&approx, bitmap)) in costs.iter().zip(&BITMAPS).enumerate() {
-        if approx > limit {
-            continue;
-        }
-        let mut covered = 0.0;
-        for (row, &bits) in bitmap.iter().enumerate() {
-            let mut rest = bits;
-            while rest != 0 {
-                covered += ink[row][rest.trailing_zeros() as usize];
-                rest &= rest - 1;
-            }
-        }
-        let cost = INKED[i] - 2.0 * covered;
-        if cost < chosen.0 {
-            chosen = (cost, b' ' + i as u8);
+/// Match the original left-to-right accumulation order for close candidates.
+fn exact_cost(ink: &[[f64; 8]; 8], index: usize) -> f64 {
+    let mut covered = 0.0;
+    for (row, &bits) in BITMAPS[index].iter().enumerate() {
+        let mut rest = bits;
+        while rest != 0 {
+            covered += ink[row][rest.trailing_zeros() as usize];
+            rest &= rest - 1;
         }
     }
-    chosen.1
+    INKED[index] - 2.0 * covered
 }
 
 #[cfg(test)]
@@ -462,6 +448,27 @@ mod tests {
                 (code as char, BITMAPS[usize::from(chosen - b' ')]),
                 (code as char, BITMAPS[usize::from(code - b' ')])
             );
+        }
+    }
+
+    #[test]
+    fn nearly_equal_costs_use_the_original_accumulation_order() {
+        // The grouped sums alone prefer E over s. The scalar sums reverse them.
+        let ink = std::array::from_fn(|r| [if r % 2 == 0 { 1.8 } else { 0.2 }; 8]);
+        assert_eq!(best_scalar(&ink), b's');
+        assert_eq!(best(&ink), b's');
+        // The grouped cost for ! is just above zero, the cost of a space.
+        // The original sum falls just below it, so the tie band must include !.
+        let mut bang = drawn(b'!');
+        for (i, pixel) in bang.iter_mut().flatten().filter(|p| **p > 0.0).enumerate() {
+            *pixel = if i < 8 { 0.7 } else { 1.3 };
+        }
+        assert_eq!(best_scalar(&bang), b'!');
+        assert_eq!(best(&bang), b'!');
+        // Each set bit contributes 2 on paper and -2 on a fully inked cell.
+        for (index, &count) in INKED.iter().enumerate() {
+            assert_eq!(exact_cost(&[[0.0; 8]; 8], index), count);
+            assert_eq!(exact_cost(&[[2.0; 8]; 8], index), -count);
         }
     }
 
@@ -518,6 +525,16 @@ mod tests {
                 .collect();
             assert_eq!(got, expected);
         }
+    }
+
+    #[test]
+    fn triangle_weights_preserve_brightness_at_both_edges() {
+        let taps = triangle_taps(4, 2);
+        assert_eq!(taps.bounds, [(0, 0..3), (1, 3..6)]);
+        assert_eq!(taps.weights, [3., 3., 1., 1., 3., 3.].map(|x| x / 7.));
+        let single = triangle_taps(1, 3);
+        assert_eq!(single.bounds, [(0, 0..1), (0, 1..2), (0, 2..3)]);
+        assert_eq!(single.weights, [1., 1., 1.]);
     }
 
     #[test]

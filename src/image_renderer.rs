@@ -301,8 +301,8 @@ const MAX_GIF_BATCH_BYTES: usize = 32 * 1024 * 1024;
 const MAX_GIF_BATCH_FRAMES: usize = 16;
 
 #[cfg(not(target_arch = "wasm32"))]
-fn gif_batch_limit(frame_bytes: usize) -> usize {
-    (MAX_GIF_BATCH_BYTES / frame_bytes.max(1)).clamp(1, MAX_GIF_BATCH_FRAMES)
+fn gif_batch_full(frames: usize, frame_bytes: usize) -> bool {
+    frames >= (MAX_GIF_BATCH_BYTES / frame_bytes.max(1)).clamp(1, MAX_GIF_BATCH_FRAMES)
 }
 
 /// Render the inspected frame count without exceeding the preflight budget.
@@ -321,7 +321,6 @@ fn decode_gif_frames(
             return Err("GIF frame count changed during decoding".into());
         }
         let delay = gif_delay_ms(delay_cs)?;
-        let batch_limit = gif_batch_limit(screen.as_raw().len());
         let copy = match pool.pop() {
             Some(mut buf) => {
                 buf.as_mut().copy_from_slice(screen.as_raw());
@@ -330,7 +329,7 @@ fn decode_gif_frames(
             None => screen.clone(),
         };
         batch.push((copy, delay));
-        if batch.len() >= batch_limit {
+        if gif_batch_full(batch.len(), screen.as_raw().len()) {
             render_gif_batch(&mut batch, &mut pool, &mut frames, options, glyphs)?;
         }
         Ok(screen)
@@ -472,10 +471,16 @@ fn gif_decoder_rejects_a_frame_count_that_disagrees_with_preflight() {
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
 #[test]
-fn gif_batch_limit_scales_down_for_large_frames() {
-    assert_eq!(gif_batch_limit(320 * 180 * 4), 16);
-    assert_eq!(gif_batch_limit(8 * 1024 * 1024), 4);
-    assert_eq!(gif_batch_limit(4000 * 4000 * 4), 1);
+fn gif_batch_flushes_at_the_frame_or_byte_budget() {
+    for (bytes, limit) in [
+        (320 * 180 * 4, 16),
+        (8 * 1024 * 1024, 4),
+        (4000 * 4000 * 4, 1),
+    ] {
+        assert!(!gif_batch_full(limit - 1, bytes));
+        assert!(gif_batch_full(limit, bytes));
+        assert!(gif_batch_full(limit + 1, bytes));
+    }
 }
 
 #[cfg(test)]
