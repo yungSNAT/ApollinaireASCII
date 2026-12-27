@@ -2,7 +2,7 @@ name: Pull request mutation
 
 # Mutation tests the lines a pull request changes in src/. The plan job counts
 # discovered candidate mutants and shards large diffs round-robin across up to
-# 16 parallel 45-minute jobs (1 job for 25 or fewer mutants). A missed or
+# 24 parallel 45-minute jobs (1 job for 25 or fewer mutants). A missed or
 # timed-out mutant fails the run, as does a failing baseline, a tool error or a
 # run cut off before every mutant was tested. Unviable mutants (ones that do
 # not build) pass. Plain pull_request with read-only contents and no secrets, so
@@ -100,8 +100,8 @@ jobs:
             exit 0
           fi
           shards=$(( (n + 24) / 25 ))
-          if [ "$shards" -gt 16 ]; then
-            shards=16
+          if [ "$shards" -gt 24 ]; then
+            shards=24
           fi
           entries='[]'
           for (( s = 0; s < shards; s++ )); do
