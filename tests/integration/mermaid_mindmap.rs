@@ -125,7 +125,7 @@ fn mindmap_breaks_text_at_br_in_one_pass_and_refuses_too_many_breaks() {
     let breaks = format!("mindmap\n  A[{}]", "x<br>".repeat(300));
     assert_eq!(
         mindmap(&breaks).unwrap_err(),
-        "Line 2: the node's text needs more than 256 rows"
+        "Line 2: the text needs more than 256 rows"
     );
     // 4 MiB of `<br` that breaks nothing is one long line, refused as too long, not rescanned.
     let near_misses = format!("mindmap\n  {}", "<brx".repeat(1 << 20));

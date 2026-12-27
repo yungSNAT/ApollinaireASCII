@@ -151,6 +151,11 @@ pub fn render_markdown(markdown: &str, max_width: Option<usize>) -> Result<Strin
         check_max_width(limit)?;
     }
     let mut output = String::with_capacity(markdown.len());
+    // A byte order mark is written back, and is no part of the first line.
+    let markdown = markdown.strip_prefix('\u{feff}').map_or(markdown, |rest| {
+        output.push('\u{feff}');
+        rest
+    });
     let mut active: Option<(Fence, bool, usize, &'static str, String)> = None;
     for (index, raw_line) in raw_lines(markdown).enumerate() {
         let number = index + 1;

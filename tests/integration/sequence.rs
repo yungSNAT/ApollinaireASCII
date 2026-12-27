@@ -562,3 +562,63 @@ fn mermaid_reads_the_diagram_type_from_the_first_statement() {
         "+---+\n| A |\n+-+-+\n  v  \n+---+\n| B |\n+---+"
     );
 }
+
+#[test]
+fn text_breaks_at_br_tags() {
+    // Mermaid's own example, shortened.
+    let source = "sequenceDiagram
+  participant A as Alice<br/>Johnson
+  A->>B: Hello,<br>how are you?
+  Note over A,B: A typical<BR />interaction
+  loop Every<br/>day
+    B->>B: rest</br>well
+  end";
+    assert_eq!(
+        drawn(source),
+        [
+            "  +---------+       +---+        ",
+            "  |  Alice  |       | B |        ",
+            "  | Johnson |       |   |        ",
+            "  +----+----+       +-+-+        ",
+            "       |    Hello,    |          ",
+            "       | how are you? |          ",
+            "       |------------->|          ",
+            "     +-+--------------+-+        ",
+            "     |    A typical     |        ",
+            "     |   interaction    |        ",
+            "     +-+--------------+-+        ",
+            "+-[loop Every day]--------------+",
+            "|      |              |--+ rest |",
+            "|      |              |  | well |",
+            "|      |              |<-+      |",
+            "+-------------------------------+",
+            "  +----+----+       +-+-+        ",
+            "  |  Alice  |       | B |        ",
+            "  | Johnson |       |   |        ",
+            "  +---------+       +---+        ",
+        ]
+        .join("\n")
+    );
+    // An entity code for `<` keeps the tag as text.
+    let kept = drawn("sequenceDiagram\n  A->>B: a#lt;br>b");
+    assert!(kept.contains("a<br>b"), "{kept}");
+    // ZenUML shows the tag.
+    let zenuml = mermaid("zenuml\n  A->B: a<br>b\n  if(c<br>d) {\n    A->B: e\n  }").unwrap();
+    let zenuml = zenuml.text();
+    assert!(
+        zenuml.contains("a<br>b") && zenuml.contains("[alt c<br>d]"),
+        "{zenuml}"
+    );
+    // A width limit wraps each line on its own.
+    let narrow = apollinaire_ascii::diagram::mermaid_with_max_width(
+        "sequenceDiagram\n  A->>B: one two three<br/>four",
+        18,
+    )
+    .unwrap()
+    .text();
+    assert!(!narrow.contains("three four"), "{narrow}");
+    assert_eq!(
+        refused(&format!("sequenceDiagram\n  A->>B: {}", "<br>".repeat(257))),
+        "Line 2: the text needs more than 256 rows"
+    );
+}

@@ -5,7 +5,7 @@
 
 use super::{Diagram, Event, MAX_EVENTS, MAX_PARTICIPANTS, Place};
 use crate::Result;
-use crate::diagram::{decode, entity_length, visit_line};
+use crate::diagram::{Accessibility, decode, entity_length, split_breaks, timeline, visit_line};
 use std::{borrow::Cow, collections::HashMap};
 
 /// Message arrows, longest first so a shorter one never matches the start of a longer one.
@@ -32,6 +32,7 @@ pub(super) struct Reader {
     blocks: Vec<(String, bool, usize)>,
     /// The next message's number once `autonumber` is on.
     number: Option<usize>,
+    accessibility: Accessibility,
 }
 
 /// The statements in a line, split at each `;` outside an entity.
@@ -53,6 +54,15 @@ fn statements(line: &str) -> Vec<&str> {
 fn keyword<'a>(text: &'a str, prefix: &str) -> Option<&'a str> {
     let (word, rest) = text.split_once(' ').unwrap_or((text, ""));
     word.eq_ignore_ascii_case(prefix).then(|| rest.trim())
+}
+
+/// `text` decoded, with `separator` for each `<br>` break.
+fn broken(number: usize, text: &str, separator: &str) -> Result<String> {
+    let lines: Result<Vec<_>> = split_breaks(number, text)?
+        .into_iter()
+        .map(|line| decode(number, line.trim()))
+        .collect();
+    Ok(lines?.join(separator))
 }
 
 impl Reader {
@@ -85,7 +95,15 @@ impl Reader {
                 self.started = true;
                 continue;
             }
-            self.statement(number, statement)?;
+            let Some(statement) =
+                self.accessibility
+                    .strip(number, statement, timeline::accessibility)
+            else {
+                return Ok(());
+            };
+            if !statement.is_empty() {
+                self.statement(number, statement)?;
+            }
         }
         Ok(())
     }
@@ -103,7 +121,7 @@ impl Reader {
                 };
                 let id = self.participant(number, name)?;
                 if let Some(label) = label {
-                    self.labels[id] = decode(number, label)?;
+                    self.labels[id] = broken(number, label, "\n")?;
                 }
                 Ok(())
             }
@@ -137,7 +155,7 @@ impl Reader {
         let label = if rest.is_empty() {
             word.to_owned()
         } else {
-            format!("{word} {}", decode(number, rest)?)
+            format!("{word} {}", broken(number, rest, " ")?)
         };
         self.push(number, Event::Open(label))
     }
@@ -156,7 +174,7 @@ impl Reader {
         let label = if rest.is_empty() {
             word.to_owned()
         } else {
-            format!("{word} {}", decode(number, rest)?)
+            format!("{word} {}", broken(number, rest, " ")?)
         };
         self.push(number, Event::Divide(label))
     }
@@ -217,7 +235,7 @@ impl Reader {
                 (id, id)
             }
         };
-        let text = decode(number, text.trim())?;
+        let text = broken(number, text, "\n")?;
         self.push(
             number,
             Event::Note {
@@ -246,7 +264,7 @@ impl Reader {
         let (receiver, text) = rest.split_once(':').unwrap_or((rest, ""));
         let from = self.participant(number, sender)?;
         let to = self.participant(number, receiver)?;
-        let mut text = decode(number, text.trim())?;
+        let mut text = broken(number, text, "\n")?;
         if let Some(next) = self.number.as_mut() {
             text = format!("{next}. {text}").trim_end().to_owned();
             *next += 1;
@@ -274,6 +292,7 @@ impl Reader {
                 "The {word} block opened on line {line} is not closed"
             ));
         }
+        self.accessibility.finish()?;
         if self.labels.is_empty() {
             return Err("A sequence diagram needs at least one participant".into());
         }
