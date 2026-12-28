@@ -328,14 +328,28 @@ mod tests {
                 part((0, 0, 2, 1), vec![0, 0], 1),
                 part((0, 0, 1, 1), vec![1], 2),
                 part((1, 0, 1, 1), vec![2], 3),
-                part((0, 0, 2, 1), vec![0, 1], 2),
+                part((0, 0, 1, 1), vec![1], 2),
             ],
         );
-        let out = frames(&bytes);
-        assert_eq!(out[0].0, vec![rgba(RED), rgba(RED)]);
-        assert_eq!(out[1].0, vec![rgba(GREEN), rgba(RED)]);
-        assert_eq!(out[2].0, vec![CLEAR, rgba(BLUE)]);
-        assert_eq!(out[3].0, vec![rgba(RED), rgba(GREEN)]);
+        let mut out = Vec::new();
+        for_each_frame(&bytes, |screen, _| {
+            out.push(screen.pixels().copied().collect::<Vec<_>>());
+            if out.len() == 2 {
+                // Mark the returned buffer without changing its pixels or length.
+                let mut pixels = screen.into_raw();
+                pixels.reserve_exact(64);
+                return Ok(image::RgbaImage::from_raw(2, 1, pixels).unwrap());
+            }
+            if out.len() > 2 {
+                assert!(screen.as_raw().capacity() >= screen.as_raw().len() + 64);
+            }
+            Ok(screen)
+        })
+        .unwrap();
+        assert_eq!(out[0], [rgba(RED), rgba(RED)]);
+        assert_eq!(out[1], [rgba(GREEN), rgba(RED)]);
+        assert_eq!(out[2], [CLEAR, rgba(BLUE)]);
+        assert_eq!(out[3], [rgba(GREEN), rgba(RED)]);
     }
 
     #[test]

@@ -552,6 +552,8 @@ mod tests {
             (64, 10, 3, 2), // downscale x, upscale y
             (10, 64, 3, 2), // upscale x, downscale y
             (24, 32, 3, 2), // exact 1:1
+            (1, 4096, 1, 1),
+            (4096, 1, 1, 1),
         ] {
             let grey = GrayImage::from_fn(sw, sh, |x, y| {
                 Luma([((x * 37 + y * 59 + x * y * 3) % 256) as u8])

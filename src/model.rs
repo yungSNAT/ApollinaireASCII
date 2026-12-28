@@ -427,11 +427,22 @@ pub fn render(mesh: &Mesh, options: &ModelOptions) -> Result<Animation> {
     #[cfg(not(target_arch = "wasm32"))]
     let frames: Vec<TimedFrame> = {
         use rayon::prelude::*;
-        turns.par_iter().map(draw).collect::<Result<_>>()?
+        let mut frames = Vec::with_capacity(turns.len());
+        for batch in turns.chunks(depth_batch_size(cells)) {
+            frames.extend(batch.par_iter().map(draw).collect::<Result<Vec<_>>>()?);
+        }
+        frames
     };
     #[cfg(target_arch = "wasm32")]
     let frames: Vec<TimedFrame> = turns.iter().map(draw).collect::<Result<_>>()?;
     Animation::new(frames, true)
+}
+
+// Limit live depth buffers to the byte budget of one full project of ASCII cells.
+#[cfg(not(target_arch = "wasm32"))]
+fn depth_batch_size(cells: usize) -> usize {
+    const DEPTH_CELLS: usize = MAX_PROJECT_CELLS / size_of::<f64>();
+    DEPTH_CELLS / cells
 }
 
 /// A corner turned about the model's centre, in model units, with z towards the viewer.
@@ -590,6 +601,34 @@ mod tests {
             }
         }
         glyphs
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn depth_buffers_fit_one_project_and_keep_frame_order_across_batches() {
+        let batch = depth_batch_size(crate::MAX_CELLS);
+        let bytes = crate::MAX_CELLS * size_of::<f64>();
+        assert!(batch > 1);
+        assert!(batch * bytes <= MAX_PROJECT_CELLS);
+        assert!((batch + 1) * bytes > MAX_PROJECT_CELLS);
+
+        let mesh = Mesh {
+            triangles: vec![[[-1.0, -1.0, 0.0], [1.0, -1.0, 0.0], [-1.0, 1.0, 0.0]]],
+        };
+        let options = ModelOptions {
+            width: crate::MAX_WIDTH,
+            height: crate::MAX_HEIGHT,
+            frames: batch + 1,
+            ..ModelOptions::default()
+        };
+        let anim = render(&mesh, &options).unwrap();
+        assert_eq!(anim.frames().len(), options.frames);
+        for (index, entry) in anim.frames().iter().enumerate() {
+            assert_eq!(
+                entry.frame.cells(),
+                reference_render_frame(&mesh, &options, index)
+            );
+        }
     }
 
     #[test]
