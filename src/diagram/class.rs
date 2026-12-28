@@ -134,7 +134,10 @@ fn valid_class_name(name: &str) -> bool {
     let (name, generic) = name.split_once('~').unwrap_or((name, "~"));
     let plain = |b: u8| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-');
     let word = |part: &str| !part.is_empty() && part.bytes().all(plain) && !part.contains("--");
-    generic.find('~') == Some(generic.len() - 1) && name.split('.').all(word)
+    let closed = generic
+        .strip_suffix('~')
+        .is_some_and(|generic| !generic.contains('~'));
+    closed && name.split('.').all(word)
 }
 
 /// Where `text` is outside quoted text, names in backticks and type parameters.

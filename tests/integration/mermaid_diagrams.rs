@@ -324,6 +324,10 @@ fn class_diagram_refuses_invalid_syntax_and_limits() {
             "Line 2: a class is named with ASCII letters, digits, _, -, . and a closing ~type~, or in backticks, not 'A~x'",
         ),
         (
+            "classDiagram\n  class A~",
+            "Line 2: a class is named with ASCII letters, digits, _, -, . and a closing ~type~, or in backticks, not 'A~'",
+        ),
+        (
             "classDiagram\n  namespace A~T~ {",
             "Line 2: a namespace is named with ASCII letters, digits, _ and -, not 'A~T~'",
         ),
