@@ -124,10 +124,10 @@ pub use zenuml::zenuml;
 /// In every type, text holding characters outside ASCII is written in ASCII: accented Latin
 /// letters without their accents, and quotes, dashes, arrows and other common marks as `"`, `-`,
 /// `->` and the like, always as text and never as Mermaid syntax. `\u{2705}` is `[ok]`,
-/// `\u{274c}` is `[no]`, `\u{26a0}` is `[!]` and `\u{2753}` is `?`; any other emoji or
-/// pictograph is left out. Text of nothing else, any other character outside a `%%` comment,
-/// such as a Chinese or Cyrillic one, and 2 names that would be drawn alike in a type that tells
-/// things apart by their text are refused with their line number.
+/// `\u{274c}` is `[no]`, `\u{26a0}` is `[!]` and `\u{2753}` is `?`; most other emoji are left
+/// out. Text with nothing left to draw, any other character, such as a Chinese or Cyrillic one,
+/// except on a comment line, and 2 texts that would be drawn alike in a type that tells things
+/// apart by their text are refused with their line number.
 ///
 /// ```
 /// use apollinaire_ascii::diagram::mermaid;

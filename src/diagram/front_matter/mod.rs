@@ -19,7 +19,7 @@ const MAX_MAPPING_DEPTH: usize = 16;
 const NOT_READ: &str = "front matter is read only as block key: value lines";
 const OWN_LINE: &str = "mainBranchName is read only on its own line under config: and gitGraph:";
 const PLAIN_BRANCH: &str = "mainBranchName is read only as a plain or quoted name on its line";
-const BAD_TITLE: &str = "title in front matter must be a single-line printable ASCII string";
+const BAD_TITLE: &str = "title in front matter must be 1 line of text with an ASCII form";
 const REPEAT_KEY: &str = "a key repeated in front matter is not YAML";
 
 /// The indent of a line that opens front matter (`---` after spaces or tabs, then only

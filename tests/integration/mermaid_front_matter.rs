@@ -75,55 +75,55 @@ fn front_matter_is_refused_when_unclosed_titled_or_not_first() {
         ),
         (
             "---\ntitle: \u{4e2d}\n---\npie\n  \"a\" : 1",
-            "Line 2: title in front matter must be a single-line printable ASCII string",
+            "Line 2: title in front matter must be 1 line of text with an ASCII form",
         ),
         (
             "---\ntitle: \"\"\n---\npie\n  \"a\" : 1",
-            "Line 2: title in front matter must be a single-line printable ASCII string",
+            "Line 2: title in front matter must be 1 line of text with an ASCII form",
         ),
         (
             "---\ntitle: \"   \"\n---\npie\n  \"a\" : 1",
-            "Line 2: title in front matter must be a single-line printable ASCII string",
+            "Line 2: title in front matter must be 1 line of text with an ASCII form",
         ),
         (
             "---\ntitle: \"\u{1f680}\"\n---\npie\n  \"a\" : 1",
-            "Line 2: title in front matter must be a single-line printable ASCII string",
+            "Line 2: title in front matter must be 1 line of text with an ASCII form",
         ),
         (
             "---\ntitle: \"\u{2003}\"\n---\npie\n  \"a\" : 1",
-            "Line 2: title in front matter must be a single-line printable ASCII string",
+            "Line 2: title in front matter must be 1 line of text with an ASCII form",
         ),
         (
             "---\ntitle: \"a\\nb\"\n---\npie\n  \"a\" : 1",
-            "Line 2: title in front matter must be a single-line printable ASCII string",
+            "Line 2: title in front matter must be 1 line of text with an ASCII form",
         ),
         (
             "---\ntitle: 'it''s'\n---\npie\n  \"a\" : 1",
-            "Line 2: title in front matter must be a single-line printable ASCII string",
+            "Line 2: title in front matter must be 1 line of text with an ASCII form",
         ),
         (
             "---\ntitle: null\n---\npie\n  \"a\" : 1",
-            "Line 2: title in front matter must be a single-line printable ASCII string",
+            "Line 2: title in front matter must be 1 line of text with an ASCII form",
         ),
         (
             "---\ntitle: ~\n---\npie\n  \"a\" : 1",
-            "Line 2: title in front matter must be a single-line printable ASCII string",
+            "Line 2: title in front matter must be 1 line of text with an ASCII form",
         ),
         (
             "---\ntitle: true\n---\npie\n  \"a\" : 1",
-            "Line 2: title in front matter must be a single-line printable ASCII string",
+            "Line 2: title in front matter must be 1 line of text with an ASCII form",
         ),
         (
             "---\ntitle: 1.0\n---\npie\n  \"a\" : 1",
-            "Line 2: title in front matter must be a single-line printable ASCII string",
+            "Line 2: title in front matter must be 1 line of text with an ASCII form",
         ),
         (
             "---\ntitle: 0x10\n---\npie\n  \"a\" : 1",
-            "Line 2: title in front matter must be a single-line printable ASCII string",
+            "Line 2: title in front matter must be 1 line of text with an ASCII form",
         ),
         (
             "---\ntitle: -5\n---\npie\n  \"a\" : 1",
-            "Line 2: title in front matter must be a single-line printable ASCII string",
+            "Line 2: title in front matter must be 1 line of text with an ASCII form",
         ),
         // Any other form that may name a title is outside the grammar.
         (
@@ -210,6 +210,19 @@ fn the_opening_runs_on_over_blank_lines_whilst_a_closing_line_follows() {
 }
 
 #[test]
+fn blank_lines_around_a_code_block_and_front_matter_are_read_past() {
+    let chart = "---\ntitle: T\n---\npie\n\n\"a\" : 1";
+    let drawn = mermaid(chart).unwrap().text();
+    for source in [
+        format!("\n \n{chart}"),
+        format!("\n```mermaid\n{chart}\n```"),
+        format!("```mermaid\n\n{chart}\n```"),
+    ] {
+        assert_eq!(mermaid(&source).unwrap().text(), drawn, "{source}");
+    }
+}
+
+#[test]
 fn front_matter_names_the_main_branch_of_a_git_graph_as_a_directive_does() {
     let branches = "gitGraph\n  commit\n  branch dev\n  commit\n  checkout trunk\n  commit";
     let directive = mermaid(&format!(
@@ -256,7 +269,7 @@ fn front_matter_names_the_main_branch_of_a_git_graph_as_a_directive_does() {
 const NOT_READ: &str = "front matter is read only as block key: value lines";
 const OWN_LINE: &str = "mainBranchName is read only on its own line under config: and gitGraph:";
 const PLAIN: &str = "mainBranchName is read only as a plain or quoted name on its line";
-const TITLE: &str = "title in front matter must be a single-line printable ASCII string";
+const TITLE: &str = "title in front matter must be 1 line of text with an ASCII form";
 const REPEAT: &str = "a key repeated in front matter is not YAML";
 
 /// The front matter grammar `front_matter` in `src/diagram.rs` states, in 2 parts: forms it

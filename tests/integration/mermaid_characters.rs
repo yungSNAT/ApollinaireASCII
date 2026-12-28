@@ -16,67 +16,137 @@ fn draw(source: &str) -> String {
     frame.text()
 }
 
-/// A diagram of each type with `$` where text goes.
-const TYPES: [(&str, &str); 34] = [
-    ("flowchart", "flowchart TD\nA[\"$\"] --> B"),
-    ("sequence", "sequenceDiagram\nA->>B: $"),
-    ("state", "stateDiagram-v2\ns1: $"),
-    ("class", "classDiagram\nA --> B : $"),
-    ("er", "erDiagram\nA ||--o{ B : \"$\""),
-    ("gantt", "gantt\ndateFormat YYYY-MM-DD\n$ :2026-01-01, 9d"),
-    ("pie", "pie\n\"$\" : 3"),
-    ("gitgraph", "gitGraph\ncommit id: \"$\""),
-    ("timeline", "timeline\n2026 : $"),
-    ("journey", "journey\n$: 5: Me"),
-    ("mindmap", "mindmap\nroot(($))"),
-    ("block", "block\nA[\"$\"]"),
-    ("architecture", "architecture-beta\nservice a(server)[$]"),
-    ("quadrant", "quadrantChart\n\"$\": [0.5, 0.5]"),
-    ("xychart", "xychart-beta\ntitle \"$\"\nbar [1, 2]"),
-    ("kanban", "kanban\ntodo[$]\n  a[Task]"),
-    ("treemap", "treemap-beta\n\"$\": 3"),
-    ("packet", "packet-beta\n0-31: \"$\""),
-    ("treeview", "treeView-beta\n\"$\""),
-    ("sankey", "sankey-beta\n$,B,3"),
-    ("info", "---\ntitle: \"$\"\n---\ninfo"),
-    (
-        "radar",
-        "radar-beta\ntitle $\naxis a, b, c\ncurve x{1, 2, 3}",
-    ),
-    (
-        "requirement",
-        "requirementDiagram\nrequirement a {\nid: 1\ntext: \"$\"\n}",
-    ),
-    ("ishikawa", "ishikawa-beta\n$\n  Cause"),
-    ("venn", "venn-beta\nset A[\"$\"]"),
-    ("cynefin", "cynefin-beta\ntitle $\nclear\n\"Item\""),
-    ("wardley", "wardley-beta\ntitle $\ncomponent A [0.5, 0.5]"),
-    ("c4", "C4Context\nSystem(s, \"$\")"),
-    ("usecase", "usecase-beta\nPay(\"$\")"),
-    (
-        "eventmodeling",
-        "---\ntitle: \"$\"\n---\neventmodeling\ntf 01 ui Cart",
-    ),
-    (
-        "swimlane",
-        "swimlane-beta LR\nsubgraph Store\nShip[\"$\"]\nend",
-    ),
-    (
-        "agentflow",
-        "agentflow TB\nflow review[\"Review\"]\na[\"$\"]@{ shape: task }\nend",
-    ),
-    (
-        "railroad",
-        "railroad-beta\ntitle $\nexpr = terminal(\"plus\") ;",
-    ),
-    ("zenuml", "zenuml\ntitle $\nAlice->Bob: Hello"),
-];
+/// A diagram of each type, in the order they are listed, with `$` where text goes.
+const TYPES: &str = r#"flowchart TD
+A["$"] --> B
+
+sequenceDiagram
+A->>B: $
+
+stateDiagram-v2
+s1: $
+
+classDiagram
+A --> B : $
+
+erDiagram
+A ||--o{ B : "$"
+
+gantt
+dateFormat YYYY-MM-DD
+$ :2026-01-01, 9d
+
+pie
+"$" : 3
+
+gitGraph
+commit id: "$"
+
+timeline
+2026 : $
+
+journey
+$: 5: Me
+
+mindmap
+root(($))
+
+block
+A["$"]
+
+architecture-beta
+service a(server)[$]
+
+quadrantChart
+"$": [0.5, 0.5]
+
+xychart-beta
+title "$"
+bar [1, 2]
+
+kanban
+todo[$]
+  a[Task]
+
+treemap-beta
+"$": 3
+
+packet-beta
+0-31: "$"
+
+treeView-beta
+"$"
+
+sankey-beta
+$,B,3
+
+---
+title: "$"
+---
+info
+
+radar-beta
+title $
+axis a, b, c
+curve x{1, 2, 3}
+
+requirementDiagram
+requirement a {
+id: 1
+text: "$"
+}
+
+ishikawa-beta
+$
+  Cause
+
+venn-beta
+set A["$"]
+
+cynefin-beta
+title $
+clear
+"Item"
+
+wardley-beta
+title $
+component A [0.5, 0.5]
+
+C4Context
+System(s, "$")
+
+usecase-beta
+Pay("$")
+
+---
+title: "$"
+---
+eventmodeling
+tf 01 ui Cart
+
+swimlane-beta LR
+subgraph Store
+Ship["$"]
+end
+
+agentflow TB
+flow review["Review"]
+a["$"]@{ shape: task }
+end
+
+railroad-beta
+title $
+expr = terminal("plus") ;
+
+zenuml
+title $
+Alice->Bob: Hello"#;
 
 #[test]
 fn every_type_draws_text_outside_ascii_in_ascii() {
-    let listed: Vec<_> = mermaid_families().map(|(name, _)| name).collect();
-    assert_eq!(TYPES.map(|(name, _)| name).as_slice(), listed);
-    for (name, source) in TYPES {
+    assert_eq!(TYPES.split("\n\n").count(), mermaid_families().count());
+    for ((name, words), source) in mermaid_families().zip(TYPES.split("\n\n")) {
+        assert!(words.iter().any(|word| source.contains(word)), "{name}");
         let text = draw(&source.replace('$', "\u{1f680} Caf\u{e9} \u{2265} 3\u{2026}"));
         assert!(text.contains("Cafe >= 3..."), "{name}:\n{text}");
         // It is drawn as the same text in ASCII is.
@@ -102,17 +172,21 @@ fn marks_letters_and_pictures_are_written_in_ascii() {
             "e\u{301}t\u{e9} \u{c6}on stra\u{df}e \u{142}",
             "ete AEon strasse l",
         ),
+        ("\u{1ce} \u{1eb} \u{219}", "a o s"),
         // Spaces are spaces, and what is not seen is left out.
         ("a\u{a0}b\u{202f}c", "a b c"),
         ("z\u{200b}e\u{200d}r\u{2060}o", "zero"),
         // A picture goes with 1 space beside it.
         ("\u{1f680} Ship \u{1f4e6} it \u{1f389}", "Ship it"),
         ("a\u{1f680}b", "ab"),
+        ("\u{1f680}\u{2705} go", "[ok] go"),
+        ("\u{1f3f4}\u{e0067}\u{e007f} Flag", "Flag"),
         ("\u{2699}\u{fe0f} Set up", "Set up"),
         ("\u{1f468}\u{200d}\u{1f4bb} \u{1f44d}\u{1f3fd} Dev", "Dev"),
         // 4 that say something are written.
         ("\u{2705} a \u{274c} b", "[ok] a [no] b"),
         ("\u{26a0}\u{fe0f} c \u{2753}", "[!] c ?"),
+        ("\u{2139}\u{fe0f} d \u{2612}", "[i] d [x]"),
         // Codes for them are read too.
         ("#8220;a#8221; #233;", "\"a\" e"),
     ] {
@@ -150,6 +224,7 @@ fn text_that_differs_only_outside_ascii_names_2_things() {
         "pie\n\"\u{1f680} cafe\" : 1\n\"\u{1f389} cafe\" : 1",
         "pie\n\"caf\u{e8}\" : 1\n\"caf\u{e9}\" : 1",
         "pie\n\"cafe\u{301}\" : 1\n\"cafe\" : 1",
+        "pie\n\"ca\u{200b}fe\" : 1\n\"cafe\" : 1",
     ] {
         let error = mermaid(source).unwrap_err();
         assert!(
@@ -200,6 +275,9 @@ fn what_a_character_is_drawn_as_is_not_syntax() {
     assert!(text.contains("| debut |"), "{text}");
     let text = draw("eventmodeling\ntf 01 ui A [[Donn\u{e9}es]]");
     assert!(text.contains("data: Donnees"), "{text}");
+    // `>>` alone ends no stereotype.
+    let text = draw("classDiagram\nclass A {\n+next>>\n+b: int\n}");
+    assert!(text.contains("| +next>> |\n| +b: int |"), "{text}");
     // The dots of an ellipsis end no namespace.
     let text = draw("eventmodeling\ntf 01 ui Cart\u{2026}");
     assert!(
@@ -210,15 +288,18 @@ fn what_a_character_is_drawn_as_is_not_syntax() {
     assert!(text.contains("[Entree: Events]"), "{text}");
     // An apostrophe after an accented letter opens no quote, so the comment is read past.
     for source in [
-        "wardley-beta\ntitle Zo\u{e9}'s map %% note\ncomponent A [0.5, 0.5]",
-        "zenuml\ntitle Zo\u{e9}'s map\nA->B: It's Zo\u{e9}'s\nB->A: ok",
-        "block\na[\"x\"] %% l'\u{e9}t\u{e9}'s\nb",
+        "wardley-beta\ntitle Zo$'s map %% note\ncomponent A [0.5, 0.5]",
+        "zenuml\ntitle Zo$'s map\nA->B: It's Zo$'s\nB->A: ok",
+        "architecture-beta\nservice a(server)[Zo$'s list] %% note",
     ] {
-        assert_eq!(
-            draw(source),
-            draw(&source.replace('\u{e9}', "e")),
-            "{source}"
+        let plain = draw(&source.replace('$', "e"));
+        assert!(
+            plain.contains("Zoe's") && !plain.contains("note"),
+            "{plain}"
         );
+        for accented in ["\u{e9}", "e\u{301}"] {
+            assert_eq!(draw(&source.replace('$', accented)), plain, "{source}");
+        }
     }
 }
 
@@ -237,6 +318,7 @@ fn a_picture_on_its_own_line_leaves_no_line() {
         "sequenceDiagram\nA->>B: \u{1f464}",
         "pie\n\"\u{1f464}\" : 1",
         "journey\n\u{301}: 5",
+        "graph TD\nA[\"\u{200b}\u{fe0f}\"]",
     ] {
         assert_eq!(
             mermaid(source).unwrap_err(),
@@ -322,6 +404,18 @@ fn errors_show_the_text_and_its_column_as_given() {
         (
             "graph TD\nA[a\u{2026}b\u{1f680}] B",
             "Line 2: expected a link such as --> at column 9",
+        ),
+        (
+            "usecase-beta\nactor User\nUser --> Pai\u{e9}",
+            "Line 3: invalid usecase identifier \"Pai\u{e9}\"",
+        ),
+        (
+            "wardley-beta\ncomponent A [0.5, 0.5] (\u{e9})",
+            "Line 2: invalid component suffix \"(\u{e9})\"",
+        ),
+        (
+            "graph TD\nA[a\u{200b}b] B",
+            "Line 2: expected a link such as --> at column 8",
         ),
         (
             "graph TD\nA[a\u{e9}\u{e9}b] ~~~ B",

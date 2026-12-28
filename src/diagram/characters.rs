@@ -17,36 +17,38 @@ pub(super) const HELD: char = '\u{1e}';
 const DIGITS: u32 = 5;
 const ZERO: u32 = 0x0e;
 
-/// Characters that are not seen, which are left out: a soft hyphen, joiners, direction marks
-/// and what turns a character into an emoji.
-const UNSEEN: &str =
-    "\u{ad}\u{200b}\u{200c}\u{200d}\u{200e}\u{200f}\u{2060}\u{20e3}\u{fe0e}\u{fe0f}";
-
 /// The accented letters from U+00C0 and from U+1E00, without their accents. A `?` is written in
 /// [`MARKS`] or not at all.
 const LATIN: &str = "AAAAAA?CEEEEIIII?NOOOOO?OUUUUY??aaaaaa?ceeeeiiii?nooooo?ouuuuy?y\
-    AaAaAaCcCcCcCcDdDdEeEeEeEeEeGgGgGgGgHhHhIiIiIiIiIi??JjKk?LlLlLlLlLlNnNnNn???OoOoOo??\
-    RrRrRrSsSsSsSsTtTtTtUuUuUuUuUuUuWwYyYZzZzZzs";
+    AaAaAaCcCcCcCcDdDdEeEeEeEeEeGgGgGgGgHhHhIiIiIiIiIi??JjKk?LlLlLlLlLlNnNnNn???OoOoOo??RrRr\
+    RrSsSsSsSsTtTtTtUuUuUuUuUuUuWwYyYZzZzZzs????????????????????????????????Oo?????????????U\
+    u????????????????????????????AaIiOoUuUuUuUuUu?AaAa????GgKkOoOo??j???Gg??NnAa????AaAaEeEe\
+    IiIiOoOoRrRrUuUuSsTt??Hh??????AaEeOoOoOoOoYy";
 const LATIN_ADDITIONAL: &str = "AaBbBbBbCcDdDdDdDdDdEeEeEeEeEeFfGgHhHhHhHhHhIiIiKkKkKkLlLlLlLl\
     MmMmMmNnNnNnNnOoOoOoOoPpPpRrRrRrRrSsSsSsSsSsTtTtTtTtUuUuUuUuUuVvVvWwWwWwWwWwXxXxYyZzZzZz\
     htwyas????AaAaAaAaAaAaAaAaAaAaAaAaEeEeEeEeEeEeEeEeIiIiOoOoOoOoOoOoOoOoOoOoOoOoUuUuUuUuUuUu\
     UuYyYyYyYy??????";
 
-/// Other characters and the ASCII for them.
+/// Other characters and the ASCII for them. Nothing is written for the first: a soft hyphen,
+/// joiners, direction marks and what turns a character into an emoji.
 const MARKS: &[(&str, &str)] = &[
+    (
+        "\u{ad}\u{200b}\u{200c}\u{200d}\u{200e}\u{200f}\u{2060}\u{20e3}\u{fe0e}\u{fe0f}¿¡",
+        "",
+    ),
     ("„″", "\""),
     ("«", "<<"),
     ("»", ">>"),
     ("‚‹›′", "'"),
     ("─━➖", "-"),
-    ("•·∙⋅●★⭐", "*"),
-    ("→➜➔➡⟶", "->"),
-    ("←⬅", "<-"),
+    ("•·∙⋅●▪▫★⭐", "*"),
+    ("→➜➔➡⟶↪", "->"),
+    ("←⬅↩", "<-"),
     ("↔⇄⇆", "<->"),
     ("⇒", "=>"),
     ("⇔", "<=>"),
-    ("↑⬆▲△", "^"),
-    ("↓⬇▼▽", "v"),
+    ("↑⬆▲△⤴", "^"),
+    ("↓⬇▼▽⤵", "v"),
     ("▶►▸", ">"),
     ("◀◄", "<"),
     ("×✕✖", "x"),
@@ -61,10 +63,13 @@ const MARKS: &[(&str, &str)] = &[
     ("✅✓✔☑", "[ok]"),
     ("❌✗✘⛔🚫", "[no]"),
     ("☐", "[ ]"),
+    ("☒❎", "[x]"),
+    ("ℹ", "[i]"),
     ("⚠", "[!]"),
     ("❗", "!"),
     ("❓", "?"),
-    ("¿¡", ""),
+    ("‼", "!!"),
+    ("⁉", "!?"),
     ("©", "(c)"),
     ("®", "(R)"),
     ("™", "(TM)"),
@@ -76,8 +81,7 @@ const MARKS: &[(&str, &str)] = &[
     ("¹", "1"),
     ("²", "2"),
     ("³", "3"),
-    ("µμư", "u"),
-    ("Ư", "U"),
+    ("µμ", "u"),
     ("Æ", "AE"),
     ("æ", "ae"),
     ("Œ", "OE"),
@@ -88,12 +92,7 @@ const MARKS: &[(&str, &str)] = &[
     ("Ð", "D"),
     ("ð", "d"),
     ("ª", "a"),
-    ("ºơ", "o"),
-    ("Ơ", "O"),
-    ("Ș", "S"),
-    ("ș", "s"),
-    ("Ț", "T"),
-    ("ț", "t"),
+    ("º", "o"),
 ];
 
 thread_local! {
@@ -112,23 +111,28 @@ fn written(c: char) -> Option<&'static str> {
         let at = (c as u32).checked_sub(first)? as usize;
         table.get(at..=at).filter(|letter| *letter != "?")
     };
-    // An accent written after its letter.
-    if ('\u{300}'..='\u{333}').contains(&c) {
+    // The letters of a flag are not seen either.
+    if accent(c) || ('\u{e0020}'..='\u{e007f}').contains(&c) {
         return Some("");
     }
-    typed(c)
-        .or_else(|| MARKS.iter().find(|mark| mark.0.contains(c)).map(|m| m.1))
-        .or_else(|| letter(LATIN, 0xc0))
+    letter(LATIN, 0xc0)
         .or_else(|| letter(LATIN_ADDITIONAL, 0x1e00))
+        .or_else(|| typed(c))
+        .or_else(|| MARKS.iter().find(|mark| mark.0.contains(c)).map(|m| m.1))
+}
+
+/// Whether a character is an accent written after its letter.
+fn accent(c: char) -> bool {
+    ('\u{300}'..='\u{333}').contains(&c)
 }
 
 /// Whether a character is a picture, such as an emoji.
 fn picture(c: char) -> bool {
-    matches!(c, '\u{2300}'..='\u{23ff}' | '\u{2600}'..='\u{27bf}' | '\u{2b00}'..='\u{2bff}')
+    matches!(c, '\u{2300}'..='\u{23ff}' | '\u{25fb}'..='\u{25fe}' | '\u{2600}'..='\u{27bf}' | '\u{2b00}'..='\u{2bff}')
         || matches!(c, '\u{1f000}'..='\u{1faff}')
 }
 
-/// Add a character to text a parser reads, unless it cannot be drawn or left out.
+/// Add a character to text a parser reads, unless it can be neither drawn nor left out.
 pub(super) fn hold(text: &mut String, c: char) -> bool {
     if matches!(c, '\t' | ' '..='~') {
         text.push(c);
@@ -139,7 +143,7 @@ pub(super) fn hold(text: &mut String, c: char) -> bool {
         let digits = (0..DIGITS).rev().map(|at| c as u32 >> (4 * at) & 0xf);
         text.extend(digits.filter_map(|digit| char::from_u32(ZERO + digit)));
     } else {
-        return UNSEEN.contains(c);
+        return false;
     }
     true
 }
@@ -164,13 +168,13 @@ pub(super) fn restored(held: &str) -> String {
 /// Whether held text ends in a letter or digit, so a `'` after it is an apostrophe.
 pub(super) fn ends_in_word(held: &str) -> bool {
     let last = held.len().checked_sub(1 + DIGITS as usize);
-    let last = last.map_or("", |at| &held[at..]);
+    let last = last.and_then(|at| held.get(at..)).unwrap_or_default();
     let last = if last.starts_with(HELD) {
         given(last).next()
     } else {
         held.chars().next_back()
     };
-    last.is_some_and(char::is_alphanumeric)
+    last.is_some_and(|c| c.is_alphanumeric() || accent(c))
 }
 
 /// Where to read syntax in `text`, which is `raw` as drawn: what a held character is drawn as is
@@ -249,7 +253,7 @@ pub(super) fn plain(held: &str) -> Option<String> {
             gap = false;
         } else if let Some(ascii) = written(c) {
             text += ascii;
-            gap = false;
+            gap &= ascii.is_empty();
         } else {
             gap = text.is_empty() || text.ends_with(' ');
         }

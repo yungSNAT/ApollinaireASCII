@@ -175,9 +175,8 @@ impl WrappedDiagram {
 ///
 /// `box`, `create`, `destroy`, `title`, links, `autonumber` with a start or step, half
 /// arrowheads, other entities, participant names in other characters and any other syntax are
-/// refused with
-/// their line number. Lines drawn later cover earlier ones where they cross. At most 64 participants and 256 drawn statements, and the drawing
-/// must fit 512 columns by 256 rows.
+/// refused with their line number. Lines drawn later cover earlier ones where they cross. At most
+/// 64 participants and 256 drawn statements, and the drawing must fit 512 columns by 256 rows.
 ///
 /// ```
 /// use apollinaire_ascii::diagram::sequence;

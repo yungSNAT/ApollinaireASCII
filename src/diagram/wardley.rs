@@ -338,6 +338,7 @@ fn component_tags(number: usize, suffix: &str) -> Result<&str> {
             tag,
             "(build)" | "(buy)" | "(market)" | "(outsource)" | "(inertia)"
         ) {
+            let tag = super::characters::restored(tag);
             return Err(format!("Line {number}: invalid component suffix {tag:?}"));
         }
     }

@@ -73,9 +73,9 @@ use std::collections::{BTreeMap, HashMap};
 ///
 /// `click`, `direction` outside a subgraph, a link with an arrowhead at its start only
 /// (`A <-- B`), circle and cross link ends, Markdown strings, a link from a node to itself and any
-/// other syntax are refused with their line number. Where links cross, the vertical line is kept, so `+` marks only a link's own bends and where it meets
-/// a box or a subgraph's frame. At most 1,024 nodes and 4,096 links, and the drawing must fit 512
-/// columns by 256 rows.
+/// other syntax are refused with their line number. Where links cross, the vertical line is kept,
+/// so `+` marks only a link's own bends and where it meets a box or a subgraph's frame. At most
+/// 1,024 nodes and 4,096 links, and the drawing must fit 512 columns by 256 rows.
 ///
 /// ```
 /// use apollinaire_ascii::diagram::flowchart;
@@ -141,9 +141,9 @@ impl Cursor<'_> {
     fn error(&self, message: &str) -> String {
         format!("Line {}: {message}", self.number)
     }
-    /// The cursor's column in the line as it was given.
-    fn column(&self) -> usize {
-        characters::restored(&self.line[..self.at]).chars().count() + 1
+    /// The column of the byte at `at` in the line as it was given.
+    fn column(&self, at: usize) -> usize {
+        characters::restored(&self.line[..at]).chars().count() + 1
     }
 }
 
@@ -354,19 +354,19 @@ impl Parser {
             }
             name
         };
-        let column = c.column();
+        let open = c.at;
         let (id, title) = if c.eat("[") {
             if matches!(c.peek(), Some(b'[' | b'(' | b'/' | b'\\' | b'|')) {
                 return Err(c.error("a subgraph's title goes in one pair of square brackets"));
             }
-            (Some(name.trim().to_string()), text(c, &["]"], column)?)
+            (Some(name.trim().to_string()), text(c, &["]"], open)?)
         } else {
             let id = (!name.contains(char::is_whitespace)).then(|| name.clone());
             (id, drawn(c, &name, from)?)
         };
         c.skip_spaces();
         if !matches!(c.peek(), None | Some(b';')) {
-            return Err(c.error(&format!("unexpected text at column {}", c.column())));
+            return Err(c.error(&format!("unexpected text at column {}", c.column(c.at))));
         }
         self.open.push(Open {
             id,
@@ -505,7 +505,10 @@ impl Parser {
     fn node(&mut self, c: &mut Cursor) -> Result<usize> {
         let name = c.name().to_string();
         if name.is_empty() {
-            return Err(c.error(&format!("expected a node name at column {}", c.column())));
+            return Err(c.error(&format!(
+                "expected a node name at column {}",
+                c.column(c.at)
+            )));
         }
         if c.rest()[name.len()..].starts_with(characters::HELD) {
             return Err(c.error(
@@ -529,9 +532,9 @@ impl Parser {
             open.named.push(index);
         }
         if let Some((open, closes)) = SHAPES.iter().find(|(open, _)| c.rest().starts_with(open)) {
-            let column = c.column();
+            let start = c.at;
             c.at += open.len();
-            self.labels[index] = text(c, closes, column)?;
+            self.labels[index] = text(c, closes, start)?;
         }
         if c.rest().starts_with("@{") {
             if let Some(label) = metadata(c)? {
@@ -744,9 +747,13 @@ const TEXTLESS_SHAPES: &[&str] = &[
 /// any. Mermaid reads it as a YAML flow mapping, closed at the first `}` outside double quotes,
 /// and draws its label as Markdown; only the forms below are proven to read the same here.
 fn metadata(c: &mut Cursor) -> Result<Option<String>> {
-    let column = c.column();
-    let fault =
-        |c: &Cursor, what: &str| c.error(&format!("node metadata at column {column} {what}"));
+    let open = c.at;
+    let fault = |c: &Cursor, what: &str| {
+        c.error(&format!(
+            "node metadata at column {} {what}",
+            c.column(open)
+        ))
+    };
     let line = c.line;
     let start = c.at + 2;
     let mut quoted = false;
@@ -758,7 +765,8 @@ fn metadata(c: &mut Cursor) -> Result<Option<String>> {
         })
         .ok_or_else(|| {
             c.error(&format!(
-                "the node metadata at column {column} is not closed"
+                "the node metadata at column {} is not closed",
+                c.column(open)
             ))
         })?;
     let body = &line[start..start + end];
@@ -1004,8 +1012,13 @@ fn read_text(
 }
 
 /// Text up to the first of `closes`, which is consumed; quotes around it are dropped.
-fn text(c: &mut Cursor, closes: &[&str], column: usize) -> Result<Vec<String>> {
-    let unclosed = |c: &Cursor| c.error(&format!("the shape at column {column} is not closed"));
+fn text(c: &mut Cursor, closes: &[&str], open: usize) -> Result<Vec<String>> {
+    let unclosed = |c: &Cursor| {
+        c.error(&format!(
+            "the shape at column {} is not closed",
+            c.column(open)
+        ))
+    };
     let from = c.at;
     let found = read_text(
         c, closes, /* consume = */ true, /* reject_unquoted_markdown = */ true, unclosed,
@@ -1018,12 +1031,17 @@ fn text(c: &mut Cursor, closes: &[&str], column: usize) -> Result<Vec<String>> {
 
 /// A link at the cursor: its text, arrowheads at its end and start, and length in ranks.
 fn link(c: &mut Cursor) -> Result<(Vec<String>, bool, bool, usize)> {
-    let column = c.column();
-    let not_a_link =
-        |c: &Cursor| c.error(&format!("expected a link such as --> at column {column}"));
+    let from = c.at;
+    let not_a_link = |c: &Cursor| {
+        c.error(&format!(
+            "expected a link such as --> at column {}",
+            c.column(from)
+        ))
+    };
     let start_only = |c: &Cursor| {
         c.error(&format!(
-            "the link at column {column} has an arrowhead at its start only"
+            "the link at column {} has an arrowhead at its start only",
+            c.column(from)
         ))
     };
     let tail = c.eat("<");
@@ -1049,7 +1067,7 @@ fn link(c: &mut Cursor) -> Result<(Vec<String>, bool, bool, usize)> {
     let (mut text, head, length) = match body.len() {
         0 | 1 => return Err(not_a_link(c)),
         2 if !head && (dashes || equals || body == "-.") => {
-            let found = text_link(c, body.as_bytes()[1], column);
+            let found = text_link(c, body.as_bytes()[1], from);
             // Without a closing mark, `A <-- B` is a link with a start arrowhead only.
             if tail && found.is_err() {
                 return Err(start_only(c));
@@ -1069,9 +1087,13 @@ fn link(c: &mut Cursor) -> Result<(Vec<String>, bool, bool, usize)> {
     let after = c.at;
     c.skip_spaces();
     if c.eat("|") {
-        let pipe = c.column() - 1;
-        let unclosed =
-            |c: &Cursor| c.error(&format!("the link text at column {pipe} is not closed"));
+        let pipe = c.at - 1;
+        let unclosed = |c: &Cursor| {
+            c.error(&format!(
+                "the link text at column {} is not closed",
+                c.column(pipe)
+            ))
+        };
         let found = read_text(
             c,
             &["|"],
@@ -1091,7 +1113,7 @@ fn link(c: &mut Cursor) -> Result<(Vec<String>, bool, bool, usize)> {
     }
     let text = match text {
         Some(t) => (!t.contains('\t'))
-            .then(|| drawn(c, &t, column - 1))
+            .then(|| drawn(c, &t, from))
             .transpose()?
             .filter(|lines| !lines.iter().all(String::is_empty))
             .ok_or_else(|| c.error("link text must hold printable characters and no tab"))?,
@@ -1102,7 +1124,7 @@ fn link(c: &mut Cursor) -> Result<(Vec<String>, bool, bool, usize)> {
 
 /// The text and closing mark of `-- text -->`, `-. text .->` or `== text ==>`, whose
 /// opening (2 characters, the second `kind`) the cursor has passed.
-fn text_link(c: &mut Cursor, kind: u8, column: usize) -> Result<(Option<String>, bool, usize)> {
+fn text_link(c: &mut Cursor, kind: u8, from: usize) -> Result<(Option<String>, bool, usize)> {
     let mark = if kind == b'.' {
         ".-"
     } else if kind == b'=' {
@@ -1110,7 +1132,12 @@ fn text_link(c: &mut Cursor, kind: u8, column: usize) -> Result<(Option<String>,
     } else {
         "--"
     };
-    let unclosed = |c: &Cursor| c.error(&format!("the link text at column {column} is not closed"));
+    let unclosed = |c: &Cursor| {
+        c.error(&format!(
+            "the link text at column {} is not closed",
+            c.column(from)
+        ))
+    };
     let text = read_text(
         c,
         &[mark],
