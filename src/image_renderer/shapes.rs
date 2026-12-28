@@ -146,7 +146,7 @@ fn fill_grey(resource: &DynamicImage, background: u8, dst: &mut [u8]) {
             }
         }
         DynamicImage::ImageLuma8(img) => {
-            dst.copy_from_slice(img.as_raw());
+            dst.copy_from_slice(&img.as_raw()[..dst.len()]);
         }
         DynamicImage::ImageLumaA8(img) => {
             for (out, &[l, a]) in dst.iter_mut().zip(img.as_raw().as_chunks::<2>().0) {
@@ -509,6 +509,8 @@ mod tests {
             DynamicImage::ImageLuma8(ImageBuffer::from_fn(4, 2, |x, y| {
                 Luma([x as u8 * 50 + y as u8 * 30])
             })),
+            // The backing buffer can hold more bytes than the image uses.
+            DynamicImage::ImageLuma8(GrayImage::from_raw(1, 1, vec![42, 99]).unwrap()),
             DynamicImage::ImageLumaA8(ImageBuffer::from_fn(4, 2, |x, y| {
                 LumaA([x as u8 * 70, 50 + y as u8 * 150])
             })),
