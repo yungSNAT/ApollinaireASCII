@@ -31,6 +31,7 @@ pub fn sankey(source: &str) -> Result<Frame> {
 }
 
 pub(super) fn sankey_fitted(source: &str, max_width: Option<usize>) -> Result<Frame> {
+    super::characters::named_by_text();
     let mut links = Vec::new();
     super::parse_kind_lines(
         source,

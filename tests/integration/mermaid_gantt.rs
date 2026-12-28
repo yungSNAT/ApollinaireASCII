@@ -227,8 +227,8 @@ fn gantt_refuses_invalid_charts() {
             "Line 2: weekend is friday or saturday, not 'sunday'",
         ),
         (
-            "gantt\n  B#8364; :2026-01-01, 1d",
-            "Line 2: #8364; is not an entity for a printable ASCII character",
+            "gantt\n  B#8734; :2026-01-01, 1d",
+            "Line 2: #8734; is not an entity for a printable ASCII character",
         ),
     ];
     for (source, message) in cases {

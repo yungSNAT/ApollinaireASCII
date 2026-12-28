@@ -114,14 +114,14 @@ fn pie_fits_long_labels_within_the_width() {
 
 #[test]
 fn pie_draws_only_printable_ascii_and_refuses_other_bytes() {
-    let frame = pie("pie title Caf#233; menu\n\"Tea\" : 1");
+    let frame = pie("pie title Caf#8734; menu\n\"Tea\" : 1");
     assert_eq!(
         frame.unwrap_err(),
-        "Line 1: #233; is not an entity for a printable ASCII character"
+        "Line 1: #8734; is not an entity for a printable ASCII character"
     );
-    for source in ["pie\n\"Caf\u{e9}\" : 1", "pie title Men\u{fc}\n\"A\" : 1"] {
+    for source in ["pie\n\"\u{4e2d}\" : 1", "pie title Men\u{42e}\n\"A\" : 1"] {
         let error = mermaid(source).unwrap_err();
-        assert!(error.contains("not printable ASCII"), "{error}");
+        assert!(error.contains("cannot be written in ASCII"), "{error}");
     }
     let frame = pie("pie title All\n\"Tabs\tand ~ marks\" : 1\n\"x\" : 0").unwrap();
     assert!(

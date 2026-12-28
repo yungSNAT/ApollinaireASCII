@@ -37,6 +37,7 @@ pub fn wardley(source: &str) -> Result<Frame> {
 }
 
 pub(super) fn wardley_fitted(source: &str, max_width: Option<usize>) -> Result<Frame> {
+    super::characters::named_by_text();
     let mut reader = Reader::new();
     let headers = &["wardley-beta", "wardley"];
     // A component named "title index" can be linked before its declaration.

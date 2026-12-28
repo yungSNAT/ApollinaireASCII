@@ -127,7 +127,7 @@ Jan | ###############............... 10.0
 Feb | ############################## 20.0
 ```
 
-ApollinaireASCII supports 34 Mermaid diagram families in pure Rust across the native CLI, Rust library, MCP server, browser WebAssembly editor and local WASM CLI. Every family emits deterministic printable ASCII (bytes 32 to 126) and supports `--max-width`, `--markdown`, `--best-effort` and `--budget strict` (refusing inputs over 64 KiB or 1,024 statements before layout; [the CLI guide](docs/CLI.md) lists the budgets). Run `apollinaire diagram --capabilities` to inspect the version and accepted keywords as JSON.
+ApollinaireASCII supports 34 Mermaid diagram families in pure Rust across the native CLI, Rust library, MCP server, browser WebAssembly editor and local WASM CLI. Every family emits deterministic printable ASCII (bytes 32 to 126) and supports `--max-width`, `--markdown`, `--best-effort` and `--budget strict` (refusing inputs over 64 KiB or 1,024 statements before layout; [the CLI guide](docs/CLI.md) lists the budgets). Accents, curly quotes, dashes, arrows and emoji in a chart's text are written in ASCII or left out, so `Café → ✅ open` draws as `Cafe -> [ok] open`. Run `apollinaire diagram --capabilities` to inspect the version and accepted keywords as JSON.
 
 | Family | Keywords | ASCII layout engine |
 | --- | --- | --- |

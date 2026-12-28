@@ -7,6 +7,7 @@
 mod flow;
 mod scan;
 
+use super::characters::ascii;
 use crate::Result;
 use flow::{
     MAX_FLOW_BYTES, MAX_FLOW_LINES, scan_flow_brackets, validate_flow, validate_single_flow,
@@ -59,7 +60,7 @@ pub(super) fn front_matter_indent(line: &str) -> Option<&str> {
 ///   with no value, read past as text under the same character rules.
 /// - Mappings nest by indent, up to 16 deep; keys of one mapping share one indent and are not
 ///   repeated.
-/// - A top-level `title` must be a single-line, non-blank printable ASCII text value (plain text
+/// - A top-level `title` must be a single-line, non-blank text value ASCII can write (plain text
 ///   that YAML types as a string, or quoted without escapes) and is drawn above the diagram.
 /// - `config` > `gitGraph` > `mainBranchName` names the Git graph's main branch; it must be a
 ///   quoted value without escapes or a plain text-typed value in printable ASCII with no `#`.
@@ -348,7 +349,7 @@ impl<'a> FrontState<'a> {
             let Some(Some(text)) = value else {
                 return Err(format!("Line {number}: {BAD_TITLE}"));
             };
-            if !plain_text_value(rest, text) || text.trim_matches(' ').is_empty() {
+            if !plain_text_value(rest, text) || ascii(text).is_none_or(|t| t.trim().is_empty()) {
                 return Err(format!("Line {number}: {BAD_TITLE}"));
             }
             return setting(number, &["title"], text);
@@ -357,10 +358,9 @@ impl<'a> FrontState<'a> {
             if self.keys != ["config", "gitGraph"] {
                 return Err(format!("Line {number}: {OWN_LINE}"));
             }
-            if !value
-                .flatten()
-                .is_some_and(|name| !name.contains('#') && plain_text_value(rest, name))
-            {
+            if !value.flatten().is_some_and(|name| {
+                name.is_ascii() && !name.contains('#') && plain_text_value(rest, name)
+            }) {
                 return Err(format!("Line {number}: {PLAIN_BRANCH}"));
             }
         }
@@ -414,8 +414,7 @@ impl<'a> FrontState<'a> {
 }
 
 fn plain_text_value(rest: &str, text: &str) -> bool {
-    text.bytes().all(|b| (32..=126).contains(&b))
-        && !(rest.starts_with('"') && text.contains('\\'))
+    !(rest.starts_with('"') && text.contains('\\'))
         && !(rest.starts_with('\'') && text.contains("''"))
         && (rest.starts_with(['"', '\'']) || text_typed(text))
 }

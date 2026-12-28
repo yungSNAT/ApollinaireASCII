@@ -189,12 +189,12 @@ fn journey_refuses_what_it_cannot_draw_with_the_line() {
             "Line 2: a section name has no ':'",
         ),
         (
-            "journey\n  Caf\u{e9}: 5: Me",
-            "Line 2: byte 6 is 0xc3, not printable ASCII",
+            "journey\n  Caf\u{42d}: 5: Me",
+            "Line 2: \u{42d} (U+042D) cannot be written in ASCII",
         ),
         (
-            "journey\n  Tea #9786;: 5: Me",
-            "Line 2: #9786; is not an entity for a printable ASCII character",
+            "journey\n  Tea #8734;: 5: Me",
+            "Line 2: #8734; is not an entity for a printable ASCII character",
         ),
     ] {
         assert_eq!(journey(source).unwrap_err(), error, "{source:?}");

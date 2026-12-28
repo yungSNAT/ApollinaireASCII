@@ -26,6 +26,7 @@ mod agentflow;
 mod architecture;
 mod block;
 mod c4;
+mod characters;
 mod class;
 mod cli_api;
 mod cynefin;
@@ -119,6 +120,14 @@ pub use zenuml::zenuml;
 /// `C4Component`, `C4Dynamic`, `C4Deployment`), `usecase-beta` (or `usecase`), `eventmodeling`,
 /// `swimlane-beta` (or `swimlane`), `agentflow` (or `agentflow-beta`), `railroad-beta`
 /// (`railroad-ebnf-beta`, `railroad-abnf-beta`, `railroad-peg-beta`, `railroad`) or `zenuml`.
+///
+/// In every type, text holding characters outside ASCII is written in ASCII: accented Latin
+/// letters without their accents, and quotes, dashes, arrows and other common marks as `"`, `-`,
+/// `->` and the like, always as text and never as Mermaid syntax. `\u{2705}` is `[ok]`,
+/// `\u{274c}` is `[no]`, `\u{26a0}` is `[!]` and `\u{2753}` is `?`; any other emoji or
+/// pictograph is left out. Text of nothing else, any other character outside a `%%` comment,
+/// such as a Chinese or Cyrillic one, and 2 names that would be drawn alike in a type that tells
+/// things apart by their text are refused with their line number.
 ///
 /// ```
 /// use apollinaire_ascii::diagram::mermaid;
@@ -333,7 +342,7 @@ pub(super) fn split_unquoted<'a>(raw: &'a str, sep: &str) -> Option<(&'a str, &'
             (Some(_), '\\') => {
                 chars.next();
             }
-            (None, '\'') if raw[..i].ends_with(char::is_alphanumeric) => {}
+            (None, '\'') if characters::ends_in_word(&raw[..i]) => {}
             (None, '"' | '\'') => quote = Some(ch),
             (Some(end), c) if end == c => quote = None,
             (None, _) => {
@@ -366,7 +375,11 @@ pub(super) fn prepend_title(
     };
     let cap = max_width.unwrap_or(crate::MAX_WIDTH).min(crate::MAX_WIDTH);
     let mut lines = Vec::new();
-    push_wrapped(&mut lines, title, cap);
+    push_wrapped(
+        &mut lines,
+        &characters::ascii(title).unwrap_or_default(),
+        cap,
+    );
     lines.extend(frame.text().lines().map(str::to_string));
     lines_to_frame(lines, max_width, kind)
 }
@@ -530,6 +543,8 @@ impl<T> IndentTree<T> {
 }
 
 type Render = fn(&str, Option<usize>) -> Result<crate::Frame>;
+/// A line of Mermaid text and its number.
+type Line<'a> = (usize, &'a str);
 
 /// Each Mermaid diagram family [`mermaid`] reads: its name, a stable lowercase identifier that is
 /// its Mermaid keyword without a suffix, the first words that select it and its renderer. Text
@@ -587,26 +602,32 @@ pub fn mermaid_families() -> impl Iterator<Item = (&'static str, &'static [&'sta
 const KINDS: &str = "a Mermaid diagram starts with flowchart, graph, sequenceDiagram, stateDiagram-v2, classDiagram, erDiagram, gantt, pie, gitGraph, timeline, journey, mindmap, block, architecture-beta, quadrantChart, xychart-beta, kanban, treemap-beta, packet-beta, treeView-beta, sankey-beta, info, radar-beta, requirementDiagram, ishikawa-beta, venn-beta, cynefin-beta, wardley-beta, C4Context, usecase-beta, eventmodeling, swimlane-beta, agentflow, railroad-beta or zenuml";
 
 pub(super) fn with_front_title(source: &str, render: Render) -> Result<crate::Frame> {
-    let frame = render(source, None)?;
-    let mut front_title = None;
-    let _ = mermaid_lines_with(
-        source,
-        |_, path, value| {
-            if path == ["title"] {
-                front_title = Some(value);
-            }
-            Ok(())
-        },
-        |_, _| Ok(()),
-    );
-    prepend_title(frame, front_title, None, "diagram")
+    characters::held(source, |source| {
+        let frame = render(source, None)?;
+        let mut front_title = None;
+        let _ = mermaid_lines_with(
+            source,
+            |_, path, value| {
+                if path == ["title"] {
+                    front_title = Some(value);
+                }
+                Ok(())
+            },
+            |_, _| Ok(()),
+        );
+        prepend_title(frame, front_title, None, "diagram")
+    })
 }
 
 pub(crate) fn mermaid_fitted(source: &str, max_width: Option<usize>) -> Result<crate::Frame> {
     if let Some(limit) = max_width {
         graph::check_max_width(limit)?;
     }
-    // A bad byte, unclosed front matter or a code fence that is unclosed, tagged otherwise or
+    characters::held(source, |source| mermaid_held(source, max_width))
+}
+
+fn mermaid_held(source: &str, max_width: Option<usize>) -> Result<crate::Frame> {
+    // Unclosed front matter or a code fence that is unclosed, tagged otherwise or
     // followed by text is reported before the diagram type. The type is read from the first
     // statement; one that is a timeline comment defers to the next statement that is not.
     let (mut first, mut after_comment, mut directive_line, mut front_title) =
@@ -770,8 +791,8 @@ fn entity_length(text: &str) -> Option<usize> {
 /// `encodeEntities` writes every code as an HTML one, so a hexadecimal code such as `#x3B;`
 /// (shown as `&x3B;`, or as `#x3B` where a `style` or `classDef` rewrite first drops the line's
 /// last `;`) and a number that is no Unicode character (shown as U+FFFD) are refused,
-/// as are a code for a character outside printable ASCII and a name this does not know: the
-/// drawing is ASCII, one column a character.
+/// as are a code for a character that cannot be written in ASCII and a name this does not know:
+/// the drawing is ASCII, one column a character.
 /// Strip optional surrounding single or double quotes, trim, and decode Mermaid entities.
 pub(super) fn clean_quoted(number: usize, raw: &str) -> Result<String> {
     clean_quoted_span(number, raw, raw)
@@ -958,7 +979,7 @@ fn decode_entities(text: &str) -> Result<String> {
         };
         match character {
             None => decoded.push_str(code),
-            Some(character @ ' '..='~') => decoded.push(character),
+            Some(character) if character != '\t' && characters::hold(&mut decoded, character) => {}
             Some(_) => {
                 return Err(format!(
                     "{code} is not an entity for a printable ASCII character"
@@ -968,7 +989,7 @@ fn decode_entities(text: &str) -> Result<String> {
         rest = &rest[length..];
     }
     decoded.push_str(rest);
-    Ok(decoded)
+    characters::drawn(&decoded)
 }
 
 /// Split Mermaid text at HTML line-break tags (`<\/?br\s*\/?>`, case-insensitive), matching
@@ -996,6 +1017,11 @@ pub(super) fn split_breaks(number: usize, text: &str) -> Result<Vec<&str>> {
         }
     }
     lines.push(&text[at..]);
+    // A picture on a line of its own leaves no line, unless there is no other text.
+    let shown = |line: &&str| characters::plain(line.trim());
+    if lines.iter().filter_map(shown).any(|line| !line.is_empty()) {
+        lines.retain(|line| shown(line).is_some());
+    }
     Ok(lines)
 }
 
@@ -1081,8 +1107,7 @@ impl Accessibility {
 /// lines before it are read past, as Mermaid's page loader trims them. Unused settings are read
 /// past, as `%%{init}%%` directives are, whilst a valid top-level `title` is passed to the caller
 /// and drawn above the diagram.
-/// A byte outside printable ASCII, other than a tab, is refused with its line and column, except
-/// in front matter. Lines are read one at a time, so no copy of a long input is made.
+/// Lines are read one at a time, so no copy of a long input is made.
 fn mermaid_lines<'a>(
     source: &'a str,
     statement: impl FnMut(usize, &'a str) -> Result<()>,
@@ -1097,44 +1122,17 @@ fn mermaid_lines_with<'a>(
     mut setting: impl FnMut(usize, &[&'a str], &'a str) -> Result<()>,
     mut statement: impl FnMut(usize, &'a str) -> Result<()>,
 ) -> Result<()> {
-    let mut raw = numbered_lines(source).peekable();
-    // The first line with text may open one outer Markdown code fence, and the first line with
-    // text after it (or the first line with text when there is none) may open front matter.
-    skip_blank(&mut raw)?;
-    let mut opened = None;
-    if let Some(&(number, text)) = raw.peek() {
-        let trimmed = text.trim();
-        if let Some(mark) = ["```", "~~~"].into_iter().find(|f| trimmed.starts_with(f)) {
-            ascii_line(number, text)?;
-            if !fence(trimmed) {
-                return Err(format!("Line {number}: only a mermaid code block is read"));
-            }
-            opened = Some((mark, number));
-            raw.next();
-            skip_blank(&mut raw)?;
-        }
-    }
-    if let Some((number, indent)) = raw
-        .peek()
-        .and_then(|&(number, text)| Some((number, front_matter::front_matter_indent(text)?)))
-    {
-        raw.next();
-        front_matter::front_matter(number, indent, &mut raw, &mut setting)?;
-    }
-    let mut lines = raw.map(|(number, text)| ascii_line(number, text));
-    let Some((mark, opened)) = opened else {
-        for line in lines {
-            let (number, text) = line?;
+    let (mut lines, opened) = front_lines(source, &mut setting)?;
+    let Some((opened, mark)) = opened else {
+        for (number, text) in lines {
             visit_line(number, text, &mut statement)?;
         }
         return Ok(());
     };
-    for line in lines.by_ref() {
-        let (number, text) = line?;
+    for (number, text) in lines.by_ref() {
         let trimmed = text.trim();
         if trimmed.starts_with(mark) && trimmed.bytes().all(|b| b == mark.as_bytes()[0]) {
-            for line in lines {
-                let (number, text) = line?;
+            for (number, text) in lines {
                 if !text.trim().is_empty() {
                     return Err(format!("Line {number}: text after the code block"));
                 }
@@ -1148,6 +1146,40 @@ fn mermaid_lines_with<'a>(
     ))
 }
 
+/// The lines after any front matter, and the line and mark of the code fence they are in, if any.
+fn front_lines<'a, S: FnMut(usize, &[&'a str], &'a str) -> Result<()>>(
+    source: &'a str,
+    setting: &mut S,
+) -> Result<(
+    std::iter::Peekable<impl Iterator<Item = Line<'a>> + use<'a, S>>,
+    Option<Line<'static>>,
+)> {
+    let mut lines = numbered_lines(source).peekable();
+    // The first line with text may open one outer Markdown code fence, and the first line with
+    // text after it (or the first line with text when there is none) may open front matter.
+    skip_blank(&mut lines);
+    let mut opened = None;
+    if let Some(&(number, text)) = lines.peek() {
+        let trimmed = text.trim();
+        if let Some(mark) = ["```", "~~~"].into_iter().find(|f| trimmed.starts_with(f)) {
+            if !fence(trimmed) {
+                return Err(format!("Line {number}: only a mermaid code block is read"));
+            }
+            opened = Some((number, mark));
+            lines.next();
+            skip_blank(&mut lines);
+        }
+    }
+    if let Some((number, indent)) = lines
+        .peek()
+        .and_then(|&(number, text)| Some((number, front_matter::front_matter_indent(text)?)))
+    {
+        lines.next();
+        front_matter::front_matter(number, indent, &mut lines, setting)?;
+    }
+    Ok((lines, opened))
+}
+
 /// Each line with its number. Lines end in `\n`, `\r\n` or a lone `\r`, as Mermaid's
 /// `cleanupText` makes each `\n`.
 fn numbered_lines(source: &str) -> impl Iterator<Item = (usize, &str)> + Clone {
@@ -1158,34 +1190,9 @@ fn numbered_lines(source: &str) -> impl Iterator<Item = (usize, &str)> + Clone {
         .map(|(index, line)| (index + 1, line))
 }
 
-/// A line, refused with its line and column when it holds a byte outside printable ASCII other
-/// than a tab.
-fn ascii_line(number: usize, line: &str) -> Result<(usize, &str)> {
-    match line
-        .bytes()
-        .enumerate()
-        .find(|(_, b)| *b != b'\t' && !(32..=126).contains(b))
-    {
-        Some((column, byte)) => Err(format!(
-            "Line {number}: byte {} is 0x{byte:02x}, not printable ASCII",
-            column + 1
-        )),
-        None => Ok((number, line)),
-    }
-}
-
-/// Read past blank lines, each still checked for bytes outside printable ASCII.
-fn skip_blank<'a>(
-    lines: &mut std::iter::Peekable<impl Iterator<Item = (usize, &'a str)>>,
-) -> Result<()> {
-    while let Some(&(number, text)) = lines.peek() {
-        if !text.trim().is_empty() {
-            break;
-        }
-        ascii_line(number, text)?;
-        lines.next();
-    }
-    Ok(())
+/// Read past blank lines.
+fn skip_blank<'a>(lines: &mut std::iter::Peekable<impl Iterator<Item = (usize, &'a str)>>) {
+    while lines.next_if(|line| line.1.trim().is_empty()).is_some() {}
 }
 
 fn join(existing: u8, stroke: u8) -> u8 {
