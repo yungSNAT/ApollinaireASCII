@@ -14,7 +14,7 @@ fn drawn(source: &str) -> String {
 
 #[test]
 fn golden_subgraphs() {
-    mermaid_support::golden("subgraph", 11, None);
+    mermaid_support::golden("subgraph", 19, None);
 }
 
 #[test]
@@ -57,6 +57,10 @@ fn subgraphs_hold_the_nodes_mermaid_puts_in_them() {
             "subgraph one\t\nA\nend\nsubGraph0 --> B",
             "subgraph subGraph0 [one]\nA\nend\nsubGraph0 --> B",
         ),
+        (
+            "subgraph Two words\nA\nend\nsubgraph More words\nB\nend\nsubgraph Last words\nC\nend\nsubGraph2 --> D",
+            "subgraph Two words\nA\nend\nsubgraph More words\nB\nend\nsubgraph last [Last words]\nC\nend\nlast --> D",
+        ),
         // Without one, the title is the id.
         (
             "subgraph   \"one\"\nA\nend\none --> B",
@@ -80,6 +84,15 @@ fn subgraphs_hold_the_nodes_mermaid_puts_in_them() {
             format!("flowchart TD\n{plain}"),
         );
         assert_eq!(drawn(&written), drawn(&plain), "{written}");
+    }
+}
+
+#[test]
+fn the_words_of_a_subgraph_name_nodes_before_a_link() {
+    for word in ["subgraph", "end", "direction", "click"] {
+        let source = format!("graph TD\nsubgraph one\n{word}-->B\nend");
+        let named = format!("graph TD\nsubgraph one\nA[{word}]-->B\nend");
+        assert_eq!(drawn(&source), drawn(&named), "{source}");
     }
 }
 
@@ -213,6 +226,11 @@ fn subgraphs_refuse_what_they_cannot_draw_with_its_line() {
             "{source}"
         );
     }
+    let wide = format!("graph TD\nsubgraph one [{}]\nA\nend", "x".repeat(520));
+    assert_eq!(
+        flowchart(&wide).unwrap_err(),
+        "The subgraph needs 526 columns by 5 rows; the limit is 512 by 256"
+    );
     // The words that need quotes only as whole words, and only where Mermaid takes them.
     for title in [
         "the end user",
@@ -434,6 +452,14 @@ fn random_subgraphs_frame_their_own_nodes_and_join_every_link() {
 
 #[test]
 fn subgraphs_fit_a_width_or_say_they_cannot() {
+    // A group laid out across turns down the chart before any text is wrapped.
+    let turned = |direction: &str| {
+        format!("graph TD\nsubgraph one\n{direction}\nA[Some words] --> B[More words]\nend")
+    };
+    assert_eq!(
+        mermaid_with_max_width(&turned(""), 20).unwrap().text(),
+        drawn(&turned("direction TB"))
+    );
     let source = "flowchart LR\nsubgraph one [A long title here]\nA[Some words to wrap] --> B[More words]\nend\nB -->|and a label| C[Outside of it]";
     let wide = flowchart(source).unwrap().width();
     for limit in [wide, 60, 40, 30] {

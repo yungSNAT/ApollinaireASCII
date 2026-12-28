@@ -1,0 +1,13 @@
+graph RL
+subgraph g0 [T]
+direction LR
+C
+end
+subgraph g1 [A title over both]
+A
+B
+end
+A-->|t|B
+C---A
+A-->|t|g1
+C-->B

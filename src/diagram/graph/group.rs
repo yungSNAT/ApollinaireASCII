@@ -114,7 +114,7 @@ pub(super) fn layout_groups(graph: &Graph, groups: &Groups, gap: Option<i32>) ->
         if best.as_ref().is_none_or(|(least, _)| crossed < *least) {
             best = Some((crossed, drawn.frame));
         }
-        if crossed == 0 || origins == nest.origins {
+        if crossed == 0 {
             break;
         }
         nest.origins = origins;
@@ -352,5 +352,25 @@ impl Nest<'_> {
         };
         let own = self.groups[&node].flow.unwrap_or(flow.turned());
         self.draw(Some(node), own, &[], least, origins)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::title_column;
+
+    #[test]
+    fn a_title_clears_every_port_with_a_dash_between() {
+        for (ports, column) in [
+            (&[][..], 2),
+            (&[6], 2),
+            (&[5], 7),
+            (&[1], 3),
+            // Past the first port, the title would touch the second.
+            (&[3, 4], 6),
+            (&[3, 9], 5),
+        ] {
+            assert_eq!(title_column(4, ports), column, "{ports:?}");
+        }
     }
 }

@@ -339,9 +339,7 @@ pub(super) fn build_slots(level: &Level<'_>, rank: &[usize]) -> Built {
         }
         chains.push(chain);
     }
-    if !level.fixed.is_empty() {
-        seat_ports(level, &mut slots, &mut hops, &hop_link);
-    }
+    seat_ports(level, &mut slots, &mut hops, &hop_link);
     Built {
         slots,
         hops,
