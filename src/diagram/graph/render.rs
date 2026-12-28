@@ -3,17 +3,20 @@
 
 //! Channel routing, box/self-loop drawing and edge rendering for layered ASCII diagrams.
 
-use super::{BoxNode, EndMark, Flow, Graph, Hop, Kind, Slot};
+use super::group::{Border, title_size};
+use super::rank::Level;
+use super::{BoxNode, EndMark, Flow, Hop, Kind, Slot};
 use crate::{Canvas, Frame, Result};
 use std::collections::HashMap;
 
 pub(super) struct RenderInput<'a> {
-    pub(super) graph: &'a Graph,
+    pub(super) level: &'a Level<'a>,
+    /// The column a frame's title starts from.
+    pub(super) title_at: i32,
     pub(super) slots: &'a [Slot],
     pub(super) hops: &'a [Hop],
     pub(super) chains: &'a [Vec<usize>],
     pub(super) routes: &'a [Vec<(i32, i32)>],
-    pub(super) reversed: &'a [bool],
     pub(super) start: &'a [i32],
     pub(super) depth: &'a [i32],
     pub(super) length: i32,
@@ -24,13 +27,13 @@ pub(super) struct RenderInput<'a> {
 
 impl RenderInput<'_> {
     fn at(&self, minor: i32, major: i32) -> (i32, i32) {
-        let mirrored = matches!(self.graph.flow, Flow::Up | Flow::Left);
+        let mirrored = matches!(self.level.graph.flow, Flow::Up | Flow::Left);
         let major = if mirrored {
             self.length - 1 - major
         } else {
             major
         };
-        if self.graph.flow.across() {
+        if self.level.graph.flow.across() {
             (major, minor - self.lowest)
         } else {
             (minor - self.lowest, major)
@@ -52,24 +55,53 @@ impl RenderInput<'_> {
     }
 }
 
-pub(super) fn render_canvas(input: &RenderInput<'_>) -> Result<Frame> {
-    let across = input.graph.flow.across();
+/// The drawing, and how many of its cells hold 2 links.
+pub(super) fn render_canvas(input: &RenderInput<'_>) -> Result<(Frame, usize)> {
+    let graph = input.level.graph;
+    let across = graph.flow.across();
     let mut canvas = Canvas::new(input.width as usize, input.height as usize)?;
+    if let Some(border) = &input.level.border {
+        draw_border(&mut canvas, border, input)?;
+    }
     for slot in input.slots {
         if let Kind::Node(node) = slot.kind {
             let corners = (
                 input.at(slot.minor, input.top(slot)),
                 input.at(slot.minor + slot.port_size - 1, input.bottom(slot)),
             );
-            draw_box(&mut canvas, corners.0, corners.1, &input.graph.nodes[node])?;
-            if let Some(loop_text) = &input.graph.nodes[node].self_loop {
+            draw_box(&mut canvas, corners.0, corners.1, &graph.nodes[node])?;
+            if let Some(loop_text) = &graph.nodes[node].self_loop {
                 draw_self_loop(&mut canvas, corners.0, corners.1, loop_text, across)?;
             }
         }
     }
-    draw_edges(&mut canvas, input)?;
+    let crossed = draw_edges(&mut canvas, input)?;
     draw_edge_labels(&mut canvas, input)?;
-    Ok(canvas.finish())
+    Ok((canvas.finish(), crossed))
+}
+
+/// A frame round the whole drawing, its title in the top border and any further lines of it below.
+fn draw_border(canvas: &mut Canvas, border: &Border, input: &RenderInput<'_>) -> Result<()> {
+    draw_outline(canvas, (0, 0), (input.width - 1, input.height - 1))?;
+    let wide = title_size(&border.title).0;
+    if wide > 0 {
+        let width = wide as usize - 1;
+        for (row, line) in (0..).zip(&border.title) {
+            canvas.text(input.title_at, row, &format!(" {line:<width$}"))?;
+        }
+    }
+    Ok(())
+}
+
+fn draw_outline(canvas: &mut Canvas, (x0, y0): (i32, i32), (x1, y1): (i32, i32)) -> Result<()> {
+    canvas.line((x0, y0), (x1, y0), b'-')?;
+    canvas.line((x0, y1), (x1, y1), b'-')?;
+    canvas.line((x0, y0), (x0, y1), b'|')?;
+    canvas.line((x1, y0), (x1, y1), b'|')?;
+    for (cx, cy) in [(x0, y0), (x1, y0), (x0, y1), (x1, y1)] {
+        canvas.set(cx, cy, b'+')?;
+    }
+    Ok(())
 }
 
 fn draw_box(canvas: &mut Canvas, a: (i32, i32), b: (i32, i32), node: &BoxNode) -> Result<()> {
@@ -80,13 +112,13 @@ fn draw_box(canvas: &mut Canvas, a: (i32, i32), b: (i32, i32), node: &BoxNode) -
     if node.sections.len() == 1 && node.sections[0].len() == 1 && node.body.is_empty() {
         return canvas.diagram_box((x0, y0), (x1, y1), &node.sections[0][0]);
     }
-    canvas.line((x0, y0), (x1, y0), b'-')?;
-    canvas.line((x0, y1), (x1, y1), b'-')?;
-    canvas.line((x0, y0), (x0, y1), b'|')?;
-    canvas.line((x1, y0), (x1, y1), b'|')?;
-    for (cx, cy) in [(x0, y0), (x1, y0), (x0, y1), (x1, y1)] {
-        canvas.set(cx, cy, b'+')?;
+    if node.sections.is_empty() {
+        for (row, line) in (y0..).zip(&node.body) {
+            canvas.text(x0, row, line)?;
+        }
+        return Ok(());
     }
+    draw_outline(canvas, (x0, y0), (x1, y1))?;
     let inner = (x1 - x0 - 1) as usize;
     let mut row = y0 + 1;
     for (section_idx, section) in node.sections.iter().enumerate() {
@@ -160,7 +192,7 @@ fn draw_self_loop(
 fn draw_edge_labels(canvas: &mut Canvas, input: &RenderInput<'_>) -> Result<()> {
     for slot in input.slots {
         if let Kind::Text(index) = slot.kind {
-            let lines = &input.graph.links[index].text;
+            let lines = &input.level.graph.links[index].text;
             let offset = (input.depth[slot.rank] - slot.depth) / 2;
             let (first, last) = (
                 input.at(slot.minor, input.start[slot.rank] + offset),
@@ -195,7 +227,8 @@ fn simplify_corners(points: &[(i32, i32)]) -> Vec<(i32, i32)> {
     corners
 }
 
-fn draw_edges(canvas: &mut Canvas, input: &RenderInput<'_>) -> Result<()> {
+/// Draw every link, returning how many cells hold 2.
+fn draw_edges(canvas: &mut Canvas, input: &RenderInput<'_>) -> Result<usize> {
     let (width, height) = (input.width, input.height);
     let mut layer = vec![b' '; (width * height) as usize];
     let mut owner = vec![usize::MAX; layer.len()];
@@ -212,18 +245,31 @@ fn draw_edges(canvas: &mut Canvas, input: &RenderInput<'_>) -> Result<()> {
             let (upper, lower) = (&input.slots[hop.upper], &input.slots[hop.lower]);
             let (a, b) = hop.columns(input.slots);
             let channel = input.start[upper.rank] + input.depth[upper.rank];
-            points.push(input.at(a, input.bottom(upper)));
+            // A link through a frame reaches the far side of its border's rank, where a title may
+            // take several rows.
+            let port = |slot: &Slot| matches!(slot.kind, Kind::Port);
+            let from = if port(upper) {
+                input.top(upper)
+            } else {
+                input.bottom(upper)
+            };
+            points.push(input.at(a, from));
             for &(minor, lane) in &input.routes[h] {
                 points.push(input.at(minor, channel + 1 + lane));
             }
-            points.push(input.at(b, input.top(lower)));
+            let to = if port(lower) {
+                input.bottom(lower)
+            } else {
+                input.top(lower)
+            };
+            points.push(input.at(b, to));
         }
-        if input.reversed[index] {
+        if input.level.reversed[index] {
             points.reverse();
         }
         points.dedup();
         let mut points = simplify_corners(&points);
-        let link = &input.graph.links[index];
+        let link = &input.level.graph.links[index];
         let last = points.len() - 1;
         if let Some(mark) = link.head {
             let (dx, dy) = step(points[last - 1], points[last]);
@@ -291,7 +337,7 @@ fn draw_edges(canvas: &mut Canvas, input: &RenderInput<'_>) -> Result<()> {
             }
         }
     }
-    Ok(())
+    Ok(crossed.into_iter().filter(|c| *c).count())
 }
 
 fn end_char(mark: EndMark, dx: i32, dy: i32) -> u8 {

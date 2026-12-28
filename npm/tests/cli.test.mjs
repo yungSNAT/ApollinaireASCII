@@ -287,6 +287,7 @@ test('bin/apollinaire.mjs matches native apollinaire diagram output and errors b
     { name: 'railroad-abnf', args: ['diagram', '-'], input: 'railroad-abnf-beta\n  digit = %x30-39 ;\n' },
     { name: 'railroad-peg', args: ['diagram', '-'], input: 'railroad-peg-beta\n  end <- !. ;\n' },
     { name: 'zenuml', args: ['diagram', '-'], input: 'zenuml\n  Alice->Bob: Hello\n' },
+    { name: 'subgraph', args: ['diagram', '-'], input: 'graph TD\n  A --> B\n  subgraph one [Group]\n    B --> C\n  end\n  one --> D\n' },
     { name: 'max-width', args: ['diagram', '-', '--max-width', '20'], input: 'graph LR\n  A[Alpha] --> B[Beta] --> C[Gamma]\n' },
     { name: 'markdown', args: ['diagram', '-', '--markdown'], input: '# Doc\n\n```mermaid\ngraph LR\n  A --> B\n```\n' },
     { name: 'best-effort', args: ['diagram', '-', '--best-effort'], input: 'graph LR\n  A[Start] --> B[Next]\n  B --> C[unterminated\n' },

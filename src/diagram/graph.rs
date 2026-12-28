@@ -5,18 +5,24 @@
 //!
 //! Back links are turned round, nodes are ranked by the longest path, links spanning ranks get
 //! placeholders (with edge text in the first), ranks are ordered by barycentre sweeps, boxes
-//! are placed over their neighbours and channels are routed with orthogonal jogs.
+//! are placed over their neighbours and channels are routed with orthogonal jogs. [`group`] draws
+//! frames round groups of boxes, each laid out this way on its own.
 
 use crate::{Frame, MAX_HEIGHT, MAX_WIDTH, Result};
+use std::collections::{BTreeMap, HashMap};
 
+mod group;
 mod rank;
 mod render;
 
-use rank::{Built, assign_ranks, build_slots, order_ranks, place_slots, reverse_back_edges};
+use group::{Drawn, title_column, title_size};
+use rank::{Built, Level, assign_ranks, build_slots, order_ranks, place_slots, reverse_back_edges};
 use render::{RenderInput, render_canvas, route};
 
 pub(super) const MAX_NODES: usize = 1024;
 pub(super) const MAX_LINKS: usize = 4096;
+/// The deepest group Mermaid lays out on its own, with its own `direction`.
+pub(super) const MAX_DEPTH: usize = 11;
 /// Aggregate limit on box compartment entries (attributes, members, stereotypes, descriptions)
 /// across one diagram so small inputs cannot allocate unbounded strings before layout runs.
 pub(super) const MAX_COMPARTMENT_ENTRIES: usize = 4096;
@@ -83,8 +89,17 @@ impl Flow {
 
     /// Vertical equivalent used when fitting a horizontal chart inside `--max-width`.
     fn vertical(self) -> Self {
-        if self == Self::Left {
+        if matches!(self, Self::Left | Self::Up) {
             Self::Up
+        } else {
+            Self::Down
+        }
+    }
+
+    /// The direction Mermaid gives a group that names none, inside a chart running this way.
+    fn turned(self) -> Self {
+        if self == Self::Down {
+            Self::Right
         } else {
             Self::Down
         }
@@ -128,7 +143,8 @@ pub(super) enum EndMark {
 
 #[derive(Clone)]
 pub(super) struct BoxNode {
-    /// Text compartments separated by horizontal rules; each compartment is non-empty.
+    /// Text compartments separated by horizontal rules; each compartment is non-empty. A box
+    /// with none is its `body` alone, its border included.
     pub(super) sections: Vec<Vec<String>>,
     /// Self-loop text drawn on the box's non-port side.
     pub(super) self_loop: Option<String>,
@@ -169,11 +185,19 @@ impl BoxNode {
             .unwrap_or(0)
     }
 
+    /// Whether the box is a group's frame, drawn already.
+    fn is_drawn(&self) -> bool {
+        self.sections.is_empty()
+    }
+
     pub(super) fn box_width(&self) -> i32 {
-        self.inner_width() as i32 + 4
+        self.inner_width() as i32 + if self.is_drawn() { 0 } else { 4 }
     }
 
     pub(super) fn box_height(&self) -> i32 {
+        if self.is_drawn() {
+            return self.body.len() as i32;
+        }
         1 + self
             .sections
             .iter()
@@ -283,10 +307,25 @@ pub(super) struct Graph {
     pub(super) links: Vec<Edge>,
 }
 
+/// A frame round some of the boxes, titled with the text of the node it stands for, which links
+/// to the group meet.
+#[derive(Clone)]
+pub(super) struct Group {
+    /// The direction the group asks for, followed when no link reaches into it.
+    pub(super) flow: Option<Flow>,
+    /// The nodes directly inside, other groups' nodes included; at least one.
+    pub(super) members: Vec<usize>,
+}
+
+/// Groups by the node each stands for. No node is in 2 of them, and none is inside itself.
+pub(super) type Groups = BTreeMap<usize, Group>;
+
 pub(super) enum Kind {
     Node(usize),
     Text(usize),
     Pass,
+    /// Where a link crosses the frame round this layout.
+    Port,
 }
 
 pub(super) struct Slot {
@@ -296,6 +335,8 @@ pub(super) struct Slot {
     pub(super) size: i32,
     pub(super) port_size: i32,
     pub(super) depth: i32,
+    /// Places it takes in its rank's order: one, or as many as a group has ports on a side.
+    pub(super) seats: usize,
     pub(super) ins: Vec<usize>,
     pub(super) outs: Vec<usize>,
 }
@@ -305,9 +346,20 @@ pub(super) struct Hop {
     pub(super) lower: usize,
     pub(super) exit: i32,
     pub(super) entry: i32,
+    /// Its place among the ports of the group it leaves or enters.
+    pub(super) exit_seat: usize,
+    pub(super) entry_seat: usize,
 }
 
 impl Hop {
+    /// The places of its ends in the orders of their ranks.
+    fn seats(&self, place: &[usize]) -> (usize, usize) {
+        (
+            place[self.upper] + self.exit_seat,
+            place[self.lower] + self.entry_seat,
+        )
+    }
+
     pub(super) fn columns(&self, slots: &[Slot]) -> (i32, i32) {
         (
             slots[self.upper].minor + self.exit,
@@ -390,27 +442,37 @@ pub(super) fn check_max_width(max_width: usize) -> Result<()> {
 
 /// Lay out `graph`, optionally fitting its width within `max_width` columns.
 pub(super) fn layout_fitted(graph: &Graph, max_width: Option<usize>) -> Result<Frame> {
+    layout_grouped(graph, &Groups::new(), max_width)
+}
+
+/// [`layout_fitted`] with a frame round each of `groups`.
+pub(super) fn layout_grouped(
+    graph: &Graph,
+    groups: &Groups,
+    max_width: Option<usize>,
+) -> Result<Frame> {
     let Some(limit) = max_width else {
-        return layout(graph, None);
+        return layout(graph, groups, None);
     };
     check_max_width(limit)?;
-    if let Ok(frame) = layout(graph, None)
+    if let Ok(frame) = layout(graph, groups, None)
         && frame.width() <= limit
     {
         return Ok(frame);
     }
-    let base = if graph.flow.across() {
-        let mut vertical = graph.clone();
-        vertical.flow = graph.flow.vertical();
-        if let Ok(frame) = layout(&vertical, None)
+    let mut base = graph.clone();
+    let mut groups = groups.clone();
+    if graph.flow.across() || !groups.is_empty() {
+        base.flow = graph.flow.vertical();
+        for group in groups.values_mut() {
+            group.flow = Some(group.flow.unwrap_or(base.flow).vertical());
+        }
+        if let Ok(frame) = layout(&base, &groups, None)
             && frame.width() <= limit
         {
             return Ok(frame);
         }
-        vertical
-    } else {
-        graph.clone()
-    };
+    }
     let max_text = base
         .nodes
         .iter()
@@ -439,7 +501,7 @@ pub(super) fn layout_fitted(graph: &Graph, max_width: Option<usize>) -> Result<F
             nodes: base.nodes.iter().map(|n| n.wrapped(mid)).collect(),
             links: base.links.iter().map(|e| e.wrapped(mid)).collect(),
         };
-        match layout(&wrapped, Some(1)) {
+        match layout(&wrapped, &groups, Some(1)) {
             Ok(frame) if frame.width() <= limit => {
                 best = Some(frame);
                 lo = mid + 1;
@@ -456,7 +518,21 @@ pub(super) fn layout_fitted(graph: &Graph, max_width: Option<usize>) -> Result<F
     best.ok_or_else(|| format!("The {} cannot fit within {limit} columns", graph.kind))
 }
 
-fn layout(graph: &Graph, gap_override: Option<i32>) -> Result<Frame> {
+fn layout(graph: &Graph, groups: &Groups, gap: Option<i32>) -> Result<Frame> {
+    if !groups.is_empty() {
+        return group::layout_groups(graph, groups, gap);
+    }
+    let level = Level {
+        graph,
+        reversed: reverse_back_edges(graph.nodes.len(), &graph.links),
+        border: None,
+        fixed: HashMap::new(),
+    };
+    Ok(draw_level(&level, gap)?.frame)
+}
+
+fn draw_level(level: &Level<'_>, gap_override: Option<i32>) -> Result<Drawn> {
+    let graph = level.graph;
     let across = graph.flow.across();
     let gap = gap_override.unwrap_or(if across { 1 } else { 2 });
     let (rank_limit, line_limit) = if across {
@@ -464,16 +540,15 @@ fn layout(graph: &Graph, gap_override: Option<i32>) -> Result<Frame> {
     } else {
         (MAX_HEIGHT as i32, MAX_WIDTH as i32)
     };
-    let reversed = reverse_back_edges(graph.nodes.len(), &graph.links);
-    let ranked = assign_ranks(graph, &reversed, rank_limit, line_limit, gap)?;
+    let ranked = assign_ranks(level, rank_limit, line_limit, gap)?;
     let Built {
         mut slots,
         mut hops,
         chains,
         hop_link,
-    } = build_slots(graph, &ranked.rank, &reversed);
+    } = build_slots(level, &ranked.rank);
     let (order, channels, place) = order_ranks(&slots, &hops, ranked.ranks);
-    place_slots(graph, &mut slots, &mut hops, &order, &place, gap);
+    place_slots(level, &mut slots, &mut hops, &hop_link, &order, &place, gap);
 
     let mut lanes_in = vec![0i32; ranked.ranks];
     let mut routes: Vec<Vec<(i32, i32)>> = vec![Vec::new(); hops.len()];
@@ -485,7 +560,10 @@ fn layout(graph: &Graph, gap_override: Option<i32>) -> Result<Frame> {
             let link = &graph.links[hop_link[h]];
             a == b && chains[hop_link[h]].len() == 1 && link.head.is_some() && link.tail.is_some()
         });
-        lanes_in[r] = if lanes > 0 {
+        lanes_in[r] = if channel.is_empty() {
+            // Nothing leaves this rank: the border of a frame, or the last rank of a chart.
+            i32::from(across)
+        } else if lanes > 0 {
             lanes + 2
         } else if tight {
             2
@@ -501,23 +579,58 @@ fn layout(graph: &Graph, gap_override: Option<i32>) -> Result<Frame> {
     for slot in &slots {
         depth[slot.rank] = depth[slot.rank].max(slot.depth);
     }
+    let last = ranked.ranks - 1;
+    let title_rank = if graph.flow == Flow::Up { last } else { 0 };
+    let border = level.border.as_ref();
+    let (wide, tall) = border.map_or((0, 0), |border| title_size(&border.title));
+    if !across {
+        depth[title_rank] = depth[title_rank].max(tall);
+    }
     let mut start = vec![0i32; ranked.ranks];
     for r in 1..ranked.ranks {
         start[r] = start[r - 1] + depth[r - 1] + lanes_in[r - 1];
     }
-    let length = start[ranked.ranks - 1] + depth[ranked.ranks - 1];
-    let lowest = slots
+    let mut length = start[last] + depth[last];
+    let mut lowest = slots
         .iter()
         .map(|s| s.minor)
         .chain(detours.iter().copied())
         .min()
         .unwrap_or(0);
-    let highest = slots
+    let mut highest = slots
         .iter()
         .map(|s| s.minor + s.size)
         .chain(detours.iter().map(|m| m + 1))
         .max()
         .unwrap_or(1);
+    let mut title_at = 2;
+    if let Some(border) = border {
+        // Columns: a side and a space. Rows: the title above and a side below.
+        let (near, far) = if across { (tall, 1) } else { (2, 2) };
+        (lowest, highest) = (lowest - near, highest + far);
+        let (columns, rows) = (border.least.0.max(wide + 4), border.least.1);
+        let (breadth, long) = if across {
+            (rows, columns)
+        } else {
+            (columns, rows)
+        };
+        let short = (breadth - (highest - lowest)).max(0);
+        (lowest, highest) = (lowest - short / 2, highest + short - short / 2);
+        // Longer links from the first border and to the last take up spare length.
+        let spare = (long - length).max(0);
+        start[1..].iter_mut().for_each(|s| *s += spare / 2);
+        start[last] += spare - spare / 2;
+        length += spare;
+        if !across {
+            let on_title: Vec<i32> = slots
+                .iter()
+                .filter(|slot| matches!(slot.kind, Kind::Port) && slot.rank == title_rank)
+                .map(|slot| slot.minor - lowest)
+                .collect();
+            title_at = title_column(wide, &on_title);
+            highest = highest.max(lowest + title_at + wide + 2);
+        }
+    }
     let breadth = highest - lowest;
     let (width, height) = if across {
         (length, breadth)
@@ -531,19 +644,36 @@ fn layout(graph: &Graph, gap_override: Option<i32>) -> Result<Frame> {
         ));
     }
 
-    render_canvas(&RenderInput {
-        graph,
+    let (frame, crossed) = render_canvas(&RenderInput {
+        level,
+        title_at,
         slots: &slots,
         hops: &hops,
         chains: &chains,
         routes: &routes,
-        reversed: &reversed,
         start: &start,
         depth: &depth,
         length,
         lowest,
         width,
         height,
+    })?;
+    let origins = hops.iter().zip(&hop_link).flat_map(|(hop, &link)| {
+        let (a, b) = hop.columns(&slots);
+        [((hop.lower, link), a), ((hop.upper, link), b)]
+    });
+    Ok(Drawn {
+        frame,
+        ports: border
+            .into_iter()
+            .flat_map(|border| &border.ports)
+            .zip(&slots[graph.nodes.len()..])
+            .map(|(&(link, _), slot)| (link, slot.minor - lowest))
+            .collect(),
+        origins: origins
+            .filter(|(key, _)| level.fixed.contains_key(key))
+            .collect(),
+        crossed,
     })
 }
 

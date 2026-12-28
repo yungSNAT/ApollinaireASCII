@@ -192,8 +192,8 @@ pub fn mermaid_best_effort(source: &str, max_width: Option<usize>) -> Result<Bes
                 .map(|n| n.saturating_sub(1).min(lines.len().saturating_sub(1)))
                 .unwrap_or_else(|| lines.len().saturating_sub(1));
             let mut work_bytes = 0usize;
-            for attempt in 0..MAX_ATTEMPTS {
-                let keep = start_keep.saturating_sub(attempt);
+            let mut keep = start_keep;
+            for _ in 0..MAX_ATTEMPTS {
                 if keep == 0 {
                     break;
                 }
@@ -208,16 +208,23 @@ pub fn mermaid_best_effort(source: &str, max_width: Option<usize>) -> Result<Bes
                 if work_bytes > MAX_WORK_BYTES {
                     break;
                 }
-                if let Ok(frame) = mermaid_fitted(&candidate, max_width) {
-                    let cut_line = keep + 1;
-                    return Ok(BestEffort {
-                        frame,
-                        warnings: vec![ParseWarning {
-                            line: cut_line,
-                            message: original_err,
-                        }],
-                        truncated_from_line: Some(cut_line),
-                    });
+                match mermaid_fitted(&candidate, max_width) {
+                    Ok(frame) => {
+                        let cut_line = keep + 1;
+                        return Ok(BestEffort {
+                            frame,
+                            warnings: vec![ParseWarning {
+                                line: cut_line,
+                                message: original_err,
+                            }],
+                            truncated_from_line: Some(cut_line),
+                        });
+                    }
+                    // Trim to before the line at fault, such as a subgraph the cut left open.
+                    Err(error) => {
+                        let fault = error_line_number(&error).unwrap_or(keep);
+                        keep = fault.min(keep).saturating_sub(1);
+                    }
                 }
             }
             Err(original_err)
@@ -1521,6 +1528,18 @@ mod streaming_and_chart_tests {
         let fenced_tilde = "~~~mermaid\ngraph LR\n  A --> B\n  C --> D[unterminated";
         assert!(mermaid_best_effort(fenced_tilde, None).is_ok());
         // Unrecoverable input hits keep == 0 and returns Err.
+        // A cut inside a long subgraph goes back to before it.
+        let links = "  A --> B\n".repeat(70);
+        let long =
+            format!("graph TD\nX --> Y\nsubgraph one\nsubgraph two\n{links}  B[bad\nend\nend");
+        let res = mermaid_best_effort(&long, None).unwrap();
+        assert_eq!(res.truncated_from_line, Some(3));
+        assert_eq!(
+            res.warnings[0].message,
+            "Line 75: the shape at column 4 is not closed"
+        );
+        assert_eq!(res.frame, mermaid("graph TD\nX --> Y").unwrap());
+
         assert!(mermaid_best_effort("not-a-diagram\n", None).is_err());
         assert!(mermaid_best_effort("graph LR\n  bad --> [\n  also --> [", None).is_err());
 

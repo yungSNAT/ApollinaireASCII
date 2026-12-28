@@ -5,8 +5,8 @@
 //! transitions; see [`state_diagram`].
 
 use super::graph::{
-    BoxNode, Edge, EndMark, Flow, Graph, MAX_LINKS, MAX_NODES, count_entry, direction_statement,
-    layout_fitted,
+    BoxNode, Edge, EndMark, Flow, Graph, MAX_DEPTH, MAX_LINKS, MAX_NODES, count_entry,
+    direction_statement, layout_fitted,
 };
 use super::{Accessibility, decode, split_statements, timeline};
 use crate::{Frame, MAX_INPUT_BYTES, Result};
@@ -86,9 +86,6 @@ struct Reader {
     entries: usize,
     accessibility: Accessibility,
 }
-
-/// The deepest composite Mermaid lays out on its own, with its own `direction`.
-const MAX_DEPTH: usize = 11;
 
 const COMPOSITE_PLAIN: &str =
     "is a composite state, which is drawn without descriptions or transitions to itself";

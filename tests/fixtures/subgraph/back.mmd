@@ -1,0 +1,11 @@
+flowchart TD
+  subgraph Build
+    Edit --> Test
+    Test -->|red| Edit
+  end
+  subgraph Ship
+    Tag --> Push
+  end
+  Test -->|green| Tag
+  Push -->|bug found| Edit
+  Edit ----> Notes

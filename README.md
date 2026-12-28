@@ -131,7 +131,7 @@ ApollinaireASCII supports 34 Mermaid diagram families in pure Rust across the na
 
 | Family | Keywords | ASCII layout engine |
 | --- | --- | --- |
-| `flowchart` | `flowchart`, `graph` | Layered rank and orthogonal routing (`TD`/`TB`/`BT`/`LR`/`RL`) with box-and-arrow joins and node metadata |
+| `flowchart` | `flowchart`, `graph` | Layered rank and orthogonal routing (`TD`/`TB`/`BT`/`LR`/`RL`) with box-and-arrow joins, nested `subgraph` frames and node metadata |
 | `sequence` | `sequenceDiagram` | Participant boxes, vertical lifelines, arrows, notes and framed control blocks (`loop`, `alt`, `opt`, `par`, `critical`, `break`) |
 | `state` | `stateDiagram-v2`, `stateDiagram` | State boxes, `(*)` start/end markers, composite state containers and directed transitions |
 | `class` | `classDiagram` | Compartmented class boxes (stereotypes, fields, methods), multiplicities and UML connectors |
