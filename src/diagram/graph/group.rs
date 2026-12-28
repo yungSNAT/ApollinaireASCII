@@ -326,8 +326,8 @@ impl Nest<'_> {
             met.sort_by_key(|port| self.origins.get(&(node, port.link)));
             return self.draw(Some(node), flow, &met, (0, 0), origins);
         }
-        // As in Mermaid, a group no link reaches into runs across the chart around it unless it
-        // names a direction. Its links are spread along its sides, as on any box.
+        // As in Mermaid, a group no link reaches into runs `LR` in a `TB` layout and `TB` in any
+        // other unless it names a direction. Its links are spread along its sides, as on any box.
         let entering = met.iter().filter(|port| port.enters).count();
         let ends = entering.max(met.len() - entering);
         let mut least = side(0, ends);

@@ -60,20 +60,21 @@ use std::collections::{BTreeMap, HashMap};
 /// - `subgraph id [Title]` names the group for links, which then meet its frame. `subgraph id`
 ///   takes its id as its title, and a title with a space in it (`subgraph Two words`) gives no
 ///   id. A title may be double-quoted, and must be if it holds anything but ASCII letters,
-///   digits, spaces and most of ``!#$%&'*+./:?_-``, ends in the word `end`, or has the word
-///   `click`, `call` or `href` in it.
+///   digits, spaces and most of ``!#$%&'*+./:?_-``, ends in the word `end`, or has in it a word
+///   Mermaid keeps for itself: `click`, `call`, `href`, `default`, `interpolate`, `_self`,
+///   `_blank`, `_parent` or `_top`.
 /// - A node is in the first group to end that names it, and naming a group inside another nests
 ///   it. A group with no nodes is drawn as a box.
 /// - `direction` in a group lays that group out its own way, unless a link joins a node in it to
 ///   something outside: then it runs the way the chart around it does. Without `direction`, a
-///   group no such link reaches runs across the chart around it.
+///   group no such link reaches runs `LR` in a `TD` chart or group and `TB` in any other.
 ///
-/// `click`, `direction` outside a subgraph, a link with an
-/// arrowhead at its start only (`A <-- B`), circle and cross link ends, Markdown strings, a link
-/// from a node to itself and any other syntax are refused with their line number, as is a byte
-/// outside printable ASCII. Where links cross, the vertical line is kept, so `+` marks only a
-/// link's own bends and where it meets a box. At most 1,024 nodes and 4,096 links, and the
-/// drawing must fit 512 columns by 256 rows.
+/// `click`, `direction` outside a subgraph, a link with an arrowhead at its start only
+/// (`A <-- B`), circle and cross link ends, Markdown strings, a link from a node to itself and any
+/// other syntax are refused with their line number, as is a byte outside printable ASCII. Where
+/// links cross, the vertical line is kept, so `+` marks only a link's own bends and where it meets
+/// a box or a subgraph's frame. At most 1,024 nodes and 4,096 links, and the drawing must fit 512
+/// columns by 256 rows.
 ///
 /// ```
 /// use apollinaire_ascii::diagram::flowchart;
@@ -409,18 +410,21 @@ impl Parser {
             return Err(format!("Line {}: the subgraph has no end", open.line));
         }
         let mut groups = Groups::new();
-        for (node, (group, title)) in std::mem::take(&mut self.groups) {
+        for &node in self.groups.keys() {
             // Naming a subgraph inside another nests it, wherever it is written.
-            let round = std::iter::successors(self.homes.get(&node), |group| self.homes.get(group));
-            for (depth, outer) in round.enumerate() {
-                if *outer == node {
-                    let title = title.join(" ");
+            let mut nest = vec![node];
+            while let Some(outer) = self.homes.get(&nest[nest.len() - 1]) {
+                if nest.contains(outer) {
+                    let title = self.groups[outer].1.join(" ");
                     return Err(format!("The subgraph {title} is inside itself"));
                 }
-                if depth + 1 == MAX_DEPTH {
+                if nest.len() == MAX_DEPTH {
                     return Err(format!("Subgraphs nest at most {MAX_DEPTH} deep"));
                 }
+                nest.push(*outer);
             }
+        }
+        for (node, (group, title)) in std::mem::take(&mut self.groups) {
             self.labels[node] = title;
             if !group.members.is_empty() {
                 groups.insert(node, group);
@@ -536,12 +540,30 @@ impl Parser {
     }
 }
 
+/// Words Mermaid 12.4.0 does not read as text in a subgraph's title without quotes.
+const TITLE_KEYWORDS: [&str; 9] = [
+    "click",
+    "call",
+    "href",
+    "default",
+    "interpolate",
+    "_self",
+    "_blank",
+    "_parent",
+    "_top",
+];
+
 /// What in a subgraph's title without quotes Mermaid 12.4.0 refuses, or reads as other than text:
 /// `end`, `click` and the like take what follows them, even on the next line.
 fn needs_quotes(title: &str, before_semicolon: bool) -> Option<&str> {
     let title = title.trim();
     let plain = |c: char| c.is_ascii_alphanumeric() || " !#$%&'*+./:?_-".contains(c);
-    let words = || title.split([' ', ':']);
+    // Mermaid reads a word on its own after a space, a digit or one of these marks.
+    let words = || {
+        title
+            .split([' ', ':'])
+            .map(|word| word.trim_start_matches(|c: char| c.is_ascii_digit() || "#&*".contains(c)))
+    };
     title
         .char_indices()
         .find(|(_, c)| !plain(*c))
@@ -552,7 +574,7 @@ fn needs_quotes(title: &str, before_semicolon: bool) -> Option<&str> {
                 .find(|mark| title.contains(mark))
         })
         .or_else(|| words().next_back().filter(|word| *word == "end"))
-        .or_else(|| words().find(|word| matches!(*word, "click" | "call" | "href")))
+        .or_else(|| words().find(|word| TITLE_KEYWORDS.contains(word)))
         .or_else(|| Some("#").filter(|mark| before_semicolon && title.contains(mark)))
 }
 

@@ -165,6 +165,15 @@ fn subgraphs_refuse_what_they_cannot_draw_with_its_line() {
             "Line 2: a subgraph's title holding href needs double quotes",
         ),
         (
+            "subgraph the default path",
+            "Line 2: a subgraph's title holding default needs double quotes",
+        ),
+        // Mermaid reads a word on its own after a digit or some marks too.
+        (
+            "subgraph step #1end",
+            "Line 2: a subgraph's title holding end needs double quotes",
+        ),
+        (
             "subgraph C#; A; end",
             "Line 2: a subgraph's title holding # needs double quotes",
         ),
@@ -192,6 +201,11 @@ fn subgraphs_refuse_what_they_cannot_draw_with_its_line() {
             "subgraph one\ntwo\nend\nsubgraph two\none\nend",
             "The subgraph two is inside itself",
         ),
+        // One that is only inside such a pair is not blamed.
+        (
+            "subgraph x\nA\nend\nsubgraph one\nx\ntwo\nend\nsubgraph two\none\nend",
+            "The subgraph one is inside itself",
+        ),
     ] {
         assert_eq!(
             flowchart(&format!("graph TD\n{source}")).unwrap_err(),
@@ -203,6 +217,8 @@ fn subgraphs_refuse_what_they_cannot_draw_with_its_line() {
     for title in [
         "the end user",
         "back-end",
+        "defaults",
+        "a#end",
         "clicks",
         "C#",
         "100% of a.b/c",
@@ -265,30 +281,67 @@ fn place(rows: &[String], text: &str) -> (usize, usize) {
     found[0]
 }
 
+/// Whether the mark at `x`, `y` is one of `marks`.
+fn is(rows: &[String], x: usize, y: usize, marks: &[u8]) -> bool {
+    rows.get(y)
+        .and_then(|row| row.as_bytes().get(x))
+        .is_some_and(|b| marks.contains(b))
+}
+
 /// The frame whose top border holds the title at `x`, `y`.
 fn frame_at(rows: &[String], x: usize, y: usize) -> Edges {
-    let is = |x: usize, y: usize, marks: &[u8]| {
-        rows.get(y)
-            .and_then(|row| row.as_bytes().get(x))
-            .is_some_and(|b| marks.contains(b))
-    };
     let mut left = x - 2;
-    while left > 0 && is(left - 1, y, b"-+") {
+    while left > 0 && is(rows, left - 1, y, b"-+") {
         left -= 1;
     }
     let mut right = x + rows[y][x..].find(' ').unwrap() + 1;
-    while is(right + 1, y, b"-+") {
+    while is(rows, right + 1, y, b"-+") {
         right += 1;
     }
     let mut bottom = y;
-    while is(left, bottom + 1, b"|+") {
+    while is(rows, left, bottom + 1, b"|+") {
         bottom += 1;
     }
     (left, y, right, bottom)
 }
 
+/// The box round the text at `x`, `y`.
+fn box_at(rows: &[String], x: usize, y: usize) -> Edges {
+    let left = rows[y][..x].rfind(['|', '+']).unwrap();
+    let right = x + rows[y][x..].find(['|', '+']).unwrap();
+    let mut top = y;
+    while top > 0 && is(rows, left, top - 1, b"|+") {
+        top -= 1;
+    }
+    let mut bottom = y;
+    while is(rows, left, bottom + 1, b"|+") {
+        bottom += 1;
+    }
+    (left, top, right, bottom)
+}
+
+/// How many arrowheads point at a box from outside, and how many `+` its sides hold.
+fn link_ends(rows: &[String], (left, top, right, bottom): Edges) -> (usize, usize) {
+    let mut ends = (0, 0);
+    let mut side = |x: usize, y: usize, outside: (Option<usize>, Option<usize>), head: u8| {
+        if let (Some(a), Some(b)) = outside {
+            ends.0 += usize::from(is(rows, a, b, &[head]));
+        }
+        ends.1 += usize::from(is(rows, x, y, b"+"));
+    };
+    for x in left + 1..right {
+        side(x, top, (Some(x), top.checked_sub(1)), b'v');
+        side(x, bottom, (Some(x), Some(bottom + 1)), b'^');
+    }
+    for y in top + 1..bottom {
+        side(left, y, (left.checked_sub(1), Some(y)), b'>');
+        side(right, y, (Some(right + 1), Some(y)), b'<');
+    }
+    ends
+}
+
 #[test]
-fn random_subgraphs_frame_their_own_nodes_and_no_others() {
+fn random_subgraphs_frame_their_own_nodes_and_join_every_link() {
     let mut state = 7_u64;
     let mut next = |below: usize| {
         state = state
@@ -315,6 +368,9 @@ fn random_subgraphs_frame_their_own_nodes_and_no_others() {
         for (node, _) in home.iter().enumerate().filter(|(_, home)| **home == 0) {
             writeln!(source, "N{node}[n{node}z]").unwrap();
         }
+        // How many links point at each node and each frame, and how many leave each node.
+        let (mut into, mut out) = (vec![0; nodes], vec![0; nodes]);
+        let mut into_frame = vec![0; groups];
         for link in 0..next(nodes + 3) {
             let (from, to) = (next(nodes), next(nodes));
             if from != to {
@@ -324,12 +380,17 @@ fn random_subgraphs_frame_their_own_nodes_and_no_others() {
                     String::new()
                 };
                 writeln!(source, "N{from} -->{text} N{to}").unwrap();
+                out[from] += 1;
+                into[to] += 1;
             }
         }
         for (node, home) in home.iter().enumerate().take(next(3)) {
             // A link to a frame, from a node outside it.
             if *home == 0 {
-                writeln!(source, "N{node} --> g{}x", next(groups)).unwrap();
+                let group = next(groups);
+                writeln!(source, "N{node} --> g{group}x").unwrap();
+                out[node] += 1;
+                into_frame[group] += 1;
             }
         }
         let rows = rows(flowchart(&source).unwrap_or_else(|error| panic!("{error}\n{source}")));
@@ -342,6 +403,11 @@ fn random_subgraphs_frame_their_own_nodes_and_no_others() {
             .collect();
         for (node, home) in home.iter().enumerate() {
             let (x, y) = place(&rows, &format!("n{node}z"));
+            assert_eq!(
+                link_ends(&rows, box_at(&rows, x, y)),
+                (into[node], out[node]),
+                "links at n{node}z\n{source}\n{picture}"
+            );
             // The groups the node is in, from its own outwards.
             let own: Vec<usize> =
                 std::iter::successors(home.checked_sub(1), |&i| around[i].checked_sub(1)).collect();
@@ -352,6 +418,13 @@ fn random_subgraphs_frame_their_own_nodes_and_no_others() {
                     "n{node}z and g{i}x\n{source}\n{picture}"
                 );
             }
+        }
+        for (i, frame) in frames.iter().enumerate() {
+            assert_eq!(
+                link_ends(&rows, *frame).0,
+                into_frame[i],
+                "links at g{i}x\n{source}\n{picture}"
+            );
         }
         for text in source.split('|').skip(1).step_by(2) {
             place(&rows, text);
