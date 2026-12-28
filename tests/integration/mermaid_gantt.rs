@@ -18,6 +18,36 @@ fn rows(source: &str) -> Vec<String> {
 }
 
 #[test]
+fn gantt_reads_counts_times_months_and_short_years() {
+    // Seconds and milliseconds since 1970, each 1 column wide.
+    for (format, axis, drawn) in [
+        ("X", "%s", ["A ==", "B   ===", "  +--+-", "  0  3"]),
+        ("x", "%L", ["A ==", "B   ===", "  +----", "  000"]),
+    ] {
+        let chart = format!("gantt\ndateFormat {format}\naxisFormat {axis}\nA :0, 2\nB :2, 5");
+        assert_eq!(rows(&chart)[..4], drawn, "{chart}");
+    }
+    // The same dates, however they are written.
+    let plain = rows("gantt\ndateFormat YYYY-MM-DD\nA :2026-02-01, 2026-03-01\nB :1999-01-01, 1d");
+    for (format, [a, b, c]) in [
+        ("YYYY-MM", ["2026-02", "2026-03", "1999-01"]),
+        ("MM/DD/YY", ["02/01/26", "03/01/26", "01/01/99"]),
+    ] {
+        let chart = format!("gantt\ndateFormat {format}\nA :{a}, {b}\nB :{c}, 1d");
+        assert_eq!(rows(&chart), plain, "{chart}");
+    }
+    // A time with no date starts at midnight, and its axis shows times.
+    let times = rows("gantt\ndateFormat HH:mm\nA :00:00, 02:00\nB :02:00, 1h");
+    assert_eq!(times[..4], ["A ==", "B   =", "  +--", "  00:00"]);
+    let quarters = rows("gantt\naxisFormat Q%q\nA :2026-01-01, 300d").concat();
+    assert!(
+        ["Q1 ", "Q2 ", "Q3 ", "Q4"]
+            .iter()
+            .all(|q| quarters.contains(q))
+    );
+}
+
+#[test]
 fn gantt_places_bars_by_date_and_dependency() {
     assert_eq!(
         rows(
@@ -211,12 +241,16 @@ fn gantt_refuses_invalid_charts() {
         ),
         (
             "gantt\n  dateFormat DD.MM\n  A :01.01, 1d",
-            "Line 2: dateFormat needs YYYY, MM and DD; it may add HH, mm and ss",
+            "Line 2: dateFormat needs a year before a month or day, a time such as HH:mm, or X or x",
+        ),
+        (
+            "gantt\n  dateFormat HH:mm\n  excludes monday\n  A :10:00, 1h",
+            "Line 3: excludes needs a dateFormat with a year",
         ),
         ("gantt\n  dateFormat", "Line 2: dateFormat needs a format"),
         (
             "gantt\n  axisFormat %Q\n  A :2026-01-01, 1d",
-            "Line 2: axisFormat uses %Y, %y, %m, %d, %e, %H, %M, %S, %b, %B, %a, %A and %%, not %Q",
+            "Line 2: axisFormat uses %Y, %y, %m, %d, %e, %H, %M, %S, %L, %s, %b, %B, %a, %A, %q and %%, not %Q",
         ),
         (
             "gantt\n  excludes 2026-13-01\n  A :2026-01-01, 1d",
@@ -295,7 +329,7 @@ fn gantt_reads_times_and_writes_every_axis_field() {
         ("gantt\n  A :2026-01-01, 1..2d", not_read("1..2d")),
         (
             "gantt\n  axisFormat %\n  A :2026-01-01, 1d",
-            "Line 2: axisFormat uses %Y, %y, %m, %d, %e, %H, %M, %S, %b, %B, %a, %A and %%, not % "
+            "Line 2: axisFormat uses %Y, %y, %m, %d, %e, %H, %M, %S, %L, %s, %b, %B, %a, %A, %q and %%, not % "
                 .to_owned(),
         ),
     ] {

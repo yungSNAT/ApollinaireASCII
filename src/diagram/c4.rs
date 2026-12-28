@@ -337,6 +337,7 @@ impl Reader {
             tail: (kind == RelKind::Bi).then_some(EndMark::Arrow),
             dotted: false,
             length: 1,
+            hidden: false,
         });
         Ok(())
     }

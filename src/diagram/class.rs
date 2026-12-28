@@ -5,136 +5,29 @@
 //! relationships; see [`class_diagram`].
 
 use super::graph::{
-    BoxNode, Edge, EndMark, Flow, Graph, MAX_LINKS, MAX_NODES, block_part, count_entry,
-    direction_statement, layout_fitted,
+    BoxNode, Edge, EndMark, Flow, Graph, Group, Groups, MAX_DEPTH, MAX_LINKS, MAX_NODES, Note,
+    block_part, count_entry, direction_statement, layout_grouped,
 };
 use super::{Accessibility, case_sensitive_accessibility, decode, split_statements};
 use crate::{Frame, MAX_INPUT_BYTES, Result};
 use std::collections::HashMap;
 
-/// Relationship operators, longest first so a shorter one never matches a prefix of a longer one.
-struct RelationOp {
-    symbol: &'static str,
+/// The marks that start and end a relationship's line, longest first so a shorter one never
+/// matches part of a longer one.
+const MARKS: [(&str, &str, EndMark); 4] = [
+    ("<|", "|>", EndMark::Arrow),
+    ("<", ">", EndMark::Arrow),
+    ("*", "*", EndMark::Composition),
+    ("o", "o", EndMark::Aggregation),
+];
+
+struct Relation<'a> {
+    left: &'a str,
+    symbol: &'a str,
+    right: &'a str,
     tail: Option<EndMark>,
     head: Option<EndMark>,
-    dotted: bool,
-    tag: Option<&'static str>,
 }
-
-const RELATIONS: &[RelationOp] = &[
-    RelationOp {
-        symbol: "<|--",
-        tail: Some(EndMark::Arrow),
-        head: None,
-        dotted: false,
-        tag: Some("<|--"),
-    },
-    RelationOp {
-        symbol: "--|>",
-        tail: None,
-        head: Some(EndMark::Arrow),
-        dotted: false,
-        tag: Some("--|>"),
-    },
-    RelationOp {
-        symbol: "<|..",
-        tail: Some(EndMark::Arrow),
-        head: None,
-        dotted: true,
-        tag: Some("<|.."),
-    },
-    RelationOp {
-        symbol: "..|>",
-        tail: None,
-        head: Some(EndMark::Arrow),
-        dotted: true,
-        tag: Some("..|>"),
-    },
-    RelationOp {
-        symbol: "<-->",
-        tail: Some(EndMark::Arrow),
-        head: Some(EndMark::Arrow),
-        dotted: false,
-        tag: None,
-    },
-    RelationOp {
-        symbol: "<..>",
-        tail: Some(EndMark::Arrow),
-        head: Some(EndMark::Arrow),
-        dotted: true,
-        tag: None,
-    },
-    RelationOp {
-        symbol: "*--",
-        tail: Some(EndMark::Composition),
-        head: None,
-        dotted: false,
-        tag: None,
-    },
-    RelationOp {
-        symbol: "--*",
-        tail: None,
-        head: Some(EndMark::Composition),
-        dotted: false,
-        tag: None,
-    },
-    RelationOp {
-        symbol: "o--",
-        tail: Some(EndMark::Aggregation),
-        head: None,
-        dotted: false,
-        tag: None,
-    },
-    RelationOp {
-        symbol: "--o",
-        tail: None,
-        head: Some(EndMark::Aggregation),
-        dotted: false,
-        tag: None,
-    },
-    RelationOp {
-        symbol: "-->",
-        tail: None,
-        head: Some(EndMark::Arrow),
-        dotted: false,
-        tag: None,
-    },
-    RelationOp {
-        symbol: "<--",
-        tail: Some(EndMark::Arrow),
-        head: None,
-        dotted: false,
-        tag: None,
-    },
-    RelationOp {
-        symbol: "..>",
-        tail: None,
-        head: Some(EndMark::Arrow),
-        dotted: true,
-        tag: None,
-    },
-    RelationOp {
-        symbol: "<..",
-        tail: Some(EndMark::Arrow),
-        head: None,
-        dotted: true,
-        tag: None,
-    },
-    RelationOp {
-        symbol: "--",
-        tail: None,
-        head: None,
-        dotted: false,
-        tag: None,
-    },
-    RelationOp {
-        symbol: "..",
-        tail: None,
-        head: None,
-        dotted: true,
-        tag: None,
-    },
-];
 
 /// Draw a Mermaid class diagram (`classDiagram`) as compartmented class boxes and relationship
 /// connectors in printable ASCII.
@@ -143,12 +36,16 @@ const RELATIONS: &[RelationOp] = &[
 /// ```` ``` ```` or `~~~`. Statements end at a line end or `;`; lines starting `%%` are comments.
 ///
 /// - Classes may be declared with `class Name { ... }`, `class Name["Label"]`, `class Name`,
-///   `Name : member`, `<<stereotype>> Name` or implicitly in relationships.
+///   `Name : member`, `<<stereotype>> Name` or implicitly in relationships. A name in backticks
+///   may hold spaces and punctuation.
 /// - Members containing `(` and `)` sit in the methods compartment; other members sit in fields.
-/// - Relationships support `<|--`, `--|>`, `<|..`, `..|>`, `*--`, `--*`, `o--`, `--o`, `<-->`,
-///   `-->`, `<--`, `<..>`, `..>`, `<..`, `--` and `..`, with optional quoted multiplicities and
-///   `: label`. Multiplicities at both ends are drawn as `1 to *`. Dotted connectors draw with
-///   `.` and `:`.
+/// - Relationships are `--` or `..` with any of the marks `<|`, `<`, `*` and `o` at the start and
+///   `|>`, `>`, `*` and `o` at the end, optional quoted multiplicities and `: label`.
+///   Multiplicities at both ends are drawn as `1 to *`. Dotted connectors draw with `.` and `:`.
+/// - `note "text"` draws a note in a box and `note for Name "text"` joins it to a class by a
+///   dotted line. The text may run over several lines.
+/// - `namespace Name {`, class and note statements on the lines after it and `}` draw a frame
+///   round those classes. Each `.` in the name opens a frame inside the last.
 /// - `direction TD|TB|BT|LR|RL` chooses the flow direction (default `TD`).
 /// - `accTitle` and `accDescr` are skipped.
 ///
@@ -170,11 +67,15 @@ pub(super) fn class_diagram_fitted(source: &str, max_width: Option<usize>) -> Re
     }
     let mut reader = Reader::default();
     super::mermaid_lines(source, |number, line| reader.line(number, line))?;
-    layout_fitted(&reader.finish()?, max_width)
+    let (graph, groups) = reader.finish()?;
+    layout_grouped(&graph, &groups, max_width)
 }
 
+#[derive(Default)]
 struct ClassEntry {
-    label: String,
+    /// The namespace this is directly inside.
+    home: Option<usize>,
+    label: Vec<String>,
     stereotypes: Vec<String>,
     fields: Vec<String>,
     methods: Vec<String>,
@@ -182,19 +83,9 @@ struct ClassEntry {
 }
 
 impl ClassEntry {
-    fn new(name: &str) -> Self {
-        Self {
-            label: name.to_owned(),
-            stereotypes: Vec::new(),
-            fields: Vec::new(),
-            methods: Vec::new(),
-            self_loop: None,
-        }
-    }
-
     fn into_box(self) -> BoxNode {
         let mut header = self.stereotypes;
-        header.push(self.label);
+        header.extend(self.label);
         let mut sections = vec![header];
         if !self.fields.is_empty() {
             sections.push(self.fields);
@@ -215,7 +106,14 @@ struct Reader {
     started: bool,
     flow: Option<Flow>,
     ids: HashMap<String, usize>,
+    /// The classes, notes and namespaces, each drawn as a box or a frame.
     classes: Vec<ClassEntry>,
+    /// Namespaces by the one each is in and its name there.
+    namespaces: HashMap<(Option<usize>, String), usize>,
+    /// The namespaces being read, the innermost last, with their lines.
+    open_namespaces: Vec<(usize, usize)>,
+    /// The note being read and its class.
+    note: Option<(Note, Option<usize>)>,
     links: Vec<Edge>,
     entries: usize,
     /// Currently open `class Name {` block: (class id, opening line number).
@@ -224,10 +122,26 @@ struct Reader {
 }
 
 fn valid_class_name(name: &str) -> bool {
+    let plain = |b: u8| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.');
+    // Text between `~` marks is a type parameter, which may hold any character.
     !name.is_empty()
         && name
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'~'))
+            .split('~')
+            .step_by(2)
+            .all(|part| part.bytes().all(plain))
+}
+
+/// Where `text` is outside quoted text, names in backticks and type parameters.
+fn unquoted(text: &str) -> impl Iterator<Item = usize> {
+    let mut quote = None;
+    text.bytes().enumerate().filter_map(move |(at, b)| {
+        if quote.is_some() {
+            quote = quote.filter(|q| *q != b);
+            return None;
+        }
+        quote = matches!(b, b'"' | b'`' | b'~').then_some(b);
+        quote.is_none().then_some(at)
+    })
 }
 
 fn is_method(member: &str) -> bool {
@@ -238,6 +152,9 @@ impl Reader {
     fn line(&mut self, number: usize, line: &str) -> Result<()> {
         if line.trim_start().starts_with("%%") {
             return Ok(());
+        }
+        if let Some((note, class)) = self.note.take() {
+            return self.note_text(number, note, class, line);
         }
         for raw in split_statements(line) {
             let stmt = raw.trim();
@@ -277,24 +194,120 @@ impl Reader {
     }
 
     fn class_id(&mut self, number: usize, name: &str) -> Result<usize> {
-        let name = name.trim();
-        if !valid_class_name(name) {
+        let raw = name.trim();
+        let quoted = raw
+            .strip_prefix('`')
+            .and_then(|name| name.strip_suffix('`'));
+        let name = quoted.unwrap_or(raw);
+        if !quoted.map_or_else(|| valid_class_name(raw), |name| !name.is_empty()) {
             return Err(format!(
-                "Line {number}: a class is named with ASCII letters, digits, _, - or ~, not '{name}'"
+                "Line {number}: a class is named with ASCII letters, digits, _, -, . or ~, or in backticks, not '{raw}'"
             ));
         }
         if let Some(&id) = self.ids.get(name) {
             return Ok(id);
         }
+        let label = vec![decode(number, name)?];
+        let id = self.add(number, None, label)?;
+        self.ids.insert(name.to_owned(), id);
+        Ok(id)
+    }
+
+    /// Add a box or a frame, inside the namespace `home`.
+    fn add(&mut self, number: usize, home: Option<usize>, label: Vec<String>) -> Result<usize> {
         if self.classes.len() == MAX_NODES {
             return Err(format!(
                 "Line {number}: a class diagram has at most {MAX_NODES} classes"
             ));
         }
-        let id = self.classes.len();
-        self.ids.insert(name.to_owned(), id);
-        self.classes.push(ClassEntry::new(name));
-        Ok(id)
+        self.classes.push(ClassEntry {
+            home,
+            label,
+            ..ClassEntry::default()
+        });
+        Ok(self.classes.len() - 1)
+    }
+
+    fn link(&mut self, number: usize, link: Edge) -> Result<()> {
+        if self.links.len() == MAX_LINKS {
+            return Err(format!(
+                "Line {number}: a class diagram has at most {MAX_LINKS} relationships"
+            ));
+        }
+        self.links.push(link);
+        Ok(())
+    }
+
+    fn home(&self) -> Option<usize> {
+        self.open_namespaces.last().map(|open| open.0)
+    }
+
+    fn open_namespace(&mut self, number: usize, rest: &str) -> Result<()> {
+        let header = rest.strip_suffix('{').ok_or_else(|| {
+            format!("Line {number}: a namespace opens with 'namespace Name {{' and closes with '}}' on a later line")
+        })?;
+        let (name, label) = parse_class_header(number, header.trim_end())?;
+        let mut home = self.home();
+        for part in name.trim().split('.') {
+            if !valid_class_name(part) {
+                return Err(format!(
+                    "Line {number}: a namespace is named with ASCII letters, digits, _ and -, not '{part}'"
+                ));
+            }
+            if std::iter::successors(home, |&id| self.classes[id].home).count() == MAX_DEPTH {
+                return Err(format!(
+                    "Line {number}: namespaces nest at most {MAX_DEPTH} deep"
+                ));
+            }
+            let key = (home, part.to_owned());
+            let id = match self.namespaces.get(&key) {
+                Some(&id) => id,
+                None => self.add(number, home, vec![part.to_owned()])?,
+            };
+            self.namespaces.insert(key, id);
+            home = Some(id);
+        }
+        let id = home.expect("split gives at least one part");
+        if let Some(label) = label {
+            self.classes[id].label = vec![label];
+        }
+        self.open_namespaces.push((id, number));
+        Ok(())
+    }
+
+    fn open_note(&mut self, number: usize, rest: &str) -> Result<()> {
+        let usage =
+            || format!("Line {number}: a note is written note \"text\" or note for Class \"text\"");
+        let (class, text) = rest.split_once('"').ok_or_else(usage)?;
+        let class = match class.trim() {
+            "" => None,
+            class => {
+                let name = class.strip_prefix("for ").ok_or_else(usage)?;
+                Some(self.class_id(number, name)?)
+            }
+        };
+        self.note_text(number, Note::new(number), class, text)
+    }
+
+    /// Read a line of a note's text, up to the quote that closes it.
+    fn note_text(
+        &mut self,
+        number: usize,
+        mut note: Note,
+        class: Option<usize>,
+        line: &str,
+    ) -> Result<()> {
+        let Some((text, after)) = line.split_once('"') else {
+            note.add(number, line)?;
+            self.note = Some((note, class));
+            return Ok(());
+        };
+        if !after.trim().is_empty() {
+            return Err(format!("Line {number}: unexpected text after the note"));
+        }
+        note.add(number, text)?;
+        let id = self.add(number, self.home(), note.finish()?)?;
+        class.map_or(Ok(()), |class| self.link(number, Edge::note(id, class)))
     }
 
     fn add_member(&mut self, number: usize, class_id: usize, raw: &str) -> Result<()> {
@@ -313,7 +326,10 @@ impl Reader {
 
     fn statement(&mut self, number: usize, stmt: &str) -> Result<()> {
         if stmt == "}" {
-            return Err(format!("Line {number}: }} closes no class block"));
+            return match self.open_namespaces.pop() {
+                Some(_) => Ok(()),
+                None => Err(format!("Line {number}: }} closes no class block")),
+            };
         }
         let first = stmt.split_whitespace().next().unwrap_or_default();
         if matches!(first, "classDef" | "style" | "cssClass") {
@@ -325,6 +341,12 @@ impl Reader {
         }
         if first == "class" {
             return self.class_decl(number, stmt[5..].trim());
+        }
+        if first == "namespace" {
+            return self.open_namespace(number, stmt[9..].trim());
+        }
+        if first == "note" {
+            return self.open_note(number, stmt[4..].trim());
         }
         if stmt.starts_with("<<")
             && let Some(end) = stmt.find(">>")
@@ -354,10 +376,23 @@ impl Reader {
             Some((head, tail)) => (head.trim(), Some(tail.trim())),
             None => (rest, None),
         };
+        let (header, stereotype) = match header.find("<<") {
+            Some(at) if header.ends_with(">>") => header.split_at(at),
+            _ => (header, ""),
+        };
+        // A style's name draws nothing here.
+        let header = match header.rsplit_once(":::") {
+            Some((name, style)) if valid_class_name(style.trim()) => name.trim(),
+            _ => header.trim(),
+        };
         let (name, display) = parse_class_header(number, header)?;
         let id = self.class_id(number, name)?;
+        self.classes[id].home = self.home().or(self.classes[id].home);
         if let Some(label) = display {
-            self.classes[id].label = label;
+            self.classes[id].label = vec![label];
+        }
+        if !stereotype.is_empty() {
+            self.add_member(number, id, stereotype)?;
         }
         if let Some(tail) = body {
             let (inner, closed) = block_part(tail);
@@ -376,20 +411,20 @@ impl Reader {
             Some((r, l)) => (r.trim(), Some(l.trim())),
             None => (stmt, None),
         };
-        let Some((pos, op)) = find_relation(rel_part) else {
+        let Some(relation) = find_relation(rel_part) else {
             return Ok(false);
         };
-        let left_raw = rel_part[..pos].trim();
-        let right_raw = rel_part[pos + op.symbol.len()..].trim();
-        let (left_name, card_left) = split_left_card(left_raw);
-        let (card_right, right_name) = split_right_card(right_raw);
+        let (left_name, card_left) = split_left_card(relation.left.trim());
+        let (card_right, right_name) = split_right_card(relation.right.trim());
         let from = self.class_id(number, left_name)?;
         let to = self.class_id(number, right_name)?;
         let label = match label_part {
             Some(text) => decode(number, text)?,
             None => String::new(),
         };
-        let edge_text = compose_edge_label(op.tag, card_left, card_right, &label);
+        // An arrowhead does not show an extension's triangle, so its symbol says it.
+        let tag = relation.symbol.contains('|').then_some(relation.symbol);
+        let edge_text = compose_edge_label(tag, card_left, card_right, &label);
         let edge_text = super::characters::name(number, &edge_text)?;
         if from == to {
             count_entry(&mut self.entries, number, "a class diagram", "members")?;
@@ -402,12 +437,7 @@ impl Reader {
             self.classes[from].self_loop = node.self_loop;
             return Ok(true);
         }
-        if self.links.len() == MAX_LINKS {
-            return Err(format!(
-                "Line {number}: a class diagram has at most {MAX_LINKS} relationships"
-            ));
-        }
-        self.links.push(Edge {
+        let link = Edge {
             from,
             to,
             text: if edge_text.is_empty() {
@@ -415,15 +445,17 @@ impl Reader {
             } else {
                 vec![edge_text]
             },
-            head: op.head,
-            tail: op.tail,
-            dotted: op.dotted,
+            head: relation.head,
+            tail: relation.tail,
+            dotted: relation.symbol.contains('.'),
             length: 1,
-        });
+            hidden: false,
+        };
+        self.link(number, link)?;
         Ok(true)
     }
 
-    fn finish(self) -> Result<Graph> {
+    fn finish(self) -> Result<(Graph, Groups)> {
         if !self.started {
             return Err("A class diagram starts with classDiagram".into());
         }
@@ -432,29 +464,39 @@ impl Reader {
                 "The class block opened on line {line} is not closed"
             ));
         }
+        if let Some((_, line)) = self.open_namespaces.last() {
+            return Err(format!("The namespace opened on line {line} is not closed"));
+        }
+        if let Some((note, _)) = &self.note {
+            return Err(note.unclosed());
+        }
         self.accessibility.finish()?;
         if self.classes.is_empty() {
             return Err("A class diagram needs at least one class".into());
         }
-        Ok(Graph {
+        let mut groups = Groups::new();
+        for (id, class) in self.classes.iter().enumerate() {
+            if let Some(home) = class.home {
+                let group = Group {
+                    flow: None,
+                    members: Vec::new(),
+                };
+                groups.entry(home).or_insert(group).members.push(id);
+            }
+        }
+        let graph = Graph {
             kind: "class diagram",
             flow: self.flow.unwrap_or(Flow::Down),
             nodes: self.classes.into_iter().map(ClassEntry::into_box).collect(),
             links: self.links,
-        })
+        };
+        Ok((graph, groups))
     }
 }
 
 fn split_outside_quotes(text: &str, needle: u8) -> Option<(&str, &str)> {
-    let mut in_quotes = false;
-    for (i, &b) in text.as_bytes().iter().enumerate() {
-        if b == b'"' {
-            in_quotes = !in_quotes;
-        } else if !in_quotes && b == needle {
-            return Some((&text[..i], &text[i + 1..]));
-        }
-    }
-    None
+    let at = unquoted(text).find(|&at| text.as_bytes()[at] == needle)?;
+    Some((&text[..at], &text[at + 1..]))
 }
 
 fn parse_class_header(number: usize, header: &str) -> Result<(&str, Option<String>)> {
@@ -467,28 +509,30 @@ fn parse_class_header(number: usize, header: &str) -> Result<(&str, Option<Strin
     Ok((header, None))
 }
 
-fn find_relation(text: &str) -> Option<(usize, &'static RelationOp)> {
-    let mut in_quotes = false;
-    let bytes = text.as_bytes();
-    for i in 0..bytes.len() {
-        if bytes[i] == b'"' {
-            in_quotes = !in_quotes;
-            continue;
-        }
-        if in_quotes {
-            continue;
-        }
-        if let Some(op) = RELATIONS.iter().find(|op| text[i..].starts_with(op.symbol)) {
-            // Avoid matching `o--`, `--` or `..` inside an identifier such as `Foo--Bar`.
-            let needs_boundary = matches!(op.symbol, "o--" | "--" | "..");
-            let at_boundary = i > 0 && matches!(bytes[i - 1], b' ' | b'\t' | b'"');
-            if needs_boundary && !at_boundary {
-                continue;
-            }
-            return Some((i, op));
-        }
-    }
-    None
+/// The first relationship in `text`: `--` or `..` and the marks that touch it.
+fn find_relation(text: &str) -> Option<Relation<'_>> {
+    let line = |at: &usize| matches!(text.as_bytes()[*at..], [b'-', b'-', ..] | [b'.', b'.', ..]);
+    let at = unquoted(text).find(line)?;
+    let (before, after) = (&text[..at], &text[at + 2..]);
+    // The `o` that ends or starts a name is no mark.
+    let word = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    let tail = MARKS.iter().find(|(mark, ..)| {
+        let name = before.strip_suffix(mark);
+        name.is_some_and(|name| *mark != "o" || !name.ends_with(word))
+    });
+    let head = MARKS.iter().find(|(_, mark, _)| {
+        let name = after.strip_prefix(mark);
+        name.is_some_and(|name| *mark != "o" || !name.starts_with(word))
+    });
+    let start = at - tail.map_or(0, |mark| mark.0.len());
+    let end = at + 2 + head.map_or(0, |mark| mark.1.len());
+    Some(Relation {
+        left: &text[..start],
+        symbol: &text[start..end],
+        right: &text[end..],
+        tail: tail.map(|mark| mark.2),
+        head: head.map(|mark| mark.2),
+    })
 }
 
 fn split_left_card(text: &str) -> (&str, Option<&str>) {

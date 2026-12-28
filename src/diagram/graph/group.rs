@@ -245,6 +245,7 @@ impl Nest<'_> {
                 tail,
                 dotted: link.dotted,
                 length,
+                hidden: link.hidden,
             });
         }
         let mut fixed = HashMap::new();

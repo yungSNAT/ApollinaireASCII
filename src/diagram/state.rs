@@ -5,10 +5,10 @@
 //! transitions; see [`state_diagram`].
 
 use super::graph::{
-    BoxNode, Edge, EndMark, Flow, Graph, MAX_DEPTH, MAX_LINKS, MAX_NODES, count_entry,
+    BoxNode, Edge, EndMark, Flow, Graph, MAX_DEPTH, MAX_LINKS, MAX_NODES, Note, count_entry,
     direction_statement, layout_fitted,
 };
-use super::{Accessibility, decode, split_statements, timeline};
+use super::{Accessibility, decode, keyword, split_statements, timeline};
 use crate::{Frame, MAX_INPUT_BYTES, Result};
 use std::collections::{HashMap, HashSet};
 
@@ -32,6 +32,9 @@ use std::collections::{HashMap, HashSet};
 ///   `Id` meet. Composites nest up to 11 deep, as far as Mermaid lays them out on their own. A
 ///   statement naming a state of another composite or of the top level, concurrent regions
 ///   (`--`) and a description or self-transition on a composite are refused.
+/// - `note right of Id : text`, or `note right of Id` with the text on the lines after it up to
+///   `end note`, draws the note in a box after the state, joined to it by a dotted line;
+///   `left of` draws it before the state.
 /// - `classDef`, `class` and `style` statements are skipped because the output has no colour, as
 ///   are `accTitle` and `accDescr`.
 ///
@@ -84,6 +87,8 @@ struct Reader {
     states: usize,
     transitions: usize,
     entries: usize,
+    /// The note being read, its state and whether it comes before that state.
+    note: Option<(Note, usize, bool)>,
     accessibility: Accessibility,
 }
 
@@ -113,6 +118,14 @@ impl Reader {
 
     fn line(&mut self, number: usize, line: &str) -> Result<()> {
         if line.trim_start().starts_with("%%") {
+            return Ok(());
+        }
+        if let Some((mut note, state, before)) = self.note.take() {
+            if keyword(line.trim(), "end").is_some_and(|rest| rest.eq_ignore_ascii_case("note")) {
+                return self.end_note(number, note, state, before);
+            }
+            note.add(number, line)?;
+            self.note = Some((note, state, before));
             return Ok(());
         }
         for raw in split_statements(line) {
@@ -167,17 +180,64 @@ impl Reader {
         if let Some(&id) = self.scope().ids.get(key) {
             return Ok(id);
         }
+        let id = self.add(number, vec![label.to_owned()])?;
+        self.scope().ids.insert(key.to_owned(), id);
+        Ok(id)
+    }
+
+    /// Add a box of `lines` to the open scope.
+    fn add(&mut self, number: usize, lines: Vec<String>) -> Result<usize> {
         if self.states == MAX_NODES {
             return Err(format!(
                 "Line {number}: a state diagram has at most {MAX_NODES} states"
             ));
         }
         self.states += 1;
-        let scope = self.scope();
-        let id = scope.nodes.len();
-        scope.ids.insert(key.to_owned(), id);
-        scope.nodes.push(BoxNode::single(label.to_owned()));
-        Ok(id)
+        let nodes = &mut self.scope().nodes;
+        nodes.push(BoxNode {
+            sections: vec![lines],
+            self_loop: None,
+            body: Vec::new(),
+        });
+        Ok(nodes.len() - 1)
+    }
+
+    fn link(&mut self, number: usize, link: Edge) -> Result<()> {
+        if self.transitions == MAX_LINKS {
+            return Err(format!(
+                "Line {number}: a state diagram has at most {MAX_LINKS} transitions"
+            ));
+        }
+        self.transitions += 1;
+        self.scope().links.push(link);
+        Ok(())
+    }
+
+    /// Open a note on the side of the state that starts `rest`, or read one on this line alone.
+    fn open_note(&mut self, number: usize, before: bool, rest: &str) -> Result<()> {
+        let (name, text) = match rest.split_once(':') {
+            Some((name, text)) => (name.trim(), Some(text)),
+            None => (rest, None),
+        };
+        if !valid_id(name) {
+            return Err(format!(
+                "Line {number}: a state is named with ASCII letters, digits and _, not '{name}'"
+            ));
+        }
+        let state = self.node(number, name, name)?;
+        let mut note = Note::new(number);
+        if let Some(text) = text {
+            note.add(number, text)?;
+            return self.end_note(number, note, state, before);
+        }
+        self.note = Some((note, state, before));
+        Ok(())
+    }
+
+    fn end_note(&mut self, number: usize, note: Note, state: usize, before: bool) -> Result<()> {
+        let note = self.add(number, note.finish()?)?;
+        let (from, to) = if before { (note, state) } else { (state, note) };
+        self.link(number, Edge::note(from, to))
     }
 
     /// Refuse a description or self-transition on a composite state.
@@ -260,6 +320,13 @@ impl Reader {
     fn statement(&mut self, number: usize, stmt: &str) -> Result<()> {
         if stmt == "}" {
             return self.close(number);
+        }
+        if let Some(rest) = keyword(stmt, "note") {
+            for (side, before) in [("left", true), ("right", false)] {
+                if let Some(rest) = keyword(rest, side).and_then(|of| keyword(of, "of")) {
+                    return self.open_note(number, before, rest);
+                }
+            }
         }
         let first = stmt.split_whitespace().next().unwrap_or_default();
         if matches!(first, "classDef" | "class" | "style") {
@@ -380,13 +447,7 @@ impl Reader {
             self.scope().nodes[from].add_self_loop(&label);
             return Ok(());
         }
-        if self.transitions == MAX_LINKS {
-            return Err(format!(
-                "Line {number}: a state diagram has at most {MAX_LINKS} transitions"
-            ));
-        }
-        self.transitions += 1;
-        self.scope().links.push(Edge {
+        let link = Edge {
             from,
             to,
             text: if label.is_empty() {
@@ -398,13 +459,17 @@ impl Reader {
             tail: None,
             dotted: false,
             length: 1,
-        });
-        Ok(())
+            hidden: false,
+        };
+        self.link(number, link)
     }
 
     fn finish(mut self) -> Result<Graph> {
         if !self.started {
             return Err("A state diagram starts with stateDiagram-v2 or stateDiagram".into());
+        }
+        if let Some((note, ..)) = &self.note {
+            return Err(note.unclosed());
         }
         self.accessibility.finish()?;
         let top = self.scopes.pop().expect("the top level stays open");

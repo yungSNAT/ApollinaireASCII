@@ -7,7 +7,7 @@ use apollinaire_ascii::{
     MAX_INPUT_BYTES,
     diagram::{class_diagram, er_diagram, mermaid, state_diagram},
 };
-use mermaid_support::assert_ascii;
+use mermaid_support::{assert_ascii, rows};
 
 #[test]
 fn state_diagram_draws_start_end_labels_descriptions_and_self_loops() {
@@ -121,8 +121,20 @@ fn state_diagram_refuses_invalid_syntax_and_limits() {
             "Line 2: a state is named with ASCII letters, digits and _, not 'Bad-Id'",
         ),
         (
-            "stateDiagram-v2\n  note right of A : hi",
-            "Line 2: 'note right of A : hi' is not a state diagram statement this reads",
+            "stateDiagram-v2\n  note over A : hi",
+            "Line 2: 'note over A : hi' is not a state diagram statement this reads",
+        ),
+        (
+            "stateDiagram-v2\n  note right of A-B : hi",
+            "Line 2: a state is named with ASCII letters, digits and _, not 'A-B'",
+        ),
+        (
+            "stateDiagram-v2\n  note right of A\n  end note",
+            "Line 2: the note has no text",
+        ),
+        (
+            "stateDiagram-v2\n  note right of A\n  hi",
+            "The note opened on line 2 is not closed",
         ),
     ] {
         assert_eq!(state_diagram(source).unwrap_err(), expected, "{source:?}");
@@ -257,15 +269,48 @@ fn class_diagram_refuses_invalid_syntax_and_limits() {
         ),
         (
             "classDiagram\n  class Bad!Name",
-            "Line 2: a class is named with ASCII letters, digits, _, - or ~, not 'Bad!Name'",
+            "Line 2: a class is named with ASCII letters, digits, _, -, . or ~, or in backticks, not 'Bad!Name'",
         ),
         (
             "classDiagram\n  class Foo[\"unclosed",
             "Line 2: class label bracket is not closed",
         ),
         (
+            "classDiagram\n  class ``",
+            "Line 2: a class is named with ASCII letters, digits, _, -, . or ~, or in backticks, not '``'",
+        ),
+        (
             "classDiagram\n  namespace App {",
-            "Line 2: 'namespace App {' is not a class diagram statement this reads",
+            "The namespace opened on line 2 is not closed",
+        ),
+        (
+            "classDiagram\n  namespace App { class A }",
+            "Line 2: a namespace opens with 'namespace Name {' and closes with '}' on a later line",
+        ),
+        (
+            "classDiagram\n  namespace My App {",
+            "Line 2: a namespace is named with ASCII letters, digits, _ and -, not 'My App'",
+        ),
+        (
+            "classDiagram\n  namespace a.b.c.d.e.f.g.h.i.j.k.l {",
+            "Line 2: namespaces nest at most 11 deep",
+        ),
+        (
+            "classDiagram\n  note A \"x\"",
+            "Line 2: a note is written note \"text\" or note for Class \"text\"",
+        ),
+        (
+            "classDiagram\n  note for A x",
+            "Line 2: a note is written note \"text\" or note for Class \"text\"",
+        ),
+        (
+            "classDiagram\n  note \"x\" y",
+            "Line 2: unexpected text after the note",
+        ),
+        ("classDiagram\n  note \"\"", "Line 2: the note has no text"),
+        (
+            "classDiagram\n  note \"x",
+            "The note opened on line 2 is not closed",
         ),
     ] {
         assert_eq!(class_diagram(source).unwrap_err(), expected, "{source:?}");
@@ -529,4 +574,117 @@ fn accessibility_lines_and_blocks_draw_nothing() {
     assert!(named.text().contains("| accTitleX |") && named.text().contains("| accDescr |"));
     let member = class_diagram("classDiagram\n  class A {\n    accTitle: String\n  }").unwrap();
     assert!(member.text().contains("| accTitle: String |"));
+}
+
+#[test]
+fn notes_are_boxes_joined_to_their_state_or_class() {
+    let one = state_diagram("stateDiagram-v2\n  note right of A : Say <br> hi").unwrap();
+    assert_eq!(
+        rows(one),
+        [
+            "    +---+",
+            "    | A |",
+            "    +-+-+",
+            "      :",
+            "+-----+-----+",
+            "| Note: Say |",
+            "|    hi     |",
+            "+-----------+",
+        ]
+    );
+    // The same note on lines of its own, holding what would be statements elsewhere.
+    let text = "--> x: y; z";
+    let block = format!(
+        "stateDiagram-v2\nstate B {{\nNOTE Left of A\n\n {text}\n%% gone\nEnd Note\n}}\nB --> C"
+    );
+    let drawn = rows(state_diagram(&block).unwrap());
+    let at = |text: &str| drawn.iter().position(|row| row.contains(text)).unwrap();
+    assert!(at("| Note: --> x: y; z |") < at("| A |") && at("| A |") < at("| C |"));
+    assert!(!drawn.concat().contains("gone"));
+
+    let note = class_diagram("classDiagram\n  class A\n  note for A \"Say\n  hi; x\"").unwrap();
+    assert_eq!(
+        rows(note),
+        [
+            "+-----------+",
+            "| Note: Say |",
+            "|   hi; x   |",
+            "+-----+-----+",
+            "      :",
+            "    +-+-+",
+            "    | A |",
+            "    +---+",
+        ]
+    );
+    let alone = class_diagram("classDiagram\n  note \"x\"").unwrap();
+    assert_eq!(rows(alone)[1], "| Note: x |");
+}
+
+#[test]
+fn namespaces_frame_their_classes() {
+    let framed =
+        "classDiagram\n  namespace App.Models {\n    class A\n    note \"x\"\n  }\n  A --> B";
+    let drawn = rows(class_diagram(framed).unwrap());
+    assert!(drawn[0].starts_with("+- App -"), "{drawn:?}");
+    assert!(drawn[1].starts_with("| +- Models -"), "{drawn:?}");
+    let row = |text: &str| drawn.iter().find(|row| row.contains(text)).unwrap();
+    assert!(row("| A |").starts_with("| | ") && row("| Note: x |").starts_with("| | "));
+    assert!(!row("| B |").starts_with('|'));
+    // Opening one again adds to it, one inside another is the same as a dotted name, and a class
+    // is in the last to declare it.
+    for same in [
+        "classDiagram\n  namespace App {\n    namespace Models {\n      class A\n      note \"x\"\n    }\n  }\n  A --> B",
+        "classDiagram\n  namespace App.Models {\n    class A\n  }\n  namespace App.Models {\n    note \"x\"\n  }\n  A --> B",
+        "classDiagram\n  class A\n  namespace App.Models {\n    class A\n    note \"x\"\n  }\n  class A\n  A --> B",
+    ] {
+        assert_eq!(rows(class_diagram(same).unwrap()), drawn, "{same}");
+    }
+    let label =
+        class_diagram("classDiagram\n  namespace a[\"The app\"] {\n    class B\n  }").unwrap();
+    assert!(label.text().contains("- The app -"), "{}", label.text());
+}
+
+#[test]
+fn class_names_and_relationships_read_as_mermaid_reads_them() {
+    let draw = |source: &str| {
+        let source = format!("classDiagram\n  direction LR\n  {source}");
+        rows(class_diagram(&source).unwrap_or_else(|error| panic!("{error}\n{source}")))
+    };
+    // The marks at each end, whatever is at the other.
+    for (relation, row) in [
+        ("A *--> B", "| A |*>| B |"),
+        ("A o--* B", "| A |o*| B |"),
+        ("A *..o B", "| A |*o| B |"),
+        ("A--B", "| A +-+ B |"),
+        ("A..B", "| A +.+ B |"),
+        ("Foo--oB", "| Foo +-+ oB |"),
+        ("Foo o--o B", "| Foo |oo| B |"),
+        ("Foo--o B", "| Foo +o| B |"),
+    ] {
+        let drawn = draw(relation);
+        assert!(
+            drawn.iter().any(|line| line == row),
+            "{relation} {drawn:#?}"
+        );
+    }
+    assert!(draw("A <|--|> B").concat().contains("<|--|>"));
+    for (name, drawn) in [
+        ("br.com.App", "br.com.App"),
+        ("`Audit Log: -- v2`", "Audit Log: -- v2"),
+        ("Map~K, V: int~", "Map~K, V: int~"),
+    ] {
+        for source in [format!("class {name}"), format!("class {name}:::bold")] {
+            assert_eq!(draw(&source)[1], format!("| {drawn} |"), "{source}");
+        }
+        assert!(draw(&format!("{name} --> {name}")).concat().contains(drawn));
+    }
+    assert_eq!(
+        draw("class A[\"One\"]:::x <<interface>> {\n+b\n}")[1..5],
+        [
+            "| <<interface>> |",
+            "|      One      |",
+            "+---------------+",
+            "| +b            |"
+        ]
+    );
 }

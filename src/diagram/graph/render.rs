@@ -239,6 +239,9 @@ fn draw_edges(canvas: &mut Canvas, input: &RenderInput<'_>) -> Result<usize> {
         |from: (i32, i32), to: (i32, i32)| ((to.0 - from.0).signum(), (to.1 - from.1).signum());
 
     for (index, chain) in input.chains.iter().enumerate() {
+        if input.level.graph.links[index].hidden {
+            continue;
+        }
         let mut points: Vec<(i32, i32)> = Vec::new();
         for &h in chain {
             let hop = &input.hops[h];

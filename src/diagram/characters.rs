@@ -251,11 +251,10 @@ pub(super) fn plain(held: &str) -> Option<String> {
         } else if c.is_ascii() {
             text.push(c);
             gap = false;
-        } else if let Some(ascii) = written(c) {
-            text += ascii;
-            gap &= ascii.is_empty();
         } else {
-            gap = text.is_empty() || text.ends_with(' ');
+            let ascii = written(c).unwrap_or_default();
+            text += ascii;
+            gap = ascii.is_empty() && (text.is_empty() || text.ends_with(' '));
         }
     }
     if gap {

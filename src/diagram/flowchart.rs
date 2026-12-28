@@ -18,7 +18,8 @@ use std::collections::{BTreeMap, HashMap};
 /// fenced with ```` ``` ```` or `~~~`. Statements end at a line end or `;`; lines starting `%%`
 /// are comments.
 ///
-/// - A node is a name of ASCII letters, digits and `_`, optionally with its text in a shape:
+/// - A node is a name of ASCII letters, digits and `_`, which a `-`, `.` or `/` may join
+///   (`load-balancer`), optionally with its text in a shape:
 ///   `[..]`, `(..)`, `{..}`, `((..))`, `(((..)))`, `([..])`, `[[..]]`, `[(..)]`, `{{..}}`,
 ///   `>..]`, `[/../]` and the like. Text may be double-quoted and breaks at `<br>`, `<br/>`,
 ///   `<br />` or `</br>`. Every shape is drawn as the same box, a decision included; a node's
@@ -27,7 +28,8 @@ use std::collections::{BTreeMap, HashMap};
 /// - Links: `-->`, `---`, `<-->`, dotted `-.->` and `-.-`, thick `==>` and `===`, drawn alike;
 ///   each extra `-`, `.` or `=` asks for one more rank. Text on a link, written
 ///   `-->|text|` or `-- text -->` (optionally double-quoted, with `<br>` line breaks), takes a
-///   rank of its own between its ends.
+///   rank of its own between its ends. A link from a node to itself loops back beside its box.
+///   `~~~` places a node as a link would and draws nothing.
 /// - Entity codes in text: `#59;` for `;`, `#quot;` for `"`, and any decimal code or HTML name
 ///   for a printable ASCII character, or a decimal code for one [`mermaid`](super::mermaid)
 ///   writes in ASCII. Text Mermaid 12.3.0 draws as something else is refused:
@@ -72,7 +74,7 @@ use std::collections::{BTreeMap, HashMap};
 ///   group no such link reaches runs `LR` in a `TD` chart or group and `TB` in any other.
 ///
 /// `click`, `direction` outside a subgraph, a link with an arrowhead at its start only
-/// (`A <-- B`), circle and cross link ends, Markdown strings, a link from a node to itself and any
+/// (`A <-- B`), circle and cross link ends, Markdown strings, a link from a subgraph to itself and any
 /// other syntax are refused with their line number. Where links cross, the vertical line is kept,
 /// so `+` marks only a link's own bends and where it meets a box or a subgraph's frame. At most
 /// 1,024 nodes and 4,096 links, and the drawing must fit 512 columns by 256 rows.
@@ -132,11 +134,15 @@ impl Cursor<'_> {
         self.at += count;
         count
     }
+    /// The name at the cursor: words of letters, digits and `_`, joined by a `-`, `.` or `/`.
     fn name(&self) -> &str {
         let rest = self.rest();
-        &rest[..rest
-            .find(|c: char| !c.is_ascii_alphanumeric() && c != '_')
-            .unwrap_or(rest.len())]
+        let word = |b: &u8| b.is_ascii_alphanumeric() || *b == b'_';
+        let end = rest.bytes().enumerate().position(|(at, b)| {
+            let joins = at > 0 && matches!(b, b'-' | b'.' | b'/');
+            !word(&b) && !(joins && rest.as_bytes().get(at + 1).is_some_and(word))
+        });
+        &rest[..end.unwrap_or(rest.len())]
     }
     fn error(&self, message: &str) -> String {
         format!("Line {}: {message}", self.number)
@@ -168,6 +174,8 @@ struct Parser {
     ids: HashMap<String, usize>,
     labels: Vec<Vec<String>>,
     links: Vec<Edge>,
+    /// The links from a node to itself: the node, the text and the line.
+    loops: Vec<(usize, String, usize)>,
     /// Subgraphs read to their `end`, by the node each stands for, with their titles.
     groups: BTreeMap<usize, (Group, Vec<String>)>,
     /// The subgraph each node is directly inside, for nodes in one.
@@ -232,7 +240,7 @@ impl Reader {
         if self.parser.labels.is_empty() {
             return Err("A flowchart needs at least one node".into());
         }
-        let graph = Graph {
+        let mut graph = Graph {
             kind: "flowchart",
             flow,
             nodes: self
@@ -247,6 +255,14 @@ impl Reader {
                 .collect(),
             links: self.parser.links,
         };
+        for (node, text, line) in self.parser.loops {
+            if groups.contains_key(&node) {
+                return Err(format!(
+                    "Line {line}: a link from a subgraph to itself is not drawn"
+                ));
+            }
+            graph.nodes[node].add_self_loop(&text);
+        }
         Ok((graph, groups))
     }
 }
@@ -445,26 +461,23 @@ impl Parser {
             if matches!(c.peek(), None | Some(b';')) {
                 return Ok(());
             }
-            let (text, head, tail, length) = link(c)?;
+            let link = link(c)?;
             c.skip_spaces();
             let targets = self.group(c)?;
             for &from in &sources {
                 for &to in &targets {
-                    if from == to {
-                        return Err(c.error("a link from a node to itself is not drawn"));
-                    }
-                    if self.links.len() == MAX_LINKS {
+                    if self.links.len() + self.loops.len() == MAX_LINKS {
                         return Err(format!("A flowchart has at most {MAX_LINKS} links"));
                     }
-                    self.links.push(Edge {
-                        from,
-                        to,
-                        text: text.clone(),
-                        head: head.then_some(EndMark::Arrow),
-                        tail: tail.then_some(EndMark::Arrow),
-                        dotted: false,
-                        length,
-                    });
+                    if from != to {
+                        self.links.push(Edge {
+                            from,
+                            to,
+                            ..link.clone()
+                        });
+                    } else if !link.hidden {
+                        self.loops.push((from, link.text.join(" "), c.number));
+                    }
                 }
             }
             sources = targets;
@@ -1029,9 +1042,24 @@ fn text(c: &mut Cursor, closes: &[&str], open: usize) -> Result<Vec<String>> {
     drawn(c, &found, from)
 }
 
-/// A link at the cursor: its text, arrowheads at its end and start, and length in ranks.
-fn link(c: &mut Cursor) -> Result<(Vec<String>, bool, bool, usize)> {
+/// The link at the cursor, its ends still to be set.
+fn link(c: &mut Cursor) -> Result<Edge> {
     let from = c.at;
+    let mut link = Edge {
+        from: 0,
+        to: 0,
+        text: Vec::new(),
+        head: None,
+        tail: None,
+        dotted: false,
+        length: 1,
+        hidden: true,
+    };
+    if let 3.. = c.rest().bytes().take_while(|b| *b == b'~').count() {
+        link.length = c.run(b'~') - 2;
+        return Ok(link);
+    }
+    link.hidden = false;
     let not_a_link = |c: &Cursor| {
         c.error(&format!(
             "expected a link such as --> at column {}",
@@ -1111,7 +1139,7 @@ fn link(c: &mut Cursor) -> Result<(Vec<String>, bool, bool, usize)> {
     if tail && !head {
         return Err(start_only(c));
     }
-    let text = match text {
+    link.text = match text {
         Some(t) => (!t.contains('\t'))
             .then(|| drawn(c, &t, from))
             .transpose()?
@@ -1119,7 +1147,10 @@ fn link(c: &mut Cursor) -> Result<(Vec<String>, bool, bool, usize)> {
             .ok_or_else(|| c.error("link text must hold printable characters and no tab"))?,
         None => Vec::new(),
     };
-    Ok((text, head, tail, length))
+    link.head = head.then_some(EndMark::Arrow);
+    link.tail = tail.then_some(EndMark::Arrow);
+    link.length = length;
+    Ok(link)
 }
 
 /// The text and closing mark of `-- text -->`, `-. text .->` or `== text ==>`, whose

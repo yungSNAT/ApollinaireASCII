@@ -376,6 +376,7 @@ fn push_link(
         tail: None,
         dotted: false,
         length: 1,
+        hidden: false,
     });
     Ok(())
 }

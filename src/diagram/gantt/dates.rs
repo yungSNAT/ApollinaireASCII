@@ -64,14 +64,32 @@ fn days_in_month(year: i64, month: i64) -> i64 {
         - days_from_civil(year, month, 1)
 }
 
-/// Read `text` as a date in a `dateFormat` of `YYYY`, `MM`, `DD`, `HH`, `mm`, `ss` and
-/// literal characters, as milliseconds since 1970.
+/// Whether a `dateFormat` names a date, not only a time or a count since 1970. `None` when it
+/// names neither, or a day or month with no year, which Mermaid takes from today.
+pub(super) fn names_date(format: &str) -> Option<bool> {
+    let has = |token| format.contains(token);
+    if has("YY") {
+        return (has("MM") || !has("DD")).then_some(true);
+    }
+    let time = ["HH", "mm", "ss", "SSS"].into_iter().any(has);
+    (matches!(format, "X" | "x") || time && !has("MM") && !has("DD")).then_some(false)
+}
+
+/// Read `text` as a date in a `dateFormat`, as milliseconds since 1970: a count of seconds (`X`)
+/// or milliseconds (`x`), or `YYYY`, `YY`, `MM`, `DD`, `HH`, `mm`, `ss`, `SSS` and literal
+/// characters. A day or month left out is the first, and a time alone is on 1 January 1970.
 pub(super) fn parse_date(format: &str, text: &str) -> Option<i64> {
+    if let "X" | "x" = format {
+        let unit = if format == "X" { SECOND } else { 1 };
+        let digits = text.bytes().all(|b| b.is_ascii_digit()).then_some(text)?;
+        // The last moment Mermaid's dates hold.
+        return (digits.parse::<i64>().ok()?.checked_mul(unit))
+            .filter(|at| *at <= 100_000_000 * DAY);
+    }
     let (mut f, mut t) = (format, text);
-    let (mut year, mut month, mut day, mut hour, mut minute, mut second) =
-        (None, None, None, 0, 0, 0);
+    let (mut year, mut month, mut day, mut time) = (1970, 1, 1, 0);
     while !f.is_empty() {
-        let token = ["YYYY", "MM", "DD", "HH", "mm", "ss"]
+        let token = ["YYYY", "YY", "MM", "DD", "HH", "mm", "SSS", "ss"]
             .into_iter()
             .find(|token| f.starts_with(token));
         let Some(token) = token else {
@@ -84,28 +102,34 @@ pub(super) fn parse_date(format: &str, text: &str) -> Option<i64> {
             return None;
         }
         let value: i64 = digits.parse().ok()?;
+        let (unit, most) = match token {
+            "HH" => (HOUR, 23),
+            "mm" => (MINUTE, 59),
+            "ss" => (SECOND, 59),
+            "SSS" => (1, 999),
+            _ => (0, 9999),
+        };
         match token {
-            "YYYY" => year = Some(value),
-            "MM" => month = Some(value),
-            "DD" => day = Some(value),
-            "HH" => hour = value,
-            "mm" => minute = value,
-            _ => second = value,
+            "YYYY" => year = value,
+            // As Mermaid's date library reads 2 digits.
+            "YY" => year = value + if value > 68 { 1900 } else { 2000 },
+            "MM" => month = value,
+            "DD" => day = value,
+            _ => time += value * unit,
+        }
+        if value > most {
+            return None;
         }
         f = &f[token.len()..];
         t = &t[token.len()..];
     }
-    let (year, month, day) = (year?, month?, day?);
     if !t.is_empty()
         || !(1..=12).contains(&month)
         || !(1..=days_in_month(year, month)).contains(&day)
-        || hour > 23
-        || minute > 59
-        || second > 59
     {
         return None;
     }
-    Some(days_from_civil(year, month, day) * DAY + hour * HOUR + minute * MINUTE + second * SECOND)
+    Some(days_from_civil(year, month, day) * DAY + time)
 }
 
 /// A task's length: milliseconds, or calendar months.
@@ -189,10 +213,14 @@ pub(super) fn format_axis(line: usize, format: &str, at: i64) -> Result<String> 
                 out.push(weekday_name.as_bytes()[0].to_ascii_uppercase() as char);
                 out.push_str(&weekday_name[1..]);
             }
+            // A quarter, milliseconds, and seconds since 1970.
+            'q' => out.push_str(&((month + 2) / 3).to_string()),
+            'L' => out.push_str(&format!("{:03}", time % SECOND)),
+            's' => out.push_str(&at.div_euclid(SECOND).to_string()),
             '%' => out.push('%'),
             _ => {
                 return Err(format!(
-                    "Line {line}: axisFormat uses %Y, %y, %m, %d, %e, %H, %M, %S, %b, %B, %a, %A and %%, not %{spec}"
+                    "Line {line}: axisFormat uses %Y, %y, %m, %d, %e, %H, %M, %S, %L, %s, %b, %B, %a, %A, %q and %%, not %{spec}"
                 ));
             }
         }

@@ -529,26 +529,32 @@ pub(super) fn place_slots(
 ) {
     let graph = level.graph;
     let across = graph.flow.across();
+    // A link that is not drawn takes no port, but its boxes still line up.
+    let hidden = |h: usize| graph.links[hop_link[h]].hidden;
     for slot in slots.iter_mut() {
-        slot.ins.sort_by_key(|&h| hops[h].seats(place).0);
-        slot.outs.sort_by_key(|&h| hops[h].seats(place).1);
+        slot.ins
+            .sort_by_key(|&h| (hidden(h), hops[h].seats(place).0));
+        slot.outs
+            .sort_by_key(|&h| (hidden(h), hops[h].seats(place).1));
+        let ports = |side: &[usize]| side.iter().filter(|&&h| !hidden(h)).count();
+        let (ins, outs) = (ports(&slot.ins), ports(&slot.outs));
         if let Kind::Node(node) = slot.kind {
             let item = &graph.nodes[node];
-            slot.port_size = port_side(item, across, slot.ins.len().max(slot.outs.len()));
+            slot.port_size = port_side(item, across, ins.max(outs));
             slot.size = slot.port_size + item.loop_extra_minor(across);
         }
         let centre = |h: usize, count: usize, index: usize| match slot.kind {
-            Kind::Node(node) => {
+            Kind::Node(node) if index < count => {
                 let fixed = level.fixed.get(&(node, hop_link[h])).copied();
                 fixed.unwrap_or_else(|| port(slot.port_size, count, index))
             }
             _ => (slot.size - 1) / 2,
         };
         for (index, &h) in slot.ins.iter().enumerate() {
-            hops[h].entry = centre(h, slot.ins.len(), index);
+            hops[h].entry = centre(h, ins, index);
         }
         for (index, &h) in slot.outs.iter().enumerate() {
-            hops[h].exit = centre(h, slot.outs.len(), index);
+            hops[h].exit = centre(h, outs, index);
         }
     }
     let ranks = order.len();

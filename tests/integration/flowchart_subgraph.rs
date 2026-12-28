@@ -208,7 +208,7 @@ fn subgraphs_refuse_what_they_cannot_draw_with_its_line() {
         ),
         (
             "subgraph one\nA\nend\none --> one",
-            "Line 5: a link from a node to itself is not drawn",
+            "Line 5: a link from a subgraph to itself is not drawn",
         ),
         (
             "subgraph one\ntwo\nend\nsubgraph two\none\nend",

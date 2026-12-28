@@ -727,6 +727,12 @@ fn split_statements(line: &str) -> Vec<&str> {
     parts
 }
 
+/// `text` without its first word when that word is `word` in any letter case.
+fn keyword<'a>(text: &'a str, word: &str) -> Option<&'a str> {
+    let (first, rest) = text.split_once(char::is_whitespace).unwrap_or((text, ""));
+    first.eq_ignore_ascii_case(word).then(|| rest.trim())
+}
+
 /// The HTML character names for printable ASCII characters, which Mermaid text may write as
 /// `#name;`; the no-break space is drawn as a plain space.
 const ENTITIES: &[(&str, char)] = &[
