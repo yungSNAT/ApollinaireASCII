@@ -1402,7 +1402,7 @@ fn flowchart_text_goes_on_over_lines_until_it_is_closed() {
         ),
         ("A[\"x < y\nz\"]", "A[\"x < y<br>z\"]"),
         ("A[\"x < br\nz\"]", "A[\"x < br<br>z\"]"),
-        ("A --\n\n \"x\" --> B", "A -- x --> B"),
+        ("A -- \n\t\n \"x\" --> B", "A -- x --> B"),
         ("A -.goes\nto.-> B", "A -. goes<br>to .-> B"),
         ("A -- box--> B", "A -- box --> B"),
         ("subgraph \"\none\n\"\nA\nend", "subgraph one\nA\nend"),
