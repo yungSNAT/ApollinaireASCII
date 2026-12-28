@@ -369,8 +369,8 @@ pub fn render(mesh: &Mesh, options: &ModelOptions) -> Result<Animation> {
             }
         }
     }
-    let mut frames = Vec::with_capacity(options.frames);
-    for &pose in &turns {
+    // Each frame owns its depth buffer. Keep the original per-cell arithmetic at shared edges.
+    let draw = |&pose: &(f64, f64)| -> Result<TimedFrame> {
         let mut depth = vec![f64::NEG_INFINITY; cells];
         let mut glyphs = vec![b' '; cells];
         for triangle in &mesh.triangles {
@@ -419,12 +419,30 @@ pub fn render(mesh: &Mesh, options: &ModelOptions) -> Result<Animation> {
                 }
             }
         }
-        frames.push(TimedFrame {
+        Ok(TimedFrame {
             frame: Frame::new(width, height, glyphs)?,
             duration_ms: 1000 / options.fps,
-        });
-    }
+        })
+    };
+    #[cfg(not(target_arch = "wasm32"))]
+    let frames: Vec<TimedFrame> = {
+        use rayon::prelude::*;
+        let mut frames = Vec::with_capacity(turns.len());
+        for batch in turns.chunks(depth_batch_size(cells)) {
+            frames.extend(batch.par_iter().map(draw).collect::<Result<Vec<_>>>()?);
+        }
+        frames
+    };
+    #[cfg(target_arch = "wasm32")]
+    let frames: Vec<TimedFrame> = turns.iter().map(draw).collect::<Result<_>>()?;
     Animation::new(frames, true)
+}
+
+// Limit live depth buffers to the byte budget of one full project of ASCII cells.
+#[cfg(not(target_arch = "wasm32"))]
+fn depth_batch_size(cells: usize) -> usize {
+    const DEPTH_CELLS: usize = MAX_PROJECT_CELLS / size_of::<f64>();
+    DEPTH_CELLS / cells
 }
 
 /// A corner turned about the model's centre, in model units, with z towards the viewer.
@@ -447,4 +465,218 @@ fn span(values: [f64; 3], limit: usize) -> std::ops::Range<usize> {
     let first = (low - 0.5).ceil().clamp(0.0, limit as f64) as usize;
     let last = ((high - 0.5).floor() + 1.0).clamp(0.0, limit as f64) as usize;
     first..last.max(first)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_cell_centred_on_a_diagonal_edge_belongs_to_the_triangle() {
+        let mesh = Mesh {
+            triangles: vec![[[-1.0, -1.0, 0.0], [1.0, -1.0, 0.0], [-1.0, 1.0, 0.0]]],
+        };
+        let options = ModelOptions {
+            width: 19,
+            height: 9,
+            frames: 1,
+            ..ModelOptions::default()
+        };
+        let animation = render(&mesh, &options).unwrap();
+        // The diagonal crosses the centre of cell (9, 4). Incremental edge sums drift outside.
+        assert_ne!(animation.frames()[0].frame.cells()[4 * 19 + 9], b' ');
+    }
+
+    #[test]
+    fn a_single_cell_frame_is_valid() {
+        let mesh = Mesh {
+            triangles: vec![[[-1.0, -1.0, 0.0], [1.0, -1.0, 0.0], [0.0, 1.0, 0.0]]],
+        };
+        let options = ModelOptions {
+            width: 1,
+            height: 1,
+            frames: 1,
+            ..ModelOptions::default()
+        };
+        let anim = render(&mesh, &options).unwrap();
+        assert_eq!(anim.frames().len(), 1);
+    }
+
+    #[test]
+    fn degenerate_diagonal_triangle_with_nonempty_span_is_skipped() {
+        let mesh = Mesh {
+            triangles: vec![[[-1.0, -1.0, 0.0], [1.0, 1.0, 0.0], [0.0, 0.0, 0.0]]],
+        };
+        let options = ModelOptions {
+            width: 20,
+            height: 10,
+            frames: 1,
+            ..ModelOptions::default()
+        };
+        let anim = render(&mesh, &options).unwrap();
+        assert!(anim.frames()[0].frame.cells().iter().all(|&b| b == b' '));
+    }
+
+    fn reference_render_frame(mesh: &Mesh, options: &ModelOptions, frame_index: usize) -> Vec<u8> {
+        let (width, height) = (options.width, options.height);
+        let cells = width * height;
+        let ramp = options.ramp.as_bytes();
+        let mut low = [f64::INFINITY; 3];
+        let mut high = [f64::NEG_INFINITY; 3];
+        for corner in mesh.triangles.iter().flatten() {
+            for axis in 0..3 {
+                low[axis] = low[axis].min(f64::from(corner[axis]));
+                high[axis] = high[axis].max(f64::from(corner[axis]));
+            }
+        }
+        let centre: Point = std::array::from_fn(|axis| (low[axis] + high[axis]) / 2.0);
+        let radius = mesh
+            .triangles
+            .iter()
+            .flatten()
+            .map(|corner| {
+                (0..3)
+                    .map(|axis| (f64::from(corner[axis]) - centre[axis]).powi(2))
+                    .sum::<f64>()
+            })
+            .fold(0.0, f64::max)
+            .sqrt();
+        let scale = (width as f64 / 2.0).min(height as f64) / radius;
+        let light = options.light.direction();
+        let (sin, cos) =
+            (frame_index as f64 / options.frames as f64 * std::f64::consts::TAU).sin_cos();
+        let project = |[x, y, z]: Point| -> Point {
+            [
+                width as f64 / 2.0 + x * scale,
+                height as f64 / 2.0 - y * scale / 2.0,
+                z,
+            ]
+        };
+        let mut depth = vec![f64::NEG_INFINITY; cells];
+        let mut glyphs = vec![b' '; cells];
+        for triangle in &mesh.triangles {
+            let t = triangle
+                .each_ref()
+                .map(|c| turned(c, centre, options.spin, sin, cos));
+            let [a, b, c] = t.map(project);
+            let area = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+            let [p, q, r] = t;
+            let (u, v): (Point, Point) = (
+                std::array::from_fn(|axis| q[axis] - p[axis]),
+                std::array::from_fn(|axis| r[axis] - p[axis]),
+            );
+            let normal = [
+                u[1] * v[2] - u[2] * v[1],
+                u[2] * v[0] - u[0] * v[2],
+                u[0] * v[1] - u[1] * v[0],
+            ];
+            let length = normal.iter().map(|n| n * n).sum::<f64>().sqrt();
+            if area == 0.0 || length == 0.0 {
+                continue;
+            }
+            let facing = normal[2].signum() / length;
+            let lit: f64 = (0..3).map(|axis| normal[axis] * facing * light[axis]).sum();
+            let brightness = 0.15 + 0.85 * lit.max(0.0);
+            let glyph =
+                ramp[1 + ((brightness * (ramp.len() - 1) as f64) as usize).min(ramp.len() - 2)];
+            let columns = span([a[0], b[0], c[0]], width);
+            for row in span([a[1], b[1], c[1]], height) {
+                let py = row as f64 + 0.5;
+                for column in columns.clone() {
+                    let px = column as f64 + 0.5;
+                    let edge = |p: Point, q: Point| {
+                        (q[0] - p[0]) * (py - p[1]) - (q[1] - p[1]) * (px - p[0])
+                    };
+                    let weights = [edge(b, c) / area, edge(c, a) / area, edge(a, b) / area];
+                    if weights.iter().any(|&w| w < 0.0) {
+                        continue;
+                    }
+                    let z = weights[0] * a[2] + weights[1] * b[2] + weights[2] * c[2];
+                    let cell = row * width + column;
+                    if z > depth[cell] {
+                        depth[cell] = z;
+                        glyphs[cell] = glyph;
+                    }
+                }
+            }
+        }
+        glyphs
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn depth_buffers_fit_one_project_and_keep_frame_order_across_batches() {
+        let batch = depth_batch_size(crate::MAX_CELLS);
+        let bytes = crate::MAX_CELLS * size_of::<f64>();
+        assert!(batch > 1);
+        assert!(batch * bytes <= MAX_PROJECT_CELLS);
+        assert!((batch + 1) * bytes > MAX_PROJECT_CELLS);
+
+        let mesh = Mesh {
+            triangles: vec![[[-1.0, -1.0, 0.0], [1.0, -1.0, 0.0], [-1.0, 1.0, 0.0]]],
+        };
+        let options = ModelOptions {
+            width: crate::MAX_WIDTH,
+            height: crate::MAX_HEIGHT,
+            frames: batch + 1,
+            ..ModelOptions::default()
+        };
+        let anim = render(&mesh, &options).unwrap();
+        assert_eq!(anim.frames().len(), options.frames);
+        for (index, entry) in anim.frames().iter().enumerate() {
+            assert_eq!(
+                entry.frame.cells(),
+                reference_render_frame(&mesh, &options, index)
+            );
+        }
+    }
+
+    #[test]
+    fn frames_match_the_reference_for_odd_sizes_and_sliver_triangles() {
+        let cases = [
+            (
+                35,
+                15,
+                vec![
+                    [[-1.0, -0.5, 0.0], [1.0, 0.5, 0.0], [0.5, 1.0, 0.0]],
+                    // Reversed winding tests negative `area` path with exact cell-centre edges.
+                    [[-1.0, -0.5, 0.1], [0.5, 1.0, 0.1], [1.0, 0.5, 0.1]],
+                ],
+            ),
+            (
+                37,
+                19,
+                vec![
+                    // Grazing sliver triangles.
+                    [[-1.0, -0.33, 0.2], [1.0, 0.33, -0.1], [0.0, 0.34, 0.4]],
+                    [[-0.9, 0.8, 0.0], [0.9, -0.7, 0.5], [0.89, -0.68, -0.3]],
+                    // Anchors box so non-power-of-two area persists across spins.
+                    [[-1.0, -1.0, -0.5], [1.0, -1.0, -0.5], [0.0, 1.0, 0.5]],
+                    // Degenerate zero-area triangle matches reference skip.
+                    [[-1.0, -1.0, 0.0], [1.0, 1.0, 0.0], [0.0, 0.0, 0.0]],
+                ],
+            ),
+        ];
+        for (width, height, triangles) in cases {
+            let mesh = Mesh { triangles };
+            for spin in [Spin::Y, Spin::X, Spin::XY] {
+                let options = ModelOptions {
+                    width,
+                    height,
+                    frames: 7,
+                    spin,
+                    ..ModelOptions::default()
+                };
+                let anim = render(&mesh, &options).unwrap();
+                for (index, entry) in anim.frames().iter().enumerate() {
+                    let expected = reference_render_frame(&mesh, &options, index);
+                    assert_eq!(
+                        entry.frame.cells(),
+                        expected.as_slice(),
+                        "{width}x{height} {spin:?} frame {index}"
+                    );
+                }
+            }
+        }
+    }
 }
