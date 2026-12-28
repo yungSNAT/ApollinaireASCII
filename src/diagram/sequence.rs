@@ -4,7 +4,7 @@
 //! Mermaid sequence diagrams drawn as participant boxes over lifelines, with messages as
 //! arrows between them; see [`sequence`].
 
-use super::graph::{check_max_width, truncate_ascii, wrap_lines};
+use super::graph::{check_max_width, check_text_height, wrap_lines};
 use crate::{Canvas, Frame, MAX_HEIGHT, MAX_INPUT_BYTES, MAX_WIDTH, Result};
 
 mod read;
@@ -71,8 +71,8 @@ enum WrappedEvent {
         place: Place,
         lines: Vec<String>,
     },
-    Open(String),
-    Divide(String),
+    Open(Vec<String>),
+    Divide(Vec<String>),
     End,
 }
 
@@ -82,11 +82,14 @@ struct WrappedDiagram {
 }
 
 impl WrappedDiagram {
-    fn from_diagram(diagram: &Diagram, wrap: Option<usize>) -> Self {
+    /// `wrap` is the widest a name, message or note may be, and the widest the drawing may be,
+    /// which is all that a block's text keeps to.
+    fn from_diagram(diagram: &Diagram, wrap: Option<(usize, usize)>) -> Self {
+        let mut depth = 0;
         let wrap_non_empty = |text: &str| {
             let lines = text.split('\n');
             match wrap {
-                Some(width) => lines.flat_map(|line| wrap_lines(line, width)).collect(),
+                Some((width, _)) => lines.flat_map(|line| wrap_lines(line, width)).collect(),
                 None => lines.map(str::to_owned).collect(),
             }
         };
@@ -97,9 +100,10 @@ impl WrappedDiagram {
                 wrap_non_empty(text)
             }
         };
-        let clamp_block = |text: &str| match wrap {
-            Some(width) => truncate_ascii(text, width),
-            None => text.to_owned(),
+        // A frame loses 2 columns a side to each one around it, and `+-[` and `]-+` take 6.
+        let wrap_block = |text: &str, depth: usize| match wrap {
+            Some((_, limit)) => wrap_lines(text, limit.saturating_sub(4 * depth + 2)),
+            None => vec![text.to_owned()],
         };
         Self {
             labels: diagram.labels.iter().map(|l| wrap_non_empty(l)).collect(),
@@ -133,9 +137,15 @@ impl WrappedDiagram {
                         place: *place,
                         lines: wrap_non_empty(text),
                     },
-                    Event::Open(label) => WrappedEvent::Open(clamp_block(label)),
-                    Event::Divide(label) => WrappedEvent::Divide(clamp_block(label)),
-                    Event::End => WrappedEvent::End,
+                    Event::Open(label) => {
+                        depth += 1;
+                        WrappedEvent::Open(wrap_block(label, depth))
+                    }
+                    Event::Divide(label) => WrappedEvent::Divide(wrap_block(label, depth)),
+                    Event::End => {
+                        depth -= 1;
+                        WrappedEvent::End
+                    }
                 })
                 .collect(),
         }
@@ -247,14 +257,18 @@ fn render(reader: Reader, max_width: Option<usize>) -> Result<Frame> {
     {
         return Ok(frame);
     }
+    for event in &diagram.events {
+        if let Event::Open(text) | Event::Divide(text) = event {
+            check_text_height(text, limit, "sequence diagram")?;
+        }
+    }
     let max_text = diagram
         .labels
         .iter()
         .map(String::len)
         .chain(diagram.events.iter().filter_map(|e| match e {
             Event::Message { text, .. } | Event::Note { text, .. } => Some(text.len()),
-            Event::Open(text) | Event::Divide(text) => Some(text.len()),
-            Event::End => None,
+            Event::Open(_) | Event::Divide(_) | Event::End => None,
         }))
         .max()
         .unwrap_or(1)
@@ -263,8 +277,11 @@ fn render(reader: Reader, max_width: Option<usize>) -> Result<Frame> {
     let mut hi = max_text.min(limit);
     let mut best: Option<Frame> = None;
     while lo <= hi {
-        let mid = lo + (hi - lo) / 2;
-        match layout(&WrappedDiagram::from_diagram(&diagram, Some(mid)), 1) {
+        let mid = usize::midpoint(lo, hi);
+        match layout(
+            &WrappedDiagram::from_diagram(&diagram, Some((mid, limit))),
+            1,
+        ) {
             Ok(frame) if frame.width() <= limit => {
                 best = Some(frame);
                 lo = mid + 1;
@@ -315,7 +332,8 @@ fn rows(event: &WrappedEvent) -> usize {
         } if from == to => lines.len().max(3),
         WrappedEvent::Message { lines, .. } => 1 + lines.len(),
         WrappedEvent::Note { lines, .. } => lines.len() + 2,
-        WrappedEvent::Open(_) | WrappedEvent::Divide(_) | WrappedEvent::End => 1,
+        WrappedEvent::Open(lines) | WrappedEvent::Divide(lines) => lines.len(),
+        WrappedEvent::End => 1,
     }
 }
 
@@ -405,19 +423,20 @@ fn layout(diagram: &WrappedDiagram, gap: usize) -> Result<Frame> {
     }
     let mut content = (0..count).map(|i| x[i] + right[i]).max().unwrap_or(0);
     for event in &diagram.events {
-        let label = match event {
-            WrappedEvent::Open(label) => {
+        let lines = match event {
+            WrappedEvent::Open(lines) => {
                 depth += 1;
-                label
+                lines
             }
-            WrappedEvent::Divide(label) => label,
+            WrappedEvent::Divide(lines) => lines,
             WrappedEvent::End => {
                 depth -= 1;
                 continue;
             }
             _ => continue,
         };
-        let need = (2 * (depth - 1) + label.len() + 5).saturating_sub(2 * (deepest - depth + 1));
+        let need =
+            (2 * (depth - 1) + max_line_len(lines) + 5).saturating_sub(2 * (deepest - depth + 1));
         content = content.max(need);
     }
     let width = content + margin + 1;
@@ -442,14 +461,16 @@ fn layout(diagram: &WrappedDiagram, gap: usize) -> Result<Frame> {
         canvas.set(at(x[id]), at(lifeline_top), b'+')?;
         canvas.set(at(x[id]), at(footer), b'+')?;
     }
-    let rule = |canvas: &mut Canvas, (l, r): (i32, i32), y: i32, label: &str| -> Result<()> {
+    let rule = |canvas: &mut Canvas, (l, r): (i32, i32), y: i32, lines: &[String]| -> Result<()> {
         canvas.line((l, y), (r, y), b'-')?;
         canvas.set(l, y, b'+')?;
         canvas.set(r, y, b'+')?;
-        if label.is_empty() {
-            return Ok(());
+        for (i, line) in lines.iter().enumerate() {
+            let open = if i == 0 { '[' } else { ' ' };
+            let close = if i + 1 == lines.len() { "]" } else { "" };
+            canvas.text(l + 2, y + i as i32, &format!("{open}{line}{close}"))?;
         }
-        canvas.text(l + 2, y, &format!("[{label}]"))
+        Ok(())
     };
     let mut frames: Vec<(i32, i32, i32)> = Vec::new();
     let mut row = box_height;
@@ -457,19 +478,19 @@ fn layout(diagram: &WrappedDiagram, gap: usize) -> Result<Frame> {
         let y = at(row);
         row += rows(event);
         match event {
-            WrappedEvent::Open(label) => {
+            WrappedEvent::Open(lines) => {
                 let inside = frames.len();
                 let sides = (at(2 * inside), at(content + 2 * (deepest - inside)));
-                rule(&mut canvas, sides, y, label)?;
+                rule(&mut canvas, sides, y, lines)?;
                 frames.push((sides.0, sides.1, y));
             }
-            WrappedEvent::Divide(label) => {
+            WrappedEvent::Divide(lines) => {
                 let (l, r, _) = frames.last().copied().unwrap_or_default();
-                rule(&mut canvas, (l, r), y, label)?;
+                rule(&mut canvas, (l, r), y, lines)?;
             }
             WrappedEvent::End => {
                 let (l, r, top) = frames.pop().unwrap_or_default();
-                rule(&mut canvas, (l, r), y, "")?;
+                rule(&mut canvas, (l, r), y, &[])?;
                 for side in [l, r] {
                     for between in top + 1..y {
                         if canvas.get(side, between) == Some(b' ') {

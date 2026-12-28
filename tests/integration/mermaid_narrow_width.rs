@@ -5,7 +5,7 @@
 //! Labels wrap instead of being silently cut, and impossible widths return an error.
 
 use crate::mermaid_support::{assert_ascii, rows};
-use apollinaire_ascii::diagram::mermaid_with_max_width;
+use apollinaire_ascii::diagram::{mermaid, mermaid_with_max_width};
 
 fn compact(text: &str) -> String {
     text.chars()
@@ -41,10 +41,48 @@ fn link_text_wraps_to_fit_a_narrow_max_width() {
 }
 
 #[test]
-fn a_block_of_a_sequence_diagram_marks_text_cut_to_fit() {
-    let source = "sequenceDiagram\nloop every day\nA->>B: x\nend";
-    let drawn = rows(mermaid_with_max_width(source, 16).unwrap());
-    assert_eq!(drawn[3], "+-[loop eve..]-+");
+fn the_text_of_a_sequence_diagrams_block_has_the_width_of_its_frame() {
+    let source = "sequenceDiagram\nloop every day of the week\nalt it rains\nA->>B: x\nelse it does not rain\nB->>A: y\nend\nend\npar a and b\nA->>B: x\nand c and d and e and f\nB->>A: y\nend";
+    let drawn = |width| rows(mermaid_with_max_width(source, width).unwrap());
+    assert_eq!(drawn(80), rows(mermaid(source).unwrap()));
+    let divided = "sequenceDiagram\nalt a\nA->>B: x\nelse it does not rain\nB->>A: y\nend";
+    let row = "+-[else it does not rain]-+";
+    assert_eq!(rows(mermaid(divided).unwrap())[6], row);
+    let long = source.replace("every day", &"x".repeat(24 * 256));
+    assert_eq!(
+        mermaid_with_max_width(&long, 24).unwrap_err(),
+        "The sequence diagram needs more than 256 rows; a drawing has at most 256"
+    );
+    assert_eq!(
+        drawn(24),
+        [
+            "    +---+ +---+",
+            "    | A | | B |",
+            "    +-+-+ +-+-+",
+            "+-[loop every day of--+",
+            "|  the week]|         |",
+            "| +-[alt it rains]--+ |",
+            "| |   |  x  |       | |",
+            "| |   |---->|       | |",
+            "| +-[else it does---+ |",
+            "| |  not rain]      | |",
+            "| |   |  y  |       | |",
+            "| |   |<----|       | |",
+            "| +-----------------+ |",
+            "+---------------------+",
+            "+-[par a and b]-------+",
+            "|     |  x  |         |",
+            "|     |---->|         |",
+            "+-[and c and d and e--+",
+            "|  and f]   |         |",
+            "|     |  y  |         |",
+            "|     |<----|         |",
+            "+---------------------+",
+            "    +-+-+ +-+-+",
+            "    | A | | B |",
+            "    +---+ +---+",
+        ]
+    );
 }
 
 #[test]

@@ -473,14 +473,6 @@ fn push_word(lines: &mut Vec<String>, current: &mut String, mut word: &str, widt
     current.push_str(word);
 }
 
-pub(super) fn truncate_ascii(text: &str, width: usize) -> String {
-    if text.len() <= width {
-        return text.to_owned();
-    }
-    let kept = width.saturating_sub(2);
-    format!("{}{}", &text[..kept], &".."[..width - kept])
-}
-
 /// Validate `--max-width` bounds once for all Mermaid renderers.
 pub(super) fn check_max_width(max_width: usize) -> Result<()> {
     if !(1..=MAX_WIDTH).contains(&max_width) {

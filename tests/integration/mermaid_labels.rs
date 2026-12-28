@@ -212,12 +212,12 @@ fn flowchart_edge_labels_strip_quotes_and_allow_embedded_delimiters() {
             "Line 2: link text must hold printable characters and no tab",
         ),
         (
-            "flowchart TD\n  A -->|\"`bold`\"| B",
-            "Line 2: Markdown strings are not supported",
+            "flowchart TD\n  A -->|\"`**bold**`\"| B",
+            "Line 2: a Markdown string is read only when each line starts with a letter or ( and holds no Markdown",
         ),
         (
-            "flowchart TD\n  A -- \"`bold`\" --> B",
-            "Line 2: Markdown strings are not supported",
+            "flowchart TD\n  A -- \"`**bold**`\" --> B",
+            "Line 2: a Markdown string is read only when each line starts with a letter or ( and holds no Markdown",
         ),
         (
             "flowchart TD\n  A -- \"s\" -->|\"t\"| B",
@@ -390,19 +390,16 @@ fn whitespace_handling_trims_outer_spaces_preserves_inner_spaces_and_refuses_tab
     assert!(nbsp_edge.contains("| A |") && nbsp_edge.contains("| B |"));
 
     // Empty and whitespace-only node labels render valid boxes without panicking.
-    for empty in ["A[]", "A[\"\"]", "A[   ]", "A[\"   \"]"] {
+    for empty in ["A[]", "A[\"\"]", "A[   ]", "A[\"   \"]", "A[\"\t\"]"] {
         let out = draw(&format!("flowchart TD\n  {empty}"));
         assert_eq!(out, "+--+\n|  |\n+--+", "{empty}");
     }
 
     // Tabs inside quoted node labels are refused.
-    for bad in ["flowchart TD\n  A[\"a\tb\"]", "flowchart TD\n  A[\"\t\"]"] {
-        assert_eq!(
-            flowchart(bad).unwrap_err(),
-            "Line 2: text holds a tab",
-            "{bad:?}"
-        );
-    }
+    assert_eq!(
+        flowchart("flowchart TD\n  A[\"a\tb\"]").unwrap_err(),
+        "Line 2: text holds a tab"
+    );
 }
 
 #[test]
