@@ -336,6 +336,7 @@ impl Parser {
             let word = c.name();
             let after = c.line.as_bytes().get(c.at + word.len());
             let keyword = matches!(after, None | Some(b' ' | b'\t'));
+            let start = c.at;
             match word {
                 // Colour and styling have nothing to draw in ASCII: skip to the statement's end.
                 "classDef" | "class" | "style" | "linkStyle" if keyword => {
@@ -360,6 +361,7 @@ impl Parser {
                 }
                 _ => self.chain(c)?,
             }
+            debug_assert!(c.at > start, "a statement was read without moving on");
         }
     }
     /// Read what follows `subgraph`: an id and its title in square brackets, or a title alone,

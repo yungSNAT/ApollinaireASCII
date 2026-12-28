@@ -477,10 +477,8 @@ pub(super) fn truncate_ascii(text: &str, width: usize) -> String {
     if text.len() <= width {
         return text.to_owned();
     }
-    if width <= 2 {
-        return text[..width].to_owned();
-    }
-    format!("{}..", &text[..width - 2])
+    let kept = width.saturating_sub(2);
+    format!("{}{}", &text[..kept], &".."[..width - kept])
 }
 
 /// Validate `--max-width` bounds once for all Mermaid renderers.

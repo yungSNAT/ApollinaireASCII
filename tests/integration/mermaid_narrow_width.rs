@@ -41,6 +41,13 @@ fn link_text_wraps_to_fit_a_narrow_max_width() {
 }
 
 #[test]
+fn a_block_of_a_sequence_diagram_marks_text_cut_to_fit() {
+    let source = "sequenceDiagram\nloop every day\nA->>B: x\nend";
+    let drawn = rows(mermaid_with_max_width(source, 16).unwrap());
+    assert_eq!(drawn[3], "+-[loop eve..]-+");
+}
+
+#[test]
 fn narrow_max_width_wraps_labels_without_truncation_across_all_families() {
     let cases: &[(&str, &str, usize, &[&str])] = &[
         (

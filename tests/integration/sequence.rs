@@ -382,6 +382,10 @@ fn unsupported_or_malformed_statements_are_refused_with_their_line() {
             "Line 2: Mermaid reads the End in 'End User' as a word of its own; name the participant another way",
         ),
         (
+            "sequenceDiagram\n A->>loop-x: x",
+            "Line 2: Mermaid reads the loop in 'loop-x' as a word of its own; name the participant another way",
+        ),
+        (
             "sequenceDiagram\n A->>Link Service: x",
             "Line 2: Mermaid reads the Link in 'Link Service' as a word of its own; name the participant another way",
         ),

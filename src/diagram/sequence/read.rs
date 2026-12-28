@@ -28,9 +28,8 @@ const ARROWS: &[(&str, Option<u8>, bool)] = &[
 /// What ends a participant's name.
 const SYNTAX: [char; 7] = ['<', '>', ':', ',', ';', '@', '+'];
 
-/// Words that Mermaid reads on their own wherever a name starts with one, the last 5 only before
-/// a space.
-const WORDS: [&str; 29] = [
+/// Words that Mermaid reads on their own wherever a name starts with one.
+const WORDS: [&str; 24] = [
     "activate",
     "actor",
     "alt",
@@ -54,13 +53,11 @@ const WORDS: [&str; 29] = [
     "par_over",
     "participant",
     "rect",
-    "sequenceDiagram",
-    "details",
-    "link",
-    "links",
-    "properties",
-    "title",
+    "sequencediagram",
 ];
+
+/// Words that Mermaid reads on their own before a space.
+const SPACED_WORDS: [&str; 5] = ["details", "link", "links", "properties", "title"];
 
 #[derive(Default)]
 pub(super) struct Reader {
@@ -251,8 +248,9 @@ impl Reader {
         let lower = name.to_ascii_lowercase();
         let end = name.find(|c: char| !c.is_ascii_alphanumeric() && c != '_');
         let word = end.map(|end| name.split_at(end)).filter(|(word, rest)| {
-            let at = WORDS.iter().position(|w| w.eq_ignore_ascii_case(word));
-            at.is_some_and(|at| at < WORDS.len() - 5 || rest.starts_with(' '))
+            let word = word.to_ascii_lowercase();
+            WORDS.contains(&word.as_str())
+                || rest.starts_with(' ') && SPACED_WORDS.contains(&word.as_str())
         });
         let read = if let Some((word, _)) = word {
             Some((word, "a word of its own"))

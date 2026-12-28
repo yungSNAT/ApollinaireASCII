@@ -1346,6 +1346,14 @@ fn flowcharts_draw_loops_joined_names_and_links_that_only_place() {
         ["+---+", "| A |", "+---+", "", "+---+", "| B |", "+---+"]
     );
     let apart = drawn("graph TD\nA~~~~B\nA --> C");
+    // An `o` after 2 dashes and before a letter starts a link's text.
+    assert_eq!(
+        drawn("graph TD\nA --on it--> B"),
+        drawn("graph TD\nA -- on it --> B")
+    );
+    let heights =
+        ["---", "----", "-----"].map(|link| drawn(&format!("graph TD\nA -- x {link} B")).len());
+    assert_eq!(heights, [9, 11, 13]);
     let heights =
         ["A~~~B", "A~~~~B", "A~~~~~B"].map(|link| drawn(&format!("graph TD\n{link}")).len());
     assert_eq!(heights, [7, 9, 11]);

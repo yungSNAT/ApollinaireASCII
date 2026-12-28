@@ -324,6 +324,10 @@ fn class_diagram_refuses_invalid_syntax_and_limits() {
             "Line 2: a class is named with ASCII letters, digits, _, -, . and a closing ~type~, or in backticks, not 'A~x'",
         ),
         (
+            "classDiagram\n  hello there",
+            "Line 2: 'hello there' is not a class diagram statement this reads",
+        ),
+        (
             "classDiagram\n  class A~",
             "Line 2: a class is named with ASCII letters, digits, _, -, . and a closing ~type~, or in backticks, not 'A~'",
         ),
@@ -744,6 +748,7 @@ fn class_names_and_relationships_read_as_mermaid_reads_them() {
         );
     }
     assert_eq!(draw("`a:b` : +int x")[1], "|  a:b   |");
+    assert_eq!(draw("`~a` --> `~b`")[1], "| ~a +>| ~b |");
     assert_eq!(draw("class A~T~\nclass A[\"One\"]")[1], "| One~T~ |");
     assert_eq!(
         draw("class A[\"One\"]:::x <<interface>> {\n+b\n}")[1..5],
