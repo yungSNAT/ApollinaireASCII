@@ -3,9 +3,10 @@
 
 //! Cycle breaking, longest-path ranking, crossing minimisation and coordinate placement.
 
-use super::{Edge, Graph, Hop, Kind, Slot};
+use super::group::Border;
+use super::{BoxNode, Edge, Graph, Hop, Kind, Slot};
 use crate::{MAX_HEIGHT, MAX_WIDTH, Result};
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 
 /// Barycentre sweeps, alternately down and up the ranks.
 const SWEEPS: usize = 8;
@@ -17,7 +18,7 @@ fn port(size: i32, count: usize, index: usize) -> i32 {
 
 /// The smallest side, from `least`, that holds `count` ports inside its corners, with a `-`
 /// between a corner and the nearest port when there are several.
-fn side(least: i32, count: usize) -> i32 {
+pub(super) fn side(least: i32, count: usize) -> i32 {
     let margin = if count > 1 { 2 } else { 1 };
     let mut size = least;
     while count > 0
@@ -26,6 +27,24 @@ fn side(least: i32, count: usize) -> i32 {
         size += 1;
     }
     size
+}
+
+/// One layout: a whole chart, or what is directly inside one group.
+pub(super) struct Level<'a> {
+    /// Links past the last box end at the ports of `border`, numbered on from the boxes.
+    pub(super) graph: &'a Graph,
+    pub(super) reversed: Vec<bool>,
+    pub(super) border: Option<Border>,
+    /// Where links meet a group's box, by box and link; other links are spread along a side.
+    pub(super) fixed: HashMap<(usize, usize), i32>,
+}
+
+/// The side of `item` that `ports` links meet. A group is drawn with room for its own.
+fn port_side(item: &BoxNode, across: bool, ports: usize) -> i32 {
+    side(
+        item.box_minor(across),
+        if item.is_drawn() { 0 } else { ports },
+    )
 }
 
 fn too_big(kind: &str, needed: i32, columns: bool) -> String {
@@ -89,21 +108,26 @@ struct BoundsCheck<'a> {
     arriving: &'a [usize],
     leaving: &'a [usize],
     reversed: &'a [bool],
+    framed: bool,
     gap: i32,
     rank_limit: i32,
     line_limit: i32,
 }
 
 pub(super) fn assign_ranks(
-    graph: &Graph,
-    reversed: &[bool],
+    level: &Level<'_>,
     rank_limit: i32,
     line_limit: i32,
     gap: i32,
 ) -> Result<Ranked> {
+    let (graph, reversed) = (level.graph, &level.reversed[..]);
     let across = graph.flow.across();
     let nodes = graph.nodes.len();
-    let links = &graph.links;
+    // The links to ports, which come last, do not move a box.
+    let inner = graph
+        .links
+        .partition_point(|link| link.from.max(link.to) < nodes);
+    let links = &graph.links[..inner];
     let ends = |index: usize| {
         let link = &links[index];
         if reversed[index] {
@@ -112,8 +136,11 @@ pub(super) fn assign_ranks(
             (link.from, link.to)
         }
     };
-    let span = |index: usize| links[index].length + usize::from(!links[index].text.is_empty());
-    if let Some(needed) = (0..links.len())
+    let span = |index: usize| {
+        let link = &graph.links[index];
+        link.length + usize::from(!link.text.is_empty())
+    };
+    if let Some(needed) = (0..graph.links.len())
         .map(|index| 2 * span(index) as i32 + 1)
         .max()
         .filter(|needed| *needed > rank_limit)
@@ -149,7 +176,22 @@ pub(super) fn assign_ranks(
             .min()
             .unwrap_or_default();
     }
-    let ranks = rank.iter().max().copied().unwrap_or_default() + 1;
+    let mut ranks = rank.iter().max().copied().unwrap_or_default() + 1;
+    if let Some(border) = &level.border {
+        // The border takes the first rank and the last, far enough out for the links to its ports.
+        let first = (inner..graph.links.len())
+            .filter(|&index| graph.links[index].from >= nodes)
+            .map(|index| span(index).saturating_sub(rank[graph.links[index].to]))
+            .fold(1, usize::max);
+        rank.iter_mut().for_each(|r| *r += first);
+        let last = (inner..graph.links.len())
+            .filter(|&index| graph.links[index].to >= nodes)
+            .map(|index| rank[graph.links[index].from] + span(index))
+            .fold(ranks + first, usize::max);
+        let port = |&(_, enters): &(usize, bool)| if enters { 0 } else { last };
+        rank.extend(border.ports.iter().map(port));
+        ranks = last + 1;
+    }
     let needed = 2 * ranks as i32 - 1;
     if needed > rank_limit {
         return Err(too_big(graph.kind, needed, across));
@@ -161,6 +203,7 @@ pub(super) fn assign_ranks(
         arriving: &arriving,
         leaving: &leaving,
         reversed,
+        framed: level.border.is_some(),
         gap,
         rank_limit,
         line_limit,
@@ -175,7 +218,7 @@ fn preflight_bounds(check: &BoundsCheck<'_>) -> Result<()> {
     let mut count = vec![0i32; check.ranks];
     for (node, item) in check.graph.nodes.iter().enumerate() {
         let ports = check.arriving[node].max(check.leaving[node]);
-        let size = side(item.box_minor(across), ports) + item.loop_extra_minor(across);
+        let size = port_side(item, across, ports) + item.loop_extra_minor(across);
         depth[check.rank[node]] = depth[check.rank[node]].max(item.box_depth(across));
         line[check.rank[node]] += size;
         count[check.rank[node]] += 1;
@@ -195,7 +238,8 @@ fn preflight_bounds(check: &BoundsCheck<'_>) -> Result<()> {
             depth[first] = depth[first].max(along);
         }
     }
-    let along: i32 = depth.iter().sum::<i32>() + check.ranks as i32 - 1;
+    let gaps = check.ranks as i32 - if check.framed { 3 } else { 1 };
+    let along: i32 = depth.iter().sum::<i32>() + gaps;
     if along > check.rank_limit {
         return Err(too_big(check.graph.kind, along, across));
     }
@@ -216,7 +260,8 @@ pub(super) struct Built {
     pub(super) hop_link: Vec<usize>,
 }
 
-pub(super) fn build_slots(graph: &Graph, rank: &[usize], reversed: &[bool]) -> Built {
+pub(super) fn build_slots(level: &Level<'_>, rank: &[usize]) -> Built {
+    let (graph, reversed) = (level.graph, &level.reversed);
     let across = graph.flow.across();
     let mut slots: Vec<Slot> = graph
         .nodes
@@ -229,10 +274,22 @@ pub(super) fn build_slots(graph: &Graph, rank: &[usize], reversed: &[bool]) -> B
             size: 0,
             port_size: 0,
             depth: item.box_depth(across),
+            seats: 1,
             ins: Vec::new(),
             outs: Vec::new(),
         })
         .collect();
+    slots.extend((graph.nodes.len()..rank.len()).map(|port| Slot {
+        kind: Kind::Port,
+        rank: rank[port],
+        minor: 0,
+        size: 1,
+        port_size: 1,
+        depth: 1,
+        seats: 1,
+        ins: Vec::new(),
+        outs: Vec::new(),
+    }));
     let mut hops = Vec::new();
     let mut chains = Vec::with_capacity(graph.links.len());
     let mut hop_link = Vec::new();
@@ -260,6 +317,7 @@ pub(super) fn build_slots(graph: &Graph, rank: &[usize], reversed: &[bool]) -> B
                     size,
                     port_size: size,
                     depth,
+                    seats: 1,
                     ins: Vec::new(),
                     outs: Vec::new(),
                 });
@@ -274,10 +332,15 @@ pub(super) fn build_slots(graph: &Graph, rank: &[usize], reversed: &[bool]) -> B
                 lower: slot,
                 exit: 0,
                 entry: 0,
+                exit_seat: 0,
+                entry_seat: 0,
             });
             previous = slot;
         }
         chains.push(chain);
+    }
+    if !level.fixed.is_empty() {
+        seat_ports(level, &mut slots, &mut hops, &hop_link);
     }
     Built {
         slots,
@@ -287,10 +350,35 @@ pub(super) fn build_slots(graph: &Graph, rank: &[usize], reversed: &[bool]) -> B
     }
 }
 
-fn number_order(order: &[Vec<usize>], place: &mut [usize]) {
+/// Number the ports on each group's sides, so that links are ordered by the port they meet.
+fn seat_ports(level: &Level<'_>, slots: &mut [Slot], hops: &mut [Hop], hop_link: &[usize]) {
+    for (node, slot) in slots.iter_mut().enumerate().take(level.graph.nodes.len()) {
+        let offset = |h: &usize| level.fixed.get(&(node, hop_link[*h]));
+        slot.ins.sort_by_key(offset);
+        slot.outs.sort_by_key(offset);
+        if slot
+            .ins
+            .iter()
+            .chain(&slot.outs)
+            .any(|h| offset(h).is_some())
+        {
+            slot.seats = slot.ins.len().max(slot.outs.len());
+            for (seat, &h) in slot.ins.iter().enumerate() {
+                hops[h].entry_seat = seat;
+            }
+            for (seat, &h) in slot.outs.iter().enumerate() {
+                hops[h].exit_seat = seat;
+            }
+        }
+    }
+}
+
+fn number_order(order: &[Vec<usize>], slots: &[Slot], place: &mut [usize]) {
     for rank in order {
-        for (position, &slot) in rank.iter().enumerate() {
+        let mut position = 0;
+        for &slot in rank {
             place[slot] = position;
+            position += slots[slot].seats;
         }
     }
 }
@@ -347,11 +435,7 @@ fn count_crossings(channels: &[Vec<usize>], hops: &[Hop], place: &[usize]) -> us
             continue;
         }
         ends.clear();
-        ends.extend(
-            channel
-                .iter()
-                .map(|&h| (place[hops[h].upper], place[hops[h].lower])),
-        );
+        ends.extend(channel.iter().map(|&h| hops[h].seats(place)));
         total += channel_crossings(&mut ends, &mut bit);
     }
     total
@@ -370,9 +454,24 @@ pub(super) fn order_ranks(
     for (index, hop) in hops.iter().enumerate() {
         channels[slots[hop.upper].rank].push(index);
     }
+    // Ports are made in the order the layout outside brings their links in, so 2 that change
+    // places cross there.
+    let ports: Vec<Vec<usize>> = [0, ranks - 1]
+        .map(|r| {
+            let port = |slot: &usize| matches!(slots[*slot].kind, Kind::Port);
+            order[r].iter().copied().filter(port).collect()
+        })
+        .into();
+    let crossings = |place: &[usize]| {
+        let outside = ports.iter().map(|side| {
+            let mut ends: Vec<_> = side.iter().map(|&slot| (slot, place[slot])).collect();
+            channel_crossings(&mut ends, &mut Vec::new())
+        });
+        count_crossings(&channels, hops, place) + outside.sum::<usize>()
+    };
     let mut place = vec![0usize; slots.len()];
-    number_order(&order, &mut place);
-    let mut best = (count_crossings(&channels, hops, &place), order.clone());
+    number_order(&order, slots, &mut place);
+    let mut best = (crossings(&place), order.clone());
     for sweep in 0..SWEEPS {
         let down = sweep % 2 == 0;
         let sequence: Vec<usize> = if down {
@@ -388,13 +487,13 @@ pub(super) fn order_ranks(
                         slots[slot]
                             .ins
                             .iter()
-                            .map(|&h| place[hops[h].upper])
+                            .map(|&h| hops[h].seats(&place).0)
                             .collect()
                     } else {
                         slots[slot]
                             .outs
                             .iter()
-                            .map(|&h| place[hops[h].lower])
+                            .map(|&h| hops[h].seats(&place).1)
                             .collect()
                     };
                     let key = if near.is_empty() {
@@ -407,44 +506,49 @@ pub(super) fn order_ranks(
                 .collect();
             keyed.sort_by(|a, b| a.0.total_cmp(&b.0));
             order[r] = keyed.into_iter().map(|(_, slot)| slot).collect();
-            number_order(&order, &mut place);
+            number_order(&order, slots, &mut place);
         }
-        let crossed = count_crossings(&channels, hops, &place);
+        let crossed = crossings(&place);
         if crossed < best.0 {
             best = (crossed, order.clone());
         }
     }
     let order = best.1;
-    number_order(&order, &mut place);
+    number_order(&order, slots, &mut place);
     (order, channels, place)
 }
 
 pub(super) fn place_slots(
-    graph: &Graph,
+    level: &Level<'_>,
     slots: &mut [Slot],
     hops: &mut [Hop],
+    hop_link: &[usize],
     order: &[Vec<usize>],
     place: &[usize],
     gap: i32,
 ) {
+    let graph = level.graph;
     let across = graph.flow.across();
     for slot in slots.iter_mut() {
-        slot.ins.sort_by_key(|&h| place[hops[h].upper]);
-        slot.outs.sort_by_key(|&h| place[hops[h].lower]);
+        slot.ins.sort_by_key(|&h| hops[h].seats(place).0);
+        slot.outs.sort_by_key(|&h| hops[h].seats(place).1);
         if let Kind::Node(node) = slot.kind {
             let item = &graph.nodes[node];
-            slot.port_size = side(item.box_minor(across), slot.ins.len().max(slot.outs.len()));
+            slot.port_size = port_side(item, across, slot.ins.len().max(slot.outs.len()));
             slot.size = slot.port_size + item.loop_extra_minor(across);
         }
-        let centre = |count: usize, index: usize| match slot.kind {
-            Kind::Node(_) => port(slot.port_size, count, index),
+        let centre = |h: usize, count: usize, index: usize| match slot.kind {
+            Kind::Node(node) => {
+                let fixed = level.fixed.get(&(node, hop_link[h])).copied();
+                fixed.unwrap_or_else(|| port(slot.port_size, count, index))
+            }
             _ => (slot.size - 1) / 2,
         };
         for (index, &h) in slot.ins.iter().enumerate() {
-            hops[h].entry = centre(slot.ins.len(), index);
+            hops[h].entry = centre(h, slot.ins.len(), index);
         }
         for (index, &h) in slot.outs.iter().enumerate() {
-            hops[h].exit = centre(slot.outs.len(), index);
+            hops[h].exit = centre(h, slot.outs.len(), index);
         }
     }
     let ranks = order.len();
@@ -521,6 +625,8 @@ mod tests {
                 upper,
                 lower,
                 exit: 0,
+                exit_seat: 0,
+                entry_seat: 0,
                 entry: 0,
             })
             .collect();
@@ -576,30 +682,40 @@ mod tests {
                 upper: 0,
                 lower: 12,
                 exit: 0,
+                exit_seat: 0,
+                entry_seat: 0,
                 entry: 0,
             },
             Hop {
                 upper: 1,
                 lower: 0,
                 exit: 0,
+                exit_seat: 0,
+                entry_seat: 0,
                 entry: 0,
             },
             Hop {
                 upper: 0,
                 lower: 1,
                 exit: 0,
+                exit_seat: 0,
+                entry_seat: 0,
                 entry: 0,
             },
             Hop {
                 upper: 0,
                 lower: 2,
                 exit: 0,
+                exit_seat: 0,
+                entry_seat: 0,
                 entry: 0,
             },
             Hop {
                 upper: 2,
                 lower: 0,
                 exit: 0,
+                exit_seat: 0,
+                entry_seat: 0,
                 entry: 0,
             },
         ];
@@ -635,6 +751,8 @@ mod tests {
                         upper: next() % nodes,
                         lower: next() % nodes,
                         exit: 0,
+                        exit_seat: 0,
+                        entry_seat: 0,
                         entry: 0,
                     });
                 }

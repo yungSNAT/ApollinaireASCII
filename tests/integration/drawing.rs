@@ -879,11 +879,6 @@ fn flowcharts_refuse_what_they_cannot_draw_with_its_line() {
             "Line 2: byte 10 is 0xc3, not printable ASCII",
         ),
         ("graph TD\nA[a\tb] --> B", "Line 2: text holds a tab"),
-        (
-            "graph TD\nsubgraph one",
-            "Line 2: subgraph is not supported",
-        ),
-        ("graph TD\nend", "Line 2: end is not supported"),
         ("graph TD\nclick A go", "Line 2: click is not supported"),
         (
             "graph TD\ndirection LR",

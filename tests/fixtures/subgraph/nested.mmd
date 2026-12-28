@@ -1,0 +1,13 @@
+flowchart TD
+  subgraph out
+    X
+    subgraph mid
+      subgraph in
+        A --> B
+      end
+      C --> in
+    end
+  end
+  X -->|deep| B
+  out --> A
+  B --> Y

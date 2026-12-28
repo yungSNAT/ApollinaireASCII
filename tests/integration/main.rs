@@ -22,6 +22,7 @@ mod contracts;
 mod drawing;
 mod element_files;
 mod elements;
+mod flowchart_subgraph;
 mod frame_ranges;
 mod generator;
 mod layers;

@@ -4,10 +4,11 @@
 //! Mermaid flowcharts laid out in ranks of boxes joined by arrows; see [`flowchart`].
 
 use super::graph::{
-    BoxNode, Edge, EndMark, Flow, Graph, MAX_LINKS, MAX_NODES, layout_fitted, parse_direction,
+    BoxNode, Edge, EndMark, Flow, Graph, Group, Groups, MAX_DEPTH, MAX_LINKS, MAX_NODES,
+    direction_statement, layout_grouped, parse_direction,
 };
 use crate::{Frame, MAX_INPUT_BYTES, Result};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 /// Lay out a Mermaid flowchart as boxes and arrows in printable ASCII.
 ///
@@ -53,7 +54,21 @@ use std::collections::HashMap;
 /// - A node named twice in one `&` group, and a node name of the form `L_<from>_<to>_<n>`,
 ///   which Mermaid reads as a link's name, are refused.
 ///
-/// Subgraphs, `click`, `direction`, a link with an
+/// `subgraph` to `end` draws a titled frame round the nodes named between them, up to 11 deep, as
+/// Mermaid 12.4.0 reads it:
+///
+/// - `subgraph id [Title]` names the group for links, which then meet its frame. `subgraph id`
+///   takes its id as its title, and a title with a space in it (`subgraph Two words`) gives no
+///   id. A title may be double-quoted, and must be if it holds anything but ASCII letters,
+///   digits, spaces and most of ``!#$%&'*+./:?_-``, ends in the word `end`, or has the word
+///   `click`, `call` or `href` in it.
+/// - A node is in the first group to end that names it, and naming a group inside another nests
+///   it. A group with no nodes is drawn as a box.
+/// - `direction` in a group lays that group out its own way, unless a link joins a node in it to
+///   something outside: then it runs the way the chart around it does. Without `direction`, a
+///   group no such link reaches runs across the chart around it.
+///
+/// `click`, `direction` outside a subgraph, a link with an
 /// arrowhead at its start only (`A <-- B`), circle and cross link ends, Markdown strings, a link
 /// from a node to itself and any other syntax are refused with their line number, as is a byte
 /// outside printable ASCII. Where links cross, the vertical line is kept, so `+` marks only a
@@ -77,7 +92,8 @@ pub(super) fn flowchart_fitted(source: &str, max_width: Option<usize>) -> Result
     if source.len() > MAX_INPUT_BYTES {
         return Err("The flowchart exceeds the 16 MiB input limit".into());
     }
-    layout_fitted(&parse(source)?, max_width)
+    let (graph, groups) = parse(source)?;
+    layout_grouped(&graph, &groups, max_width)
 }
 
 // ---- Parsing ----
@@ -146,9 +162,27 @@ struct Parser {
     ids: HashMap<String, usize>,
     labels: Vec<Vec<String>>,
     links: Vec<Edge>,
+    /// Subgraphs read to their `end`, by the node each stands for, with their titles.
+    groups: BTreeMap<usize, (Group, Vec<String>)>,
+    /// The subgraph each node is directly inside, for nodes in one.
+    homes: HashMap<usize, usize>,
+    /// Subgraphs not yet ended, the outermost first.
+    open: Vec<Open>,
+    ended: usize,
 }
 
-fn parse(source: &str) -> Result<Graph> {
+/// A `subgraph` before its `end`.
+struct Open {
+    /// What links name it by; none for a title with a space in it.
+    id: Option<String>,
+    title: Vec<String>,
+    flow: Option<Flow>,
+    /// Every node named inside so far.
+    named: Vec<usize>,
+    line: usize,
+}
+
+fn parse(source: &str) -> Result<(Graph, Groups)> {
     let mut reader = Reader::default();
     super::mermaid_lines(source, |number, text| reader.statement(number, text))?;
     reader.finish()
@@ -183,15 +217,16 @@ impl Reader {
         };
         self.parser.line(&mut cursor, &mut self.accessibility)
     }
-    fn finish(self) -> Result<Graph> {
+    fn finish(mut self) -> Result<(Graph, Groups)> {
         let flow = self
             .flow
             .ok_or("A flowchart starts with flowchart or graph")?;
         self.accessibility.finish()?;
+        let groups = self.parser.groups()?;
         if self.parser.labels.is_empty() {
             return Err("A flowchart needs at least one node".into());
         }
-        Ok(Graph {
+        let graph = Graph {
             kind: "flowchart",
             flow,
             nodes: self
@@ -205,7 +240,8 @@ impl Reader {
                 })
                 .collect(),
             links: self.parser.links,
-        })
+        };
+        Ok((graph, groups))
     }
 }
 
@@ -247,21 +283,150 @@ impl Parser {
                 _ => {}
             }
             let word = c.name();
-            let keyword = matches!(
-                c.line.as_bytes().get(c.at + word.len()),
-                None | Some(b' ' | b'\t')
-            );
+            let after = c.line.as_bytes().get(c.at + word.len());
+            let keyword = matches!(after, None | Some(b' ' | b'\t'));
             match word {
                 // Colour and styling have nothing to draw in ASCII: skip to the statement's end.
                 "classDef" | "class" | "style" | "linkStyle" if keyword => {
                     c.at += c.rest().find(';').unwrap_or(c.rest().len());
                 }
-                "subgraph" | "end" | "click" | "direction" if keyword => {
+                "subgraph" if keyword || after == Some(&b';') => {
+                    c.at += word.len();
+                    self.open(c)?;
+                }
+                "end" if keyword || after == Some(&b';') => {
+                    c.at += word.len();
+                    self.end(c)?;
+                }
+                "direction" if keyword && !self.open.is_empty() => {
+                    let rest = c.rest().trim_end_matches([' ', '\t', ';']);
+                    let flow = direction_statement(c.number, rest)?;
+                    c.at = c.line.len();
+                    self.open.last_mut().expect("an open subgraph").flow = Some(flow);
+                }
+                "click" | "direction" if keyword => {
                     return Err(c.error(&format!("{word} is not supported")));
                 }
                 _ => self.chain(c)?,
             }
         }
+    }
+    /// Read what follows `subgraph`: an id and its title in square brackets, or a title alone,
+    /// which is the id too unless it holds a space.
+    fn open(&mut self, c: &mut Cursor) -> Result<()> {
+        if self.open.len() == MAX_DEPTH {
+            return Err(c.error(&format!("subgraphs nest at most {MAX_DEPTH} deep")));
+        }
+        c.skip_spaces();
+        let from = c.at;
+        let name = if c.eat("\"") {
+            let quoted = c.rest().split_once('"').map(|(name, _)| name.to_string());
+            let mut name = quoted.ok_or_else(|| c.error("the subgraph's title is not closed"))?;
+            c.at += name.len() + 1;
+            if name.starts_with('`') {
+                return Err(c.error("Markdown strings are not supported"));
+            }
+            // Mermaid counts a space after the title as in it.
+            if matches!(c.peek(), Some(b' ' | b'\t')) {
+                name.push(' ');
+                c.skip_spaces();
+            }
+            name
+        } else {
+            let end = c.rest().find(['[', ';']).unwrap_or(c.rest().len());
+            let name = c.rest()[..end].to_string();
+            c.at += end;
+            if name.trim().is_empty() {
+                return Err(c.error("a subgraph needs a title"));
+            }
+            if let Some(mark) = needs_quotes(&name, c.peek() == Some(b';')) {
+                return Err(c.error(&format!(
+                    "a subgraph's title holding {} needs double quotes",
+                    mark.escape_default()
+                )));
+            }
+            name
+        };
+        let column = c.at + 1;
+        let (id, title) = if c.eat("[") {
+            if matches!(c.peek(), Some(b'[' | b'(' | b'/' | b'\\' | b'|')) {
+                return Err(c.error("a subgraph's title goes in one pair of square brackets"));
+            }
+            (Some(name.trim().to_string()), text(c, &["]"], column)?)
+        } else {
+            let id = (!name.contains(char::is_whitespace)).then(|| name.clone());
+            (id, drawn(c, &name, from)?)
+        };
+        c.skip_spaces();
+        if !matches!(c.peek(), None | Some(b';')) {
+            return Err(c.error(&format!("unexpected text at column {}", c.at + 1)));
+        }
+        self.open.push(Open {
+            id,
+            title,
+            flow: None,
+            named: Vec::new(),
+            line: c.number,
+        });
+        Ok(())
+    }
+    /// Close the last open subgraph. As in Mermaid, a node belongs to the first to end that names
+    /// it, and one whose id has been used adds its nodes to that one.
+    fn end(&mut self, c: &Cursor) -> Result<()> {
+        let open = self
+            .open
+            .pop()
+            .ok_or_else(|| c.error("end closes no subgraph"))?;
+        let id = open.id.unwrap_or_else(|| format!("subGraph{}", self.ended));
+        self.ended += 1;
+        let group = self.named(id)?;
+        let mut members = open.named;
+        members.retain(|node| {
+            let free = *node != group && !self.homes.contains_key(node);
+            if free {
+                self.homes.insert(*node, group);
+            }
+            free
+        });
+        let flow = open.flow;
+        self.groups
+            .entry(group)
+            .or_insert_with(|| {
+                let members = Vec::new();
+                (Group { flow, members }, open.title)
+            })
+            .0
+            .members
+            .extend(members);
+        if let Some(outer) = self.open.last_mut() {
+            outer.named.push(group);
+        }
+        Ok(())
+    }
+    /// The subgraphs to draw frames for, once every line is read. An empty one stays a box.
+    fn groups(&mut self) -> Result<Groups> {
+        if let Some(open) = self.open.last() {
+            return Err(format!("Line {}: the subgraph has no end", open.line));
+        }
+        let mut groups = Groups::new();
+        for (node, (group, title)) in std::mem::take(&mut self.groups) {
+            // Naming a subgraph inside another nests it, wherever it is written.
+            let round = std::iter::successors(self.homes.get(&node), |group| self.homes.get(group));
+            for (depth, outer) in round.enumerate() {
+                if *outer == node {
+                    let title = title.join(" ");
+                    return Err(format!("The subgraph {title} is inside itself"));
+                }
+                if depth + 1 == MAX_DEPTH {
+                    return Err(format!("Subgraphs nest at most {MAX_DEPTH} deep"));
+                }
+            }
+            self.labels[node] = title;
+            if !group.members.is_empty() {
+                groups.insert(node, group);
+            }
+        }
+        Ok(groups)
     }
     fn chain(&mut self, c: &mut Cursor) -> Result<()> {
         let mut sources = self.group(c)?;
@@ -315,6 +480,18 @@ impl Parser {
             nodes.push(node);
         }
     }
+    /// The node `name` names, made if it is new.
+    fn named(&mut self, name: String) -> Result<usize> {
+        if let Some(&index) = self.ids.get(&name) {
+            return Ok(index);
+        }
+        if self.labels.len() == MAX_NODES {
+            return Err(format!("A flowchart has at most {MAX_NODES} nodes"));
+        }
+        self.ids.insert(name.clone(), self.labels.len());
+        self.labels.push(vec![name]);
+        Ok(self.labels.len() - 1)
+    }
     fn node(&mut self, c: &mut Cursor) -> Result<usize> {
         let name = c.name().to_string();
         if name.is_empty() {
@@ -332,17 +509,10 @@ impl Parser {
             return Err(c.error(&format!("the node name {name} can be a link's name")));
         }
         c.at += name.len();
-        let index = match self.ids.get(&name) {
-            Some(&index) => index,
-            None if self.labels.len() == MAX_NODES => {
-                return Err(format!("A flowchart has at most {MAX_NODES} nodes"));
-            }
-            None => {
-                self.ids.insert(name.clone(), self.labels.len());
-                self.labels.push(vec![name]);
-                self.labels.len() - 1
-            }
-        };
+        let index = self.named(name)?;
+        if let Some(open) = self.open.last_mut() {
+            open.named.push(index);
+        }
         if let Some((open, closes)) = SHAPES.iter().find(|(open, _)| c.rest().starts_with(open)) {
             let column = c.at + 1;
             c.at += open.len();
@@ -364,6 +534,26 @@ impl Parser {
         }
         Ok(index)
     }
+}
+
+/// What in a subgraph's title without quotes Mermaid 12.4.0 refuses, or reads as other than text:
+/// `end`, `click` and the like take what follows them, even on the next line.
+fn needs_quotes(title: &str, before_semicolon: bool) -> Option<&str> {
+    let title = title.trim();
+    let plain = |c: char| c.is_ascii_alphanumeric() || " !#$%&'*+./:?_-".contains(c);
+    let words = || title.split([' ', ':']);
+    title
+        .char_indices()
+        .find(|(_, c)| !plain(*c))
+        .map(|(at, c)| &title[at..at + c.len_utf8()])
+        .or_else(|| {
+            ["--", "-.", ":::"]
+                .into_iter()
+                .find(|mark| title.contains(mark))
+        })
+        .or_else(|| words().next_back().filter(|word| *word == "end"))
+        .or_else(|| words().find(|word| matches!(*word, "click" | "call" | "href")))
+        .or_else(|| Some("#").filter(|mark| before_semicolon && title.contains(mark)))
 }
 
 /// Mermaid 12.3.0's shape names and aliases for a shape drawn with its text, each drawn here
