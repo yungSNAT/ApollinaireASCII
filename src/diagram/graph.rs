@@ -452,10 +452,10 @@ pub(super) fn layout_grouped(
     max_width: Option<usize>,
 ) -> Result<Frame> {
     let Some(limit) = max_width else {
-        return layout(graph, groups, None);
+        return layout(graph, groups, None, MAX_WIDTH);
     };
     check_max_width(limit)?;
-    if let Ok(frame) = layout(graph, groups, None)
+    if let Ok(frame) = layout(graph, groups, None, limit)
         && frame.width() <= limit
     {
         return Ok(frame);
@@ -467,7 +467,7 @@ pub(super) fn layout_grouped(
         for group in groups.values_mut() {
             group.flow = Some(group.flow.unwrap_or(base.flow).vertical());
         }
-        if let Ok(frame) = layout(&base, &groups, None)
+        if let Ok(frame) = layout(&base, &groups, None, limit)
             && frame.width() <= limit
         {
             return Ok(frame);
@@ -501,7 +501,7 @@ pub(super) fn layout_grouped(
             nodes: base.nodes.iter().map(|n| n.wrapped(mid)).collect(),
             links: base.links.iter().map(|e| e.wrapped(mid)).collect(),
         };
-        match layout(&wrapped, &groups, Some(1)) {
+        match layout(&wrapped, &groups, Some(1), limit) {
             Ok(frame) if frame.width() <= limit => {
                 best = Some(frame);
                 lo = mid + 1;
@@ -518,15 +518,24 @@ pub(super) fn layout_grouped(
     best.ok_or_else(|| format!("The {} cannot fit within {limit} columns", graph.kind))
 }
 
-fn layout(graph: &Graph, groups: &Groups, gap: Option<i32>) -> Result<Frame> {
+fn layout(graph: &Graph, groups: &Groups, gap: Option<i32>, limit: usize) -> Result<Frame> {
+    // Lanes spent on keeping links apart can take a drawing past a limit; packed, it may fit.
+    match layout_lanes(graph, groups, gap, false) {
+        Ok(frame) if frame.width() <= limit => Ok(frame),
+        _ => layout_lanes(graph, groups, gap, true),
+    }
+}
+
+fn layout_lanes(graph: &Graph, groups: &Groups, gap: Option<i32>, pack: bool) -> Result<Frame> {
     if !groups.is_empty() {
-        return group::layout_groups(graph, groups, gap);
+        return group::layout_groups(graph, groups, gap, pack);
     }
     let level = Level {
         graph,
         reversed: reverse_back_edges(graph.nodes.len(), &graph.links),
         border: None,
         fixed: HashMap::new(),
+        pack,
     };
     Ok(draw_level(&level, gap)?.frame)
 }
@@ -554,7 +563,7 @@ fn draw_level(level: &Level<'_>, gap_override: Option<i32>) -> Result<Drawn> {
     let mut routes: Vec<Vec<(i32, i32)>> = vec![Vec::new(); hops.len()];
     let mut detours: Vec<i32> = Vec::new();
     for (r, channel) in channels.iter().enumerate() {
-        let (lanes, plans) = route(channel, &hops, &slots, &mut detours);
+        let (lanes, plans) = route(channel, &hops, &slots, &mut detours, level.pack);
         let tight = channel.iter().any(|&h| {
             let (a, b) = hops[h].columns(&slots);
             let link = &graph.links[hop_link[h]];

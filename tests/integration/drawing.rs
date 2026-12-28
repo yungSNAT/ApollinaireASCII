@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 use apollinaire_ascii::canvas::{GradientStyle, bounds};
-use apollinaire_ascii::diagram::{TableRules, flowchart, table, tree};
+use apollinaire_ascii::diagram::{TableRules, flowchart, mermaid_with_max_width, table, tree};
 use apollinaire_ascii::{Canvas, Frame};
 
 fn canvas(text: &str) -> Canvas {
@@ -483,7 +483,7 @@ fn flowcharts_rank_boxes_and_route_links_between_them() {
             "+---+",
         ])
     );
-    // Fanning out and back in: each jog takes the first lane where it clears the others.
+    // Fanning out and back in: each jog takes the first lane where it cuts the fewest links.
     assert_eq!(
         chart("flowchart TD\n  A --> B & C\n  B --> D\n  C --> D"),
         padded(&[
@@ -595,6 +595,66 @@ fn flowcharts_keep_crossing_links_apart() {
     assert_eq!(drawn.matches('v').count(), 9);
     assert!(drawn.contains("-|-"), "{drawn}");
     assert_eq!(chart(k33), drawn);
+    // B -> D would fit in the first lane, but from there it cuts B -> C twice.
+    assert_eq!(
+        chart("flowchart TD\n  A & B --> C & D"),
+        padded(&[
+            "   +-----+  +-----+",
+            "   |  A  |  |  B  |",
+            "   +-+-+-+  +-+-+-+",
+            "     | |      | |  ",
+            "  +--+ +---+  | |  ",
+            "  | +------|--+ |  ",
+            "  | |      | +--+  ",
+            "  v v      v v     ",
+            "+-----+  +-----+   ",
+            "|  C  |  |  D  |   ",
+            "+-----+  +-----+   ",
+        ])
+    );
+    // Bends in one lane keep a gap: the 2 links to D would touch, so the upper takes the next.
+    assert_eq!(
+        chart("graph LR\n  A --> F\n  A --> D\n  A --> D"),
+        padded(&[
+            "         +---+",
+            "+---+ +->| F |",
+            "|   | |  +---+",
+            "|   +-+       ",
+            "|   |    +---+",
+            "| A +--+ |   |",
+            "|   |  +>|   |",
+            "|   +-+  | D |",
+            "|   | +->|   |",
+            "+---+    |   |",
+            "         +---+",
+        ])
+    );
+    // A lane for each crossing saved would take this past 256 rows, so its lanes are packed.
+    let ranks = ["A", "B", "C", "D", "E", "F", "G"].map(|rank| {
+        (1..8)
+            .map(|n| format!("{rank}{n}"))
+            .collect::<Vec<_>>()
+            .join(" & ")
+    });
+    let dense = chart(&format!("flowchart TD\n  {}", ranks.join(" --> ")));
+    assert_eq!(dense.lines().count(), 213);
+    // Across the page lanes are columns, and packed ones may fit a narrower limit as well.
+    let width = |limit| {
+        let across = "flowchart LR\n  A & B --> C & D";
+        mermaid_with_max_width(across, limit).unwrap().width()
+    };
+    assert_eq!((width(15), width(14)), (15, 14));
+    // Links that all meet one box never need to cross, whichever way they run.
+    let names: Vec<String> = (0..40).map(|n| format!("N{n}")).collect();
+    for direction in ["TB", "BT", "LR", "RL"] {
+        for count in 2..=names.len() {
+            let boxes = names[..count].join(" & ");
+            for links in [format!("{boxes} --> Z"), format!("Z --> {boxes}")] {
+                let drawn = chart(&format!("flowchart {direction}\n  {links}"));
+                assert!(!drawn.contains("-|") && !drawn.contains("|-"), "{drawn}");
+            }
+        }
+    }
 }
 
 #[test]
