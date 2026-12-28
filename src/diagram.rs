@@ -1128,28 +1128,38 @@ fn mermaid_lines_with<'a>(
     mut setting: impl FnMut(usize, &[&'a str], &'a str) -> Result<()>,
     mut statement: impl FnMut(usize, &'a str) -> Result<()>,
 ) -> Result<()> {
-    let (mut lines, opened) = front_lines(source, &mut setting)?;
-    let Some((opened, mark)) = opened else {
-        for (number, text) in lines {
-            visit_line(number, text, &mut statement)?;
-        }
-        return Ok(());
-    };
-    for (number, text) in lines.by_ref() {
-        let trimmed = text.trim();
-        if trimmed.starts_with(mark) && trimmed.bytes().all(|b| b == mark.as_bytes()[0]) {
-            for (number, text) in lines {
-                if !text.trim().is_empty() {
-                    return Err(format!("Line {number}: text after the code block"));
-                }
-            }
-            return Ok(());
-        }
+    for line in statement_lines(source, &mut setting)? {
+        let (number, text) = line?;
         visit_line(number, text, &mut statement)?;
     }
-    Err(format!(
-        "The code block opened on line {opened} is not closed"
-    ))
+    Ok(())
+}
+
+/// The lines [`mermaid_lines_with`] reads, ending in an error if their code block does not close
+/// or has text after it.
+fn statement_lines<'a, S: FnMut(usize, &[&'a str], &'a str) -> Result<()>>(
+    source: &'a str,
+    setting: &mut S,
+) -> Result<impl Iterator<Item = Result<Line<'a>>> + use<'a, S>> {
+    let (mut lines, mut block) = front_lines(source, setting)?;
+    Ok(std::iter::from_fn(move || {
+        let Some((opened, mark)) = block else {
+            return lines.next().map(Ok);
+        };
+        let Some((number, text)) = lines.next() else {
+            block = None;
+            return Some(Err(format!(
+                "The code block opened on line {opened} is not closed"
+            )));
+        };
+        let trimmed = text.trim();
+        if !trimmed.starts_with(mark) || trimmed.bytes().any(|b| b != mark.as_bytes()[0]) {
+            return Some(Ok((number, text)));
+        }
+        block = None;
+        let after = lines.find(|(_, text)| !text.trim().is_empty());
+        after.map(|(number, _)| Err(format!("Line {number}: text after the code block")))
+    }))
 }
 
 /// The lines after any front matter, and the line and mark of the code fence they are in, if any.

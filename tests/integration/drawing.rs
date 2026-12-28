@@ -1368,3 +1368,136 @@ fn flowcharts_draw_loops_joined_names_and_links_that_only_place() {
         "A flowchart has at most 4096 links"
     );
 }
+
+#[test]
+fn flowchart_text_goes_on_over_lines_until_it_is_closed() {
+    let drawn = |body: &str| {
+        let source = format!("graph TD\n{body}");
+        rows(flowchart(&source).unwrap_or_else(|error| panic!("{error}\n{source}")))
+    };
+    let rows_of = |count| format!("A[\"{0}\"] & B[\"{0}\"] & C[\"{0}\"]", "x\n".repeat(count));
+    for (over_lines, with_breaks) in [
+        ("A[\"one\n   two\"]", "A[\"one<br>two\"]"),
+        ("A[\"\n one\n\n\ttwo\n\"]", "A[\"one<br><br>two\"]"),
+        (
+            "A[one\n\ttwo\n] --> B((x\ny))",
+            "A[one<br>two] --> B((x<br>y))",
+        ),
+        ("A -->|a\nb| B", "A -->|a<br>b| B"),
+        (
+            "A -- \"a\nb\" --> B -- c\nd --> C",
+            "A -- a<br>b --> B -- c<br>d --> C",
+        ),
+        (
+            "subgraph s [\"one\ntwo\"]\nA\nend",
+            "subgraph s [\"one<br>two\"]\nA\nend",
+        ),
+        (
+            "subgraph \"one\ntwo\"\nA\nend",
+            "subgraph \"one<br>two\"\nA\nend",
+        ),
+        (
+            "A --> B; A -->|t| A --> C[\"x\ny\"] --> D[\"x\ny\"]; D --> E",
+            "A --> B; A -->|t| A --> C[\"x<br>y\"] --> D[\"x<br>y\"]; D --> E",
+        ),
+        ("A[\"x < y\nz\"]", "A[\"x < y<br>z\"]"),
+        // The limit on rows is for each text, once its ends are trimmed.
+        (
+            &rows_of(100),
+            &rows_of(100).replace("x\n\"", "x\"").replace('\n', "<br>"),
+        ),
+        (&format!("A[\"x{}\"]", "\n".repeat(300)), "A[x]"),
+    ] {
+        assert_eq!(drawn(over_lines), drawn(with_breaks), "{over_lines}");
+    }
+    // A Markdown string with no Markdown in it is its text.
+    assert_eq!(drawn("A[\"`one`\"]"), drawn("A[one]"));
+    assert_eq!(
+        drawn("A[\"`\u{c9}t\u{e9} x_1\n    (two)`\"]"),
+        drawn("A[\"Ete x_1<br>(two)\"]")
+    );
+    assert_eq!(
+        drawn("subgraph \"`one`\"\nA\nend"),
+        drawn("subgraph one\nA\nend")
+    );
+    let markdown = "a Markdown string is read only when each line starts with a letter or ( and holds no Markdown";
+    let quotes = "Line 2: the shape at column 2 is not closed, or its text needs double quotes";
+    let long = format!("A[\"{}\"]", "x\n".repeat(258));
+    for (body, error) in [
+        (
+            "A[x\nB --> C",
+            "Line 2: the shape at column 2 is not closed",
+        ),
+        (
+            "A[\"x]\nB[\"y\"]",
+            "Line 2: the shape at column 2 is not closed",
+        ),
+        ("A[\"x\"\n]", "Line 2: the shape at column 2 is not closed"),
+        ("A[x\nB[y]", quotes),
+        ("A[\n\"x\"]", quotes),
+        (
+            "A[\"x\"] --> B[(x)\n]",
+            "Line 2: the shape at column 13 is not closed",
+        ),
+        ("A[\n(x)\n]", quotes),
+        (
+            "A -->|\n\"x\"\n| B",
+            "Line 2: the link text at column 6 is not closed, or its text needs double quotes",
+        ),
+        (
+            "A -- x\n\"y\" --> B",
+            "Line 2: the link text at column 3 is not closed, or its text needs double quotes",
+        ),
+        (
+            "A[\"x\n%% y\nz\"]",
+            "Line 3: a comment is inside the shape opened on line 2",
+        ),
+        (
+            "A[\"x<br\n/>y\"]",
+            "Line 2: a <br> in this text goes on over 2 lines",
+        ),
+        ("A[\"x\ty\nz\"]", "Line 2: text holds a tab"),
+        (
+            "A[\"x\n#x3B;\"]",
+            "Line 2: write #x3B; in decimal; Mermaid draws no hexadecimal code as its character",
+        ),
+        // What follows the text is on the line and column that it is written at.
+        (
+            "A[\"x\ny\"] B",
+            "Line 3: expected a link such as --> at column 5",
+        ),
+        (
+            "A[\"x\ny\"]; B[\"\nz\"]; C[x",
+            "Line 4: the shape at column 7 is not closed",
+        ),
+        (
+            "A <---|x\ny| B",
+            "Line 2: the link at column 3 has an arrowhead at its start only",
+        ),
+        (
+            "A -- \"x\ny\" -- B",
+            "Line 2: the link text at column 3 is not closed",
+        ),
+        ("subgraph s [\"x\ny\"]", "Line 2: the subgraph has no end"),
+        (&long, "Line 2: the text needs more than 256 rows"),
+        (
+            "A[\"x\nstyle a:#b;c\nz\"]",
+            "Line 3: Mermaid's style or classDef rewrite drops the ; in this text; end the line with ;",
+        ),
+    ] {
+        assert_eq!(
+            flowchart(&format!("graph TD\n{body}")).unwrap_err(),
+            error,
+            "{body}"
+        );
+    }
+    for text in [
+        "**x**", "_x_", "x_ y", "x _y", "# x", "- x", "1. x", "x  \ny", "x\n\ny", "x\n- y",
+        "www.x", "a://b", "",
+    ] {
+        let error = flowchart(&format!("graph TD\nA[\"`{text}`\"]")).unwrap_err();
+        assert_eq!(error, format!("Line 2: {markdown}"), "{text}");
+    }
+    let open = flowchart("graph TD\nA[\"`x\"]").unwrap_err();
+    assert_eq!(open, format!("Line 2: {markdown}"));
+}
