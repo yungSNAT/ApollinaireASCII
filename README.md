@@ -56,13 +56,13 @@ Download the archive for your platform from [Releases](https://github.com/yungSN
 From v0.3.0, each archive has a signed build provenance attestation. To confirm an archive was built by this repository's release workflow from its release tag, run:
 
 ```sh
-gh attestation verify apollinaire-v0.14.0-x86_64-unknown-linux-musl.tar.gz \
+gh attestation verify apollinaire-v0.15.0-x86_64-unknown-linux-musl.tar.gz \
   --repo yungSNAT/ApollinaireASCII \
   --signer-workflow yungSNAT/ApollinaireASCII/.github/workflows/release.yml \
-  --source-ref refs/tags/v0.14.0
+  --source-ref refs/tags/v0.15.0
 ```
 
-From v0.4.2, each release also attaches the attestation itself as `apollinaire-<tag>.sigstore.json`. Add `--bundle apollinaire-v0.14.0.sigstore.json` to the command above to check an archive against that file instead of fetching the attestation from GitHub.
+From v0.4.2, each release also attaches the attestation itself as `apollinaire-<tag>.sigstore.json`. Add `--bundle apollinaire-v0.15.0.sigstore.json` to the command above to check an archive against that file instead of fetching the attestation from GitHub.
 
 v0.3.0 was built before the account was renamed, so its attestation names EquityBot, a name this repository no longer holds. The `--source-digest` line pins the commit the v0.3.0 tag points to, so only an archive built from that commit passes:
 
@@ -127,11 +127,11 @@ Jan | ###############............... 10.0
 Feb | ############################## 20.0
 ```
 
-ApollinaireASCII supports 34 Mermaid diagram families in pure Rust across the native CLI, Rust library, MCP server, browser WebAssembly editor and local WASM CLI. Every family emits deterministic printable ASCII (bytes 32 to 126) and supports `--max-width`, `--markdown`, `--best-effort` and `--budget strict` (refusing inputs over 64 KiB or 1,024 statements before layout; [the CLI guide](docs/CLI.md) lists the budgets). Run `apollinaire diagram --capabilities` to inspect the version and accepted keywords as JSON.
+ApollinaireASCII supports 34 Mermaid diagram families in pure Rust across the native CLI, Rust library, MCP server, browser WebAssembly editor and local WASM CLI. Every family emits deterministic printable ASCII (bytes 32 to 126) and supports `--max-width`, `--markdown`, `--best-effort` and `--budget strict` (refusing inputs over 64 KiB or 1,024 statements before layout; [the CLI guide](docs/CLI.md) lists the budgets). Accents, curly quotes, dashes, arrows and emoji in a chart's text are written in ASCII or left out, so `Café → ✅ open` draws as `Cafe -> [ok] open`. Run `apollinaire diagram --capabilities` to inspect the version and accepted keywords as JSON.
 
 | Family | Keywords | ASCII layout engine |
 | --- | --- | --- |
-| `flowchart` | `flowchart`, `graph` | Layered rank and orthogonal routing (`TD`/`TB`/`BT`/`LR`/`RL`) with box-and-arrow joins and node metadata |
+| `flowchart` | `flowchart`, `graph` | Layered rank and orthogonal routing (`TD`/`TB`/`BT`/`LR`/`RL`) with box-and-arrow joins, nested `subgraph` frames and node metadata |
 | `sequence` | `sequenceDiagram` | Participant boxes, vertical lifelines, arrows, notes and framed control blocks (`loop`, `alt`, `opt`, `par`, `critical`, `break`) |
 | `state` | `stateDiagram-v2`, `stateDiagram` | State boxes, `(*)` start/end markers, composite state containers and directed transitions |
 | `class` | `classDiagram` | Compartmented class boxes (stereotypes, fields, methods), multiplicities and UML connectors |
@@ -172,7 +172,7 @@ The library has no browser or CLI dependency when default features are disabled:
 
 ```toml
 [dependencies]
-apollinaire-ascii = { version = "0.14", default-features = false }
+apollinaire-ascii = { version = "0.15", default-features = false }
 ```
 
 ```rust

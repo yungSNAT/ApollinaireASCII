@@ -79,7 +79,7 @@ fn unquoted(text: &str) -> impl Iterator<Item = (usize, char)> {
     std::iter::from_fn(move || {
         loop {
             let (at, ch) = chars.next()?;
-            if ch == '\'' && text[..at].ends_with(char::is_alphanumeric) {
+            if ch == '\'' && super::characters::ends_in_word(&text[..at]) {
                 continue;
             }
             if !matches!(ch, '"' | '\'') {

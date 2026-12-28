@@ -1,0 +1,12 @@
+flowchart TD
+  subgraph one [Links<br>to groups]
+    A --> B
+  end
+  subgraph two [A title wider than its boxes]
+    C
+  end
+  D --> one
+  one --- E
+  one <--> two
+  F --- two
+  G --- two

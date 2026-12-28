@@ -260,7 +260,7 @@ fn state_and_transition_limits_count_every_composite() {
             "stateDiagram-v2\nstate C {{\nA --> B\n}}\n{states}"
         ))
         .unwrap_err(),
-        "Line 1026: a state diagram has at most 1024 states"
+        "Line 1026: a state diagram has at most 1024 states and notes"
     );
     let links = "X --> Y\n".repeat(4096);
     assert_eq!(
@@ -436,11 +436,11 @@ const UNCHANGED: &[(&str, Option<usize>, &[&str])] = &[
             " +--+--+            ",
             "    v               ",
             "+--------+--+       ",
-            "| Active |  | expo..",
-            "+--------+  |       ",
-            "| waitin |  |       ",
-            "| g for  |  |       ",
-            "| incomi |  |       ",
+            "| Active |  | expone",
+            "+--------+  | ntial_",
+            "| waitin |  | backof",
+            "| g for  |  | f_retr",
+            "| incomi |  | y     ",
             "| ng     |  |       ",
             "| networ |  |       ",
             "| k      |  |       ",
@@ -456,7 +456,18 @@ const UNCHANGED: &[(&str, Option<usize>, &[&str])] = &[
     (
         "stateDiagram-v2\n  A --> A : retry_now",
         Some(10),
-        &["+---+--+  ", "| A |  | r", "+---+<-+  "],
+        &[
+            "+---+--+  ",
+            "|   |  | r",
+            "|   |  | e",
+            "|   |  | t",
+            "| A |  | r",
+            "|   |  | y",
+            "|   |  | _",
+            "|   |  | n",
+            "|   |  | o",
+            "+---+<-+ w",
+        ],
     ),
     (
         "stateDiagram-v2\n  direction LR\n  [*] --> Alpha\n  Alpha --> Bravo : go on\n  Bravo --> [*]",
@@ -515,4 +526,15 @@ fn diagrams_without_composite_states_draw_as_before() {
         }
     }
     assert!(changed.is_empty(), "{}", changed.join("\n"));
+}
+
+#[test]
+fn states_too_wide_with_their_loops_are_refused_before_they_are_drawn() {
+    let states: String = (0..24)
+        .map(|i| format!("s{i} : x\ns{i} --> s{i} : a long loop\n"))
+        .collect();
+    assert_eq!(
+        state_diagram(&format!("stateDiagram-v2\n{states}")).unwrap_err(),
+        "The state diagram needs at least 564 columns; the limit is 512"
+    );
 }

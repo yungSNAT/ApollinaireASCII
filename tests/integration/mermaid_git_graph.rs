@@ -358,15 +358,15 @@ fn git_graph_refuses_what_mermaid_refuses_with_the_line() {
 #[test]
 fn git_graph_draws_only_printable_ascii_and_refuses_other_bytes() {
     for source in [
-        "gitGraph\ncommit id: \"caf\u{e9}\"",
-        "gitGraph\nbranch \"f\u{fc}r\"",
+        "gitGraph\ncommit id: \"\u{4e2d}\"",
+        "gitGraph\nbranch \"f\u{42e}r\"",
     ] {
         let error = mermaid(source).unwrap_err();
-        assert!(error.contains("not printable ASCII"), "{error}");
+        assert!(error.contains("cannot be written in ASCII"), "{error}");
     }
     assert_eq!(
-        git_graph("gitGraph\ncommit tag: \"#8364;\"").unwrap_err(),
-        "Line 2: #8364; is not an entity for a printable ASCII character"
+        git_graph("gitGraph\ncommit tag: \"#8734;\"").unwrap_err(),
+        "Line 2: #8734; is not an entity for a printable ASCII character"
     );
     let long = format!(
         "gitGraph\ntitle {}\ncommit id: \"{}\"\nbranch \"{}\"\ncommit",

@@ -60,6 +60,7 @@ pub fn git_graph(source: &str) -> Result<Frame> {
 }
 
 pub(super) fn git_graph_fitted(source: &str, max_width: Option<usize>) -> Result<Frame> {
+    super::characters::named_by_text();
     draw(&parse(source)?, max_width)
 }
 
@@ -308,7 +309,7 @@ impl Reader {
                 "Line {number}: mainBranchName is read from a directive before gitGraph, as a quoted name"
             ));
         }
-        self.branches[0].name = name;
+        self.branches[0].name = super::characters::name(number, &name)?;
         Ok(())
     }
 

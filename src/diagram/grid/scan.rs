@@ -3,7 +3,7 @@
 
 //! Line scanner, directive/comment stripping, cursor and entity decoding shared by grid diagrams.
 
-use super::super::{case_sensitive_accessibility, decode, decode_span};
+use super::super::{case_sensitive_accessibility, characters::ends_in_word, decode, decode_span};
 use crate::Result;
 
 #[derive(Default)]
@@ -106,8 +106,7 @@ fn strip_line_comment(line: &str) -> &str {
                 quote = 0;
             }
         } else if b == b'"'
-            || (b == b'\''
-                && (i == 0 || (!bytes[i - 1].is_ascii_alphanumeric() && bytes[i - 1] != b'_')))
+            || (b == b'\'' && !(line[..i].ends_with('_') || ends_in_word(&line[..i])))
         {
             quote = b;
         } else if b == b'%' && bytes.get(i + 1) == Some(&b'%') {

@@ -47,7 +47,7 @@ fn max_width_fits_all_five_diagram_types_and_refuses_impossible_bounds() {
     assert_ascii(&fit_state);
     assert!(fit_state.width() <= 20, "width={}", fit_state.width());
 
-    // Very narrow width triggers truncate_ascii width <= 2 branch on self-loop.
+    // The text of a self-loop wraps in a very narrow width.
     let tiny_loop = "stateDiagram-v2\n  A --> A : retry_now";
     let fit_tiny = mermaid_with_max_width(tiny_loop, 10).unwrap();
     assert_ascii(&fit_tiny);

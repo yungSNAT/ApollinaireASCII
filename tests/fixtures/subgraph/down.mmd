@@ -1,0 +1,8 @@
+flowchart TD
+  Web --> API
+  subgraph Store
+    API --> Cache
+    API -->|miss| Disk
+  end
+  Disk --> Log
+  Cache --> Log

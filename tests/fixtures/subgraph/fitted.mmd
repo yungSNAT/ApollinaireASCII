@@ -1,0 +1,10 @@
+%% max-width: 44
+flowchart LR
+  subgraph client [Client side]
+    Browser --> Worker[Service worker]
+  end
+  subgraph server [Server side]
+    Gateway --> Accounts & Orders
+  end
+  Worker -->|fetch| Gateway
+  Orders --> Browser

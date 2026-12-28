@@ -1786,7 +1786,7 @@ fn diagram_lays_out_a_mermaid_flowchart_from_a_file_or_stdin() {
     assert_eq!(text(&from_stdin.stdout), expected);
     refused(
         &cli_stdin(&["diagram", "-"], b"graph TD\nsubgraph one\n"),
-        "Line 2: subgraph is not supported",
+        "Line 2: the subgraph has no end",
     );
     // Mermaid's entity codes print as their characters.
     let coded = cli_stdin(&["diagram", "-"], b"graph LR\n  A[a#59;b] -->|#quot;| B\n");

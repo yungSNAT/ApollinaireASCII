@@ -1,8 +1,9 @@
 // Copyright 2026 Ryan Duguid
 // SPDX-License-Identifier: MIT
 
+use crate::mermaid_support::rows;
 use apollinaire_ascii::canvas::{GradientStyle, bounds};
-use apollinaire_ascii::diagram::{TableRules, flowchart, table, tree};
+use apollinaire_ascii::diagram::{TableRules, flowchart, mermaid_with_max_width, table, tree};
 use apollinaire_ascii::{Canvas, Frame};
 
 fn canvas(text: &str) -> Canvas {
@@ -483,7 +484,7 @@ fn flowcharts_rank_boxes_and_route_links_between_them() {
             "+---+",
         ])
     );
-    // Fanning out and back in: each jog takes the first lane where it clears the others.
+    // Fanning out and back in: each jog takes the first lane where it cuts the fewest links.
     assert_eq!(
         chart("flowchart TD\n  A --> B & C\n  B --> D\n  C --> D"),
         padded(&[
@@ -595,6 +596,66 @@ fn flowcharts_keep_crossing_links_apart() {
     assert_eq!(drawn.matches('v').count(), 9);
     assert!(drawn.contains("-|-"), "{drawn}");
     assert_eq!(chart(k33), drawn);
+    // B -> D would fit in the first lane, but from there it cuts B -> C twice.
+    assert_eq!(
+        chart("flowchart TD\n  A & B --> C & D"),
+        padded(&[
+            "   +-----+  +-----+",
+            "   |  A  |  |  B  |",
+            "   +-+-+-+  +-+-+-+",
+            "     | |      | |  ",
+            "  +--+ +---+  | |  ",
+            "  | +------|--+ |  ",
+            "  | |      | +--+  ",
+            "  v v      v v     ",
+            "+-----+  +-----+   ",
+            "|  C  |  |  D  |   ",
+            "+-----+  +-----+   ",
+        ])
+    );
+    // Bends in one lane keep a gap: the 2 links to D would touch, so the upper takes the next.
+    assert_eq!(
+        chart("graph LR\n  A --> F\n  A --> D\n  A --> D"),
+        padded(&[
+            "         +---+",
+            "+---+ +->| F |",
+            "|   | |  +---+",
+            "|   +-+       ",
+            "|   |    +---+",
+            "| A +--+ |   |",
+            "|   |  +>|   |",
+            "|   +-+  | D |",
+            "|   | +->|   |",
+            "+---+    |   |",
+            "         +---+",
+        ])
+    );
+    // A lane for each crossing saved would take this past 256 rows, so its lanes are packed.
+    let ranks = ["A", "B", "C", "D", "E", "F", "G"].map(|rank| {
+        (1..8)
+            .map(|n| format!("{rank}{n}"))
+            .collect::<Vec<_>>()
+            .join(" & ")
+    });
+    let dense = chart(&format!("flowchart TD\n  {}", ranks.join(" --> ")));
+    assert_eq!(dense.lines().count(), 213);
+    // Across the page lanes are columns, and packed ones may fit a narrower limit as well.
+    let width = |limit| {
+        let across = "flowchart LR\n  A & B --> C & D";
+        mermaid_with_max_width(across, limit).unwrap().width()
+    };
+    assert_eq!((width(15), width(14)), (15, 14));
+    // Links that all meet one box never need to cross, whichever way they run.
+    let names: Vec<String> = (0..40).map(|n| format!("N{n}")).collect();
+    for direction in ["TB", "BT", "LR", "RL"] {
+        for count in 2..=names.len() {
+            let boxes = names[..count].join(" & ");
+            for links in [format!("{boxes} --> Z"), format!("Z --> {boxes}")] {
+                let drawn = chart(&format!("flowchart {direction}\n  {links}"));
+                assert!(!drawn.contains("-|") && !drawn.contains("|-"), "{drawn}");
+            }
+        }
+    }
 }
 
 #[test]
@@ -742,7 +803,7 @@ fn flowchart_text_reads_mermaid_entity_codes() {
         );
     }
     // A code for a character outside printable ASCII, or an unknown name, is refused.
-    for code in ["#9829;", "#infin;", "#0;", "#127;", "#heart;"] {
+    for code in ["#8734;", "#infin;", "#0;", "#127;", "#heart;"] {
         for source in [
             format!("graph TD\nA[{code}] --> B"),
             format!("graph TD\nA -->|{code}| B"),
@@ -876,22 +937,13 @@ fn flowcharts_refuse_what_they_cannot_draw_with_its_line() {
         ),
         (
             "graph TD\nA --> caf\u{e9}",
-            "Line 2: byte 10 is 0xc3, not printable ASCII",
+            "Line 2: a node is named with ASCII letters, digits and _; other letters go in its text",
         ),
         ("graph TD\nA[a\tb] --> B", "Line 2: text holds a tab"),
-        (
-            "graph TD\nsubgraph one",
-            "Line 2: subgraph is not supported",
-        ),
-        ("graph TD\nend", "Line 2: end is not supported"),
         ("graph TD\nclick A go", "Line 2: click is not supported"),
         (
             "graph TD\ndirection LR",
             "Line 2: direction is not supported",
-        ),
-        (
-            "graph TD\nA --> A",
-            "Line 2: a link from a node to itself is not drawn",
         ),
         (
             "graph TD\nA[x",
@@ -1214,5 +1266,105 @@ EOC
     assert_eq!(
         cowsay("Hoo", 40, BorderStyle::Plain, &huge).unwrap_err(),
         "The cow file exceeds the 16 MiB input limit"
+    );
+}
+
+#[test]
+fn flowcharts_draw_loops_joined_names_and_links_that_only_place() {
+    let drawn = |source: &str| rows(flowchart(source).unwrap());
+    assert_eq!(
+        drawn("graph TD\nA -->|again| A -->|more| A"),
+        ["+---+--+", "| A |  | again, more", "+---+<-+"]
+    );
+    for name in ["A-B", "a.b", "a/b", "back-end", "ending-1.2", "default-x"] {
+        let plain = drawn(&format!("graph TD\nX[{name}]-->Y\nX --- Z"));
+        let joined = format!("graph TD\n{name}-->Y\n{name}---Z");
+        assert_eq!(drawn(&joined), plain, "{joined}");
+    }
+    for (source, error) in [
+        (
+            "graph TD\n-A --> B",
+            "Line 2: expected a node name at column 1",
+        ),
+        (
+            "graph TD\nA---oB",
+            "Line 2: circle and cross link ends are not drawn",
+        ),
+        (
+            "graph TD\nA -- text --oB",
+            "Line 2: circle and cross link ends are not drawn",
+        ),
+        (
+            "graph TD\nA == text ===x B",
+            "Line 2: circle and cross link ends are not drawn",
+        ),
+        (
+            "graph TD\nA -. text .-oB",
+            "Line 2: circle and cross link ends are not drawn",
+        ),
+        (
+            "graph TD\nA --> end",
+            "Line 2: Mermaid reads the end in end as a word of its own; name the node another way",
+        ),
+        (
+            "graph TD\nA --> 1class-x",
+            "Line 2: Mermaid reads the class in 1class-x as a word of its own; name the node another way",
+        ),
+        (
+            "graph TD\nend-user --> A",
+            "Line 2: Mermaid reads the end in end-user as a word of its own; name the node another way",
+        ),
+        (
+            "graph TD\nA --- A",
+            "Line 2: a link from a node to itself is drawn only as -->",
+        ),
+        (
+            "graph TD\nA <--> A",
+            "Line 2: a link from a node to itself is drawn only as -->",
+        ),
+        (
+            "graph TD\nA --> A\nA -->|x| A",
+            "Line 3: links from a node to itself are drawn as 1, so each needs text",
+        ),
+        (
+            "graph TD\nA -->|x| A\nA --> A",
+            "Line 3: links from a node to itself are drawn as 1, so each needs text",
+        ),
+    ] {
+        assert_eq!(flowchart(source).unwrap_err(), error, "{source}");
+    }
+    // A joiner that no letter or digit follows is not in the name.
+    assert_eq!(drawn("graph TD\nA-.->B"), drawn("graph TD\nA --> B"));
+    assert_eq!(
+        flowchart("graph TD\nA. --> B").unwrap_err(),
+        "Line 2: expected a link such as --> at column 2"
+    );
+    // A link that only places a node takes no port and no row, and may cross a frame.
+    let place = drawn("graph TD\nA ~~~ B\nB ~~~ B");
+    assert_eq!(
+        place,
+        ["+---+", "| A |", "+---+", "", "+---+", "| B |", "+---+"]
+    );
+    let apart = drawn("graph TD\nA~~~~B\nA --> C");
+    // An `o` after 2 dashes and before a letter starts a link's text.
+    assert_eq!(
+        drawn("graph TD\nA --on it--> B"),
+        drawn("graph TD\nA -- on it --> B")
+    );
+    let heights =
+        ["---", "----", "-----"].map(|link| drawn(&format!("graph TD\nA -- x {link} B")).len());
+    assert_eq!(heights, [9, 11, 13]);
+    let heights =
+        ["A~~~B", "A~~~~B", "A~~~~~B"].map(|link| drawn(&format!("graph TD\n{link}")).len());
+    assert_eq!(heights, [7, 9, 11]);
+    assert_eq!(apart[..3], ["  +---+", "  | A |", "  +-+-+"]);
+    let row = |text: &str| apart.iter().position(|row| row.contains(text));
+    assert!(row("| B |") > row("| C |"));
+    let framed = drawn("graph TD\nsubgraph s\nA\nend\nA ~~~ B").concat();
+    assert_eq!(framed.matches('+').count(), 12, "{framed}");
+    let links = "A --> A\n".repeat(4097);
+    assert_eq!(
+        flowchart(&format!("graph TD\n{links}")).unwrap_err(),
+        "A flowchart has at most 4096 links"
     );
 }
