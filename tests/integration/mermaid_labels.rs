@@ -255,8 +255,8 @@ fn special_characters_and_entities_decode_consistently_across_labels() {
             "Line 2: remove #55296;, which names no character (Mermaid draws U+FFFD)",
         ),
         (
-            "flowchart TD\n  A -->|\"#9829;\"| B",
-            "Line 2: #9829; is not an entity for a printable ASCII character",
+            "flowchart TD\n  A -->|\"#8734;\"| B",
+            "Line 2: #8734; is not an entity for a printable ASCII character",
         ),
         (
             "flowchart TD\n  A -- \"#heart;\" --> B",

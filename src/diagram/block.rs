@@ -225,9 +225,10 @@ impl Builder {
         self.count_item(number)?;
         let idx = self.nodes.len();
         let id = parsed.id;
-        self.by_id.insert(id.clone(), idx);
+        let named = super::characters::name(number, &id);
+        self.by_id.insert(id, idx);
         self.nodes.push(NodeData {
-            label: parsed.label.unwrap_or(id),
+            label: parsed.label.map_or(named, Ok)?,
             explicit_label: parsed.explicit_label,
             container: false,
             span: parsed.span,

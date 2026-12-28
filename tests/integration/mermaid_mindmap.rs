@@ -192,12 +192,12 @@ fn mindmap_refuses_what_it_cannot_draw_with_the_line() {
             "Line 2: Markdown strings are not supported",
         ),
         (
-            "mindmap\n  Caf\u{e9}",
-            "Line 2: byte 6 is 0xc3, not printable ASCII",
+            "mindmap\n  Caf\u{42d}",
+            "Line 2: \u{42d} (U+042D) cannot be written in ASCII",
         ),
         (
-            "mindmap\n  A[#9786;]",
-            "Line 2: #9786; is not an entity for a printable ASCII character",
+            "mindmap\n  A[#8734;]",
+            "Line 2: #8734; is not an entity for a printable ASCII character",
         ),
     ] {
         assert_eq!(mindmap(source).unwrap_err(), error, "{source:?}");

@@ -126,7 +126,7 @@ pub fn validate_font(contents: &str) -> Result<()> {
 
 /// The ASCII that punctuation phones and word processors type stands for: curly quotes, dashes,
 /// the ellipsis and the no-break space.
-fn typed(character: char) -> Option<&'static str> {
+pub(crate) fn typed(character: char) -> Option<&'static str> {
     Some(match character {
         '\u{2018}' | '\u{2019}' => "'",
         '\u{201c}' | '\u{201d}' => "\"",

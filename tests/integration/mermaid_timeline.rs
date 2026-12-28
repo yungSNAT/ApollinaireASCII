@@ -306,13 +306,13 @@ fn timeline_refuses_what_it_cannot_draw_with_the_line() {
 
 #[test]
 fn timeline_draws_only_printable_ascii_and_refuses_other_bytes() {
-    for source in ["timeline\n2002 : caf\u{e9}", "timeline\n\u{e9}t\u{e9} : x"] {
+    for source in ["timeline\n2002 : \u{4e2d}", "timeline\n\u{42e} : x"] {
         let error = mermaid(source).unwrap_err();
-        assert!(error.contains("not printable ASCII"), "{error}");
+        assert!(error.contains("cannot be written in ASCII"), "{error}");
     }
     assert_eq!(
-        timeline("timeline\n2002 : #8364;").unwrap_err(),
-        "Line 2: #8364; is not an entity for a printable ASCII character"
+        timeline("timeline\n2002 : #8734;").unwrap_err(),
+        "Line 2: #8734; is not an entity for a printable ASCII character"
     );
     let long = format!(
         "timeline\ntitle {}\nsection {}\n{} : {}",

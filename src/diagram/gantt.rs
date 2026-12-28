@@ -574,7 +574,9 @@ impl Reader {
             }
             "title" => self.title = Some(decode(number, rest)?),
             "dateformat" => self.date_format = (number, rest.to_owned()),
-            "axisformat" => self.axis_format = (number, rest.to_owned()),
+            "axisformat" => {
+                self.axis_format = (number, super::characters::name(number, rest)?);
+            }
             "excludes" => self.excludes.extend(tokens()),
             "includes" => self.includes.extend(tokens()),
             "inclusiveenddates" => self.inclusive_end = true,

@@ -802,7 +802,7 @@ fn flowchart_text_reads_mermaid_entity_codes() {
         );
     }
     // A code for a character outside printable ASCII, or an unknown name, is refused.
-    for code in ["#9829;", "#infin;", "#0;", "#127;", "#heart;"] {
+    for code in ["#8734;", "#infin;", "#0;", "#127;", "#heart;"] {
         for source in [
             format!("graph TD\nA[{code}] --> B"),
             format!("graph TD\nA -->|{code}| B"),
@@ -936,7 +936,7 @@ fn flowcharts_refuse_what_they_cannot_draw_with_its_line() {
         ),
         (
             "graph TD\nA --> caf\u{e9}",
-            "Line 2: byte 10 is 0xc3, not printable ASCII",
+            "Line 2: a node is named with ASCII letters, digits and _; other letters go in its text",
         ),
         ("graph TD\nA[a\tb] --> B", "Line 2: text holds a tab"),
         ("graph TD\nclick A go", "Line 2: click is not supported"),

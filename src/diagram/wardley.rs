@@ -37,6 +37,7 @@ pub fn wardley(source: &str) -> Result<Frame> {
 }
 
 pub(super) fn wardley_fitted(source: &str, max_width: Option<usize>) -> Result<Frame> {
+    super::characters::named_by_text();
     let mut reader = Reader::new();
     let headers = &["wardley-beta", "wardley"];
     // A component named "title index" can be linked before its declaration.
@@ -337,6 +338,7 @@ fn component_tags(number: usize, suffix: &str) -> Result<&str> {
             tag,
             "(build)" | "(buy)" | "(market)" | "(outsource)" | "(inertia)"
         ) {
+            let tag = super::characters::restored(tag);
             return Err(format!("Line {number}: invalid component suffix {tag:?}"));
         }
     }

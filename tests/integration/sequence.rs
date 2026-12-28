@@ -334,8 +334,8 @@ fn unsupported_or_malformed_statements_are_refused_with_their_line() {
             "Line 2: a participant is named with ASCII letters, digits and _, not 'John Doe'",
         ),
         (
-            "sequenceDiagram\n A->>B: caf\u{e9}",
-            "Line 2: byte 12 is 0xc3, not printable ASCII",
+            "sequenceDiagram\n A->>B: caf\u{42d}",
+            "Line 2: \u{42d} (U+042D) cannot be written in ASCII",
         ),
     ] {
         assert_eq!(refused(source), error, "{source:?}");
@@ -510,7 +510,7 @@ fn entities_are_text_and_as_reads_in_any_case() {
         refused("sequenceDiagram\n  A->>B: #55296;"),
         "Line 2: remove #55296;, which names no character (Mermaid draws U+FFFD)"
     );
-    for entity in ["#9829;", "#heart;", "#x;"] {
+    for entity in ["#8734;", "#heart;", "#x;"] {
         assert_eq!(
             refused(&format!("sequenceDiagram\n  A->>B: {entity}")),
             format!("Line 2: {entity} is not an entity for a printable ASCII character")
@@ -537,8 +537,11 @@ fn mermaid_reads_the_diagram_type_from_the_first_statement() {
             "unknownDiagram",
             "Line 1: a Mermaid diagram starts with flowchart, graph, sequenceDiagram, stateDiagram-v2, classDiagram, erDiagram, gantt, pie, gitGraph, timeline, journey, mindmap, block, architecture-beta, quadrantChart, xychart-beta, kanban, treemap-beta, packet-beta, treeView-beta, sankey-beta, info, radar-beta, requirementDiagram, ishikawa-beta, venn-beta, cynefin-beta, wardley-beta, C4Context, usecase-beta, eventmodeling, swimlane-beta, agentflow, railroad-beta or zenuml",
         ),
-        // A bad byte or fence is reported before the type, with its line.
-        ("caf\u{e9}", "Line 1: byte 4 is 0xc3, not printable ASCII"),
+        // A bad character or fence is reported before the type, with its line.
+        (
+            "caf\u{42d}",
+            "Line 1: \u{42d} (U+042D) cannot be written in ASCII",
+        ),
         ("```rust\n```", "Line 1: only a mermaid code block is read"),
         (
             "```mermaid",

@@ -80,6 +80,7 @@ fn strip_suffixes(text: &str) -> (&str, Option<String>) {
 fn identifier(number: usize, raw: &str) -> Result<String> {
     let id = raw.trim();
     if !id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
+        let id = super::characters::restored(id);
         return Err(format!("Line {number}: invalid usecase identifier {id:?}"));
     }
     Ok(id.to_owned())

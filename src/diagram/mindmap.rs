@@ -26,8 +26,7 @@ const CLOSES: &[&str] = &["))", ")", "]", "}}", "(-", "-)", "((", "("];
 ///   double-quoted, may use entity codes such as `#59;`, and breaks at `<br>`, `<br/>` or `</br>`.
 /// - `::icon(..)` and `:::class` lines are skipped: the output has no icons or colour.
 ///
-/// Markdown strings and any other syntax are refused with their line number, as is a byte
-/// outside printable ASCII.
+/// Markdown strings and any other syntax are refused with their line number.
 ///
 /// ```
 /// use apollinaire_ascii::diagram::mindmap;

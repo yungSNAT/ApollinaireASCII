@@ -14,18 +14,18 @@ fn refused(args: &[&str], source: &str) -> String {
     String::from_utf8(output.stderr).unwrap()
 }
 
-/// A header, then `count` numbered statements, then a control byte every parser refuses.
+/// A header, then `count` numbered statements, then a mark both parsers refuse.
 fn statements(header: &str, statement: &str, count: usize) -> String {
     let mut source = header.to_owned();
     for n in 0..count {
         source += &format!("\n  {statement}{n}");
     }
-    source + "\n\u{1}"
+    source + "\n?"
 }
 
 #[test]
 fn text_over_the_byte_budget_is_refused_unparsed() {
-    // A control byte on line 1 is the first thing a parser refuses; the size is refused first,
+    // A control byte is refused before a parser reads the text; the size is refused first,
     // with or without --best-effort, which refuses text over the budget rather than trimming it.
     let over = "\u{1}".repeat(Budget::STRICT.max_bytes + 1);
     let error = "The diagram is 65537 bytes, over the budget of 65536 bytes";
@@ -36,7 +36,7 @@ fn text_over_the_byte_budget_is_refused_unparsed() {
     ] {
         assert_eq!(refused(args, &over), format!("apollinaire: {error}\n"));
     }
-    assert!(refused(&["diagram", "--budget", "strict", "-"], "\u{1}").contains("0x01"));
+    assert!(refused(&["diagram", "--budget", "strict", "-"], "\u{1}").contains("U+0001"));
     // Each limit is the most the budget takes.
     let small = Budget {
         max_bytes: 9,
@@ -55,7 +55,7 @@ fn text_over_the_byte_budget_is_refused_unparsed() {
 
 #[test]
 fn block_and_architecture_stop_at_the_statement_budget() {
-    // Reading on would reach the control byte on the line after the last statement.
+    // Reading on would reach the mark on the line after the last statement.
     let error = "apollinaire: Line 1025: statement 1025 is over the budget of 1024 statements\n";
     for source in [
         statements("block-beta", "b", 1024),

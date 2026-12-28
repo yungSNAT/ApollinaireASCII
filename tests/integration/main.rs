@@ -29,6 +29,7 @@ mod layers;
 mod lettering;
 mod mermaid_architecture;
 mod mermaid_block;
+mod mermaid_characters;
 mod mermaid_diagrams;
 mod mermaid_front_matter;
 mod mermaid_gantt;

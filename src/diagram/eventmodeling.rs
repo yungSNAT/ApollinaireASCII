@@ -10,7 +10,7 @@ use super::graph::{
     BoxNode, Edge, EndMark, Flow, Graph, MAX_NODES, count_entry, count_link, layout_fitted,
 };
 use super::lane_syntax::find_data_end;
-use super::{clean_quoted, strip_inline_comment};
+use super::{characters, clean_quoted, strip_inline_comment};
 use crate::{Frame, Result};
 
 /// Draw a Mermaid Event Modeling diagram (`eventmodeling`) in printable ASCII.
@@ -275,8 +275,9 @@ impl Reader {
             ));
         }
         let refs = extract_relations(number, &without_ref)?;
-        let lane = match entity.split_once('.') {
-            Some((ns, _)) => format!("{ns}: {base_lane}"),
+        let unquoted = entity_raw.trim_matches(['"', '\'']);
+        let lane = match characters::syntax(unquoted, &entity).split_once('.') {
+            Some((ns, _)) => format!("{}: {base_lane}", characters::name(number, ns)?),
             None => base_lane.to_string(),
         };
         self.ids.insert(id.to_string(), self.frames.len());
@@ -345,7 +346,8 @@ fn build_box(
             }
             sections.push(fields.clone());
         } else {
-            sections.push(vec![format!("data: {ref_name}")]);
+            let name = characters::name(frame.line, ref_name)?;
+            sections.push(vec![format!("data: {name}")]);
         }
     }
     Ok(BoxNode {

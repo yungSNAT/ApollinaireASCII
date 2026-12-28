@@ -300,9 +300,10 @@ impl Reader {
     fn add_member(&mut self, number: usize, class_id: usize, raw: &str) -> Result<()> {
         count_entry(&mut self.entries, number, "a class diagram", "members")?;
         let member = decode(number, raw.trim())?;
-        if member.starts_with("<<") && member.ends_with(">>") {
+        let syntax = super::characters::syntax(raw.trim(), &member);
+        if syntax.starts_with("<<") && syntax.ends_with(">>") {
             self.classes[class_id].stereotypes.push(member);
-        } else if is_method(&member) {
+        } else if is_method(syntax) {
             self.classes[class_id].methods.push(member);
         } else {
             self.classes[class_id].fields.push(member);
@@ -389,6 +390,7 @@ impl Reader {
             None => String::new(),
         };
         let edge_text = compose_edge_label(op.tag, card_left, card_right, &label);
+        let edge_text = super::characters::name(number, &edge_text)?;
         if from == to {
             count_entry(&mut self.entries, number, "a class diagram", "members")?;
             let mut node = BoxNode {
