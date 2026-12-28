@@ -37,6 +37,8 @@ pub(super) struct Level<'a> {
     pub(super) border: Option<Border>,
     /// Where links meet a group's box, by box and link; other links are spread along a side.
     pub(super) fixed: HashMap<(usize, usize), i32>,
+    /// Whether links take the first lane with room, not the one that keeps them apart.
+    pub(super) pack: bool,
 }
 
 /// The side of `item` that `ports` links meet. A group is drawn with room for its own.

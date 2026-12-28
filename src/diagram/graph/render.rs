@@ -7,7 +7,7 @@ use super::group::{Border, title_size};
 use super::rank::Level;
 use super::{BoxNode, EndMark, Flow, Hop, Kind, Slot};
 use crate::{Canvas, Frame, Result};
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 pub(super) struct RenderInput<'a> {
     pub(super) level: &'a Level<'a>,
@@ -406,6 +406,7 @@ pub(super) fn route(
     hops: &[Hop],
     slots: &[Slot],
     detours: &mut Vec<i32>,
+    pack: bool,
 ) -> (i32, Plans) {
     let mut jogs: Vec<usize> = channel
         .iter()
@@ -429,33 +430,27 @@ pub(super) fn route(
     struct Item {
         hop: usize,
         last: bool,
+        /// The column it comes down to its lane in, and the one it goes on down from.
+        ends: (i32, i32),
         low: i32,
         high: i32,
     }
+    let item = |hop, last, from: i32, to: i32| Item {
+        hop,
+        last,
+        ends: (from, to),
+        low: from.min(to),
+        high: from.max(to),
+    };
     let mut items: Vec<Item> = Vec::new();
     for &h in &jogs {
         let (a, b) = hops[h].columns(slots);
         match detour.get(&h) {
             Some(&m) => {
-                items.push(Item {
-                    hop: h,
-                    last: false,
-                    low: a.min(m),
-                    high: a.max(m),
-                });
-                items.push(Item {
-                    hop: h,
-                    last: true,
-                    low: m.min(b),
-                    high: m.max(b),
-                });
+                items.push(item(h, false, a, m));
+                items.push(item(h, true, m, b));
             }
-            None => items.push(Item {
-                hop: h,
-                last: false,
-                low: a.min(b),
-                high: a.max(b),
-            }),
+            None => items.push(item(h, false, a, b)),
         }
     }
     let entering = |h: usize| {
@@ -465,36 +460,53 @@ pub(super) fn route(
     };
     let leaving = |h: usize| items.iter().position(|i| i.hop == h && !i.last);
     let mut after: Vec<Option<usize>> = vec![None; items.len()];
-    let mut before = vec![false; items.len()];
+    let mut ready: BTreeSet<usize> = (0..items.len()).collect();
     for (index, item) in items.iter().enumerate() {
         if leaving(item.hop) == Some(index)
             && let Some(follow) = next(item.hop).and_then(entering)
         {
             after[index] = Some(follow);
-            before[follow] = true;
+            ready.remove(&follow);
         }
     }
-    let mut lanes: Vec<Vec<(i32, i32)>> = Vec::new();
+    // How often one item, in a lane above another's, and that other cut through each other.
+    let cuts = |upper: &Item, lower: &Item| {
+        [(upper.ends.1, lower), (lower.ends.0, upper)]
+            .iter()
+            .filter(|(x, run)| (run.low..run.high).contains(x))
+            .count()
+    };
+    let mut lanes: Vec<Vec<&Item>> = Vec::new();
     let mut lane = vec![0i32; items.len()];
-    for head in (0..items.len()).filter(|i| !before[*i]) {
-        let mut item = Some(head);
-        let mut least = 0;
-        while let Some(index) = item {
-            let (low, high) = (items[index].low, items[index].high);
-            let fit = (least..)
-                .find(|&l| {
-                    lanes.get(l as usize).is_none_or(|taken| {
-                        taken.iter().all(|&(lo, hi)| high + 1 < lo || hi + 1 < low)
-                    })
-                })
-                .unwrap_or(least);
-            if lanes.len() <= fit as usize {
-                lanes.resize(fit as usize + 1, Vec::new());
+    // In order, each after the item that has to be above it: in its turn or, packed, at once.
+    let mut following = None;
+    while let Some(index) = following.take().or_else(|| ready.pop_first()) {
+        let this = &items[index];
+        // The first lane with room or, unless they are to be packed, the first of those where the
+        // links cut through each other least. A new lane has room.
+        lanes.push(Vec::new());
+        let mut cut: usize = lanes.iter().flatten().map(|run| cuts(this, run)).sum();
+        let (mut fit, mut fewest) = (0, usize::MAX);
+        for (l, runs) in (0..).zip(&lanes) {
+            cut -= runs.iter().map(|run| cuts(this, run)).sum::<usize>();
+            let cost = if pack { 0 } else { cut };
+            let clear = |run: &&Item| this.high + 1 < run.low || run.high + 1 < this.low;
+            if l >= lane[index] && cost < fewest && runs.iter().all(clear) {
+                (fit, fewest) = (l, cost);
             }
-            lanes[fit as usize].push((low, high));
-            lane[index] = fit;
-            least = fit + 1;
-            item = after[index];
+            cut += runs.iter().map(|run| cuts(run, this)).sum::<usize>();
+        }
+        lanes[fit as usize].push(this);
+        lanes.pop_if(|last| last.is_empty());
+        lane[index] = fit;
+        if let Some(follow) = after[index] {
+            // The 2 meet in a column, so neither has room in the other's lane.
+            lane[follow] = fit;
+            if pack {
+                following = Some(follow);
+            } else {
+                ready.insert(follow);
+            }
         }
     }
     let plans = jogs

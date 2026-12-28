@@ -77,10 +77,16 @@ struct Nest<'a> {
     /// Where the last round brought each link to a group's port from.
     origins: HashMap<(usize, usize), i32>,
     gap: Option<i32>,
+    pack: bool,
 }
 
 /// `graph` with each group in `groups` drawn as a frame round its members.
-pub(super) fn layout_groups(graph: &Graph, groups: &Groups, gap: Option<i32>) -> Result<Frame> {
+pub(super) fn layout_groups(
+    graph: &Graph,
+    groups: &Groups,
+    gap: Option<i32>,
+    pack: bool,
+) -> Result<Frame> {
     let mut home = vec![None; graph.nodes.len()];
     for (&group, item) in groups {
         for &member in &item.members {
@@ -95,6 +101,7 @@ pub(super) fn layout_groups(graph: &Graph, groups: &Groups, gap: Option<i32>) ->
         inward: HashMap::new(),
         origins: HashMap::new(),
         gap,
+        pack,
     };
     for (index, link) in graph.links.iter().enumerate() {
         let (from, to) = (nest.path(link.from), nest.path(link.to));
@@ -265,6 +272,7 @@ impl Nest<'_> {
                     least,
                 }),
                 fixed,
+                pack: self.pack,
             },
             self.gap,
         )?;
