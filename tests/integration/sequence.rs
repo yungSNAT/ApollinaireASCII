@@ -3,7 +3,7 @@
 
 //! Mermaid sequence diagrams: participants, messages, notes, blocks and the limits.
 
-use apollinaire_ascii::diagram::{mermaid, sequence};
+use apollinaire_ascii::diagram::{mermaid, mermaid_with_max_width, sequence};
 
 fn drawn(source: &str) -> String {
     sequence(source).unwrap().text()
@@ -315,7 +315,7 @@ fn unsupported_or_malformed_statements_are_refused_with_their_line() {
         ),
         (
             "sequenceDiagram\n A-|/B: x",
-            "Line 2: the arrow in 'A-|/B: x' is not one this reads",
+            "Line 2: 'A-|/B: x' is not a statement this reads",
         ),
         (
             "sequenceDiagram\n Note A",
@@ -327,11 +327,71 @@ fn unsupported_or_malformed_statements_are_refused_with_their_line() {
         ),
         (
             "sequenceDiagram\n Note right of A,B: x",
-            "Line 2: a participant is named with ASCII letters, digits and _, not 'A,B'",
+            "Line 2: a participant's name holds none of < > : , ; @ + () and starts with none of / \\ ( ) #, unlike 'A,B'",
         ),
         (
-            "sequenceDiagram\n participant John Doe",
-            "Line 2: a participant is named with ASCII letters, digits and _, not 'John Doe'",
+            "sequenceDiagram\n A->>(B): x",
+            "Line 2: a participant's name holds none of < > : , ; @ + () and starts with none of / \\ ( ) #, unlike '(B)'",
+        ),
+        (
+            "sequenceDiagram\n participant",
+            "Line 2: a participant's name holds none of < > : , ; @ + () and starts with none of / \\ ( ) #, unlike ''",
+        ),
+        (
+            "sequenceDiagram\n A()->>B: x",
+            "Line 2: a participant's name holds none of < > : , ; @ + () and starts with none of / \\ ( ) #, unlike 'A()'",
+        ),
+        (
+            "sequenceDiagram\n par a\n and-gate->>B: x",
+            "Line 3: Mermaid reads the and in 'and-gate' as a word of its own; name the participant another way",
+        ),
+        (
+            "sequenceDiagram\n #A->>C: gone",
+            "Line 2: a participant's name holds none of < > : , ; @ + () and starts with none of / \\ ( ) #, unlike '#A'",
+        ),
+        (
+            "sequenceDiagram\n alt a\n else->>B: x",
+            "Line 3: Mermaid reads else as the start of a new part of a block; name the participant another way",
+        ),
+        (
+            "sequenceDiagram\n A->>proxy-Xds: x",
+            "Line 2: Mermaid reads the -x in 'proxy-Xds' as part of an arrow; name the participant another way",
+        ),
+        (
+            "sequenceDiagram\n A->>b--c: x",
+            "Line 2: Mermaid reads the -- in 'b--c' as part of an arrow; name the participant another way",
+        ),
+        (
+            "sequenceDiagram\n A->>b-)c: x",
+            "Line 2: Mermaid reads the -) in 'b-)c' as part of an arrow; name the participant another way",
+        ),
+        (
+            "sequenceDiagram\n A->>B-: x",
+            "Line 2: Mermaid reads the - in 'B-' as part of an arrow; name the participant another way",
+        ),
+        (
+            "sequenceDiagram\n participant -A",
+            "Line 2: Mermaid reads the - in '-A' as part of an arrow; name the participant another way",
+        ),
+        (
+            "sequenceDiagram\n participant Alice as",
+            "Line 2: as needs text for Alice after it",
+        ),
+        (
+            "sequenceDiagram\n A->>End User: x",
+            "Line 2: Mermaid reads the End in 'End User' as a word of its own; name the participant another way",
+        ),
+        (
+            "sequenceDiagram\n A->>loop-x: x",
+            "Line 2: Mermaid reads the loop in 'loop-x' as a word of its own; name the participant another way",
+        ),
+        (
+            "sequenceDiagram\n A->>Link Service: x",
+            "Line 2: Mermaid reads the Link in 'Link Service' as a word of its own; name the participant another way",
+        ),
+        (
+            "sequenceDiagram\n title",
+            "Line 2: 'title' is not a statement this reads",
         ),
         (
             "sequenceDiagram\n A->>B: caf\u{42d}",
@@ -624,4 +684,56 @@ fn text_breaks_at_br_tags() {
         refused(&format!("sequenceDiagram\n  A->>B: {}", "<br>".repeat(257))),
         "Line 2: the text needs more than 256 rows"
     );
+}
+
+#[test]
+fn participant_names_may_hold_spaces_and_punctuation() {
+    let short = "sequenceDiagram\nparticipant A as NAME\nA->>B: x\nactivate A\nNote over A,B: y";
+    for name in [
+        "John Doe",
+        "zenoh-bridge",
+        "API (v2)",
+        "C#",
+        "a/b.c",
+        "Usu\u{e1}rio",
+        "Link-up",
+        "Ending",
+        "Loop",
+    ] {
+        let drawn_name = name.replace('\u{e1}', "a");
+        let short = sequence(&short.replace("NAME", &drawn_name)).unwrap();
+        let long = format!(
+            "sequenceDiagram\nparticipant {name}\n{name}->>B: x\nactivate {name}\nNote over {name},B: y"
+        );
+        assert_eq!(mermaid(&long).unwrap().text(), short.text(), "{name}");
+    }
+    // `as` follows a name of 1 word only, and may give one that is already there other text.
+    let text = sequence("sequenceDiagram\nactor My API as x\nB->>B: y\nactor B as Bob").unwrap();
+    assert!(
+        text.text().contains("| My API as x |  | Bob |"),
+        "{}",
+        text.text()
+    );
+    // The text of a name that nothing can be drawn for comes from `as`.
+    let alias = mermaid("sequenceDiagram\nactor \u{1f464} as User\n\u{1f464}->>B: y").unwrap();
+    assert!(alias.text().contains("| User |  | B |"), "{}", alias.text());
+}
+
+#[test]
+fn a_title_is_drawn_above_the_diagram() {
+    let plain = sequence("sequenceDiagram\nA->>B: x").unwrap().text();
+    for title in ["title", "Title:"] {
+        let titled = sequence(&format!("sequenceDiagram\n{title} Sign in\nA->>B: x")).unwrap();
+        let (first, rest) = titled
+            .text()
+            .split_once('\n')
+            .map(|(a, b)| (a.to_owned(), b.to_owned()))
+            .unwrap();
+        assert_eq!(
+            (first.trim_end(), rest.as_str()),
+            ("Sign in", plain.as_str())
+        );
+    }
+    let narrow = mermaid_with_max_width("sequenceDiagram\ntitle A B\nA->>B: x", 12).unwrap();
+    assert!(narrow.width() <= 12);
 }

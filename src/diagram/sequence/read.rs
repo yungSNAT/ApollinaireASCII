@@ -5,7 +5,10 @@
 
 use super::{Diagram, Event, MAX_EVENTS, MAX_PARTICIPANTS, Place};
 use crate::Result;
-use crate::diagram::{Accessibility, decode, entity_length, split_breaks, timeline, visit_line};
+use crate::diagram::characters::alike;
+use crate::diagram::{
+    Accessibility, decode, entity_length, keyword, split_breaks, timeline, visit_line,
+};
 use std::{borrow::Cow, collections::HashMap};
 
 /// Message arrows, longest first so a shorter one never matches the start of a longer one.
@@ -22,10 +25,47 @@ const ARROWS: &[(&str, Option<u8>, bool)] = &[
     ("->", None, false),
 ];
 
+/// What ends a participant's name.
+const SYNTAX: [char; 7] = ['<', '>', ':', ',', ';', '@', '+'];
+
+/// Words that Mermaid reads on their own wherever a name starts with one.
+const WORDS: [&str; 24] = [
+    "activate",
+    "actor",
+    "alt",
+    "and",
+    "autonumber",
+    "box",
+    "break",
+    "create",
+    "critical",
+    "deactivate",
+    "destroy",
+    "else",
+    "end",
+    "loop",
+    "note",
+    "off",
+    "opt",
+    "option",
+    "over",
+    "par",
+    "par_over",
+    "participant",
+    "rect",
+    "sequencediagram",
+];
+
+/// Words that Mermaid reads on their own before a space.
+const SPACED_WORDS: [&str; 5] = ["details", "link", "links", "properties", "title"];
+
 #[derive(Default)]
 pub(super) struct Reader {
+    pub(super) title: Option<String>,
     started: bool,
     ids: HashMap<String, usize>,
+    /// The name behind each name drawn.
+    drawn: HashMap<String, String>,
     labels: Vec<String>,
     events: Vec<Event>,
     /// Open blocks: their keyword, whether they are drawn, and the line that opened them.
@@ -48,12 +88,6 @@ fn statements(line: &str) -> Vec<&str> {
     }
     parts.push(&line[start..]);
     parts
-}
-
-/// `text` without its first word when that word is `prefix` in any letter case.
-fn keyword<'a>(text: &'a str, prefix: &str) -> Option<&'a str> {
-    let (word, rest) = text.split_once(' ').unwrap_or((text, ""));
-    word.eq_ignore_ascii_case(prefix).then(|| rest.trim())
 }
 
 /// `text` decoded, with `separator` for each `<br>` break.
@@ -114,15 +148,24 @@ impl Reader {
         let word = word.to_ascii_lowercase();
         match word.as_str() {
             "participant" | "actor" => {
-                // `as` in any letter case; ASCII lowering keeps every byte offset.
+                // `as` in any letter case, after a name of 1 word; ASCII lowering keeps every
+                // byte offset.
                 let (name, label) = match rest.to_ascii_lowercase().find(" as ") {
-                    Some(at) => (&rest[..at], Some(rest[at + 4..].trim())),
-                    None => (rest, None),
+                    Some(at) if !rest[..at].trim().contains(' ') => (
+                        &rest[..at],
+                        Some(broken(number, rest[at + 4..].trim(), "\n")?),
+                    ),
+                    _ => (rest, None),
                 };
-                let id = self.participant(number, name)?;
-                if let Some(label) = label {
-                    self.labels[id] = broken(number, label, "\n")?;
+                if let Some((name, last)) = name.split_once(' ')
+                    && last.trim().eq_ignore_ascii_case("as")
+                {
+                    return Err(format!("Line {number}: as needs text for {name} after it"));
                 }
+                self.participant(number, name, label).map(drop)
+            }
+            "title" | "title:" if !rest.is_empty() => {
+                self.title = Some(decode(number, rest)?);
                 Ok(())
             }
             "note" => self.note(number, rest),
@@ -139,13 +182,13 @@ impl Reader {
                 Some(_) => Ok(()),
                 None => Err(format!("Line {number}: end closes no block")),
             },
-            "activate" | "deactivate" => self.participant(number, rest).map(drop),
+            "activate" | "deactivate" => self.participant(number, rest, None).map(drop),
             "autonumber" if rest.is_empty() => {
                 self.number = Some(1);
                 Ok(())
             }
-            "autonumber" | "box" | "create" | "destroy" | "title" | "link" | "links"
-            | "properties" | "details" => Err(format!("Line {number}: {word} is not supported")),
+            "autonumber" | "box" | "create" | "destroy" | "link" | "links" | "properties"
+            | "details" => Err(format!("Line {number}: {word} is not supported")),
             _ => self.message(number, statement),
         }
     }
@@ -189,15 +232,42 @@ impl Reader {
         Ok(())
     }
 
-    /// The participant called `name`, added after the others when it is new.
-    fn participant(&mut self, number: usize, name: &str) -> Result<usize> {
+    /// The participant called `name`, added after the others when it is new, with its text set
+    /// to any `label`.
+    fn participant(&mut self, number: usize, name: &str, label: Option<String>) -> Result<usize> {
         let name = name.trim();
-        if name.is_empty() || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
+        if name.is_empty()
+            || name.starts_with(['/', '\\', '(', ')', '#'])
+            || name.contains(SYNTAX)
+            || name.contains("()")
+        {
             return Err(format!(
-                "Line {number}: a participant is named with ASCII letters, digits and _, not '{name}'"
+                "Line {number}: a participant's name holds none of < > : , ; @ + () and starts with none of / \\ ( ) #, unlike '{name}'"
+            ));
+        }
+        let lower = name.to_ascii_lowercase();
+        let end = name.find(|c: char| !c.is_ascii_alphanumeric() && c != '_');
+        let word = end.map(|end| name.split_at(end)).filter(|(word, rest)| {
+            let word = word.to_ascii_lowercase();
+            WORDS.contains(&word.as_str())
+                || rest.starts_with(' ') && SPACED_WORDS.contains(&word.as_str())
+        });
+        let read = if let Some((word, _)) = word {
+            Some((word, "a word of its own"))
+        } else if let Some(mark) = ["--", "-x", "-)"].into_iter().find(|m| lower.contains(m)) {
+            Some((mark, "part of an arrow"))
+        } else {
+            (name.starts_with('-') || name.ends_with('-')).then_some(("-", "part of an arrow"))
+        };
+        if let Some((part, what)) = read {
+            return Err(format!(
+                "Line {number}: Mermaid reads the {part} in '{name}' as {what}; name the participant another way"
             ));
         }
         if let Some(&id) = self.ids.get(name) {
+            if let Some(label) = label {
+                self.labels[id] = label;
+            }
             return Ok(id);
         }
         if self.labels.len() == MAX_PARTICIPANTS {
@@ -205,8 +275,18 @@ impl Reader {
                 "Line {number}: a sequence diagram has at most {MAX_PARTICIPANTS} participants"
             ));
         }
+        let label = match label {
+            Some(label) => label,
+            None => {
+                let label = decode(number, name)?;
+                if let Some(other) = self.drawn.insert(label.clone(), name.to_owned()) {
+                    return Err(format!("Line {number}: {}", alike(&other, name, &label)));
+                }
+                label
+            }
+        };
         self.ids.insert(name.to_owned(), self.labels.len());
-        self.labels.push(name.to_owned());
+        self.labels.push(label);
         Ok(self.labels.len() - 1)
     }
 
@@ -227,11 +307,14 @@ impl Reader {
         };
         let (first, last) = match (place, names.split_once(',')) {
             (Place::Over, Some((a, b))) => {
-                let (a, b) = (self.participant(number, a)?, self.participant(number, b)?);
+                let (a, b) = (
+                    self.participant(number, a, None)?,
+                    self.participant(number, b, None)?,
+                );
                 (a.min(b), a.max(b))
             }
             _ => {
-                let id = self.participant(number, names)?;
+                let id = self.participant(number, names, None)?;
                 (id, id)
             }
         };
@@ -248,22 +331,28 @@ impl Reader {
     }
 
     fn message(&mut self, number: usize, statement: &str) -> Result<()> {
-        let at = statement
-            .find(['-', '<'])
+        let bytes = statement.as_bytes();
+        let arrow = |at| {
+            let arrow = |(arrow, ..): &&(&str, _, _)| bytes[at..].starts_with(arrow.as_bytes());
+            Some((at, ARROWS.iter().find(arrow)?))
+        };
+        let (at, &(arrow, head, both)) = (0..bytes.len())
+            .find_map(arrow)
             .ok_or_else(|| format!("Line {number}: '{statement}' is not a statement this reads"))?;
-        let (sender, rest) = statement.split_at(at);
-        let &(arrow, head, both) = ARROWS
-            .iter()
-            .find(|(arrow, ..)| rest.starts_with(arrow))
-            .ok_or_else(|| {
-                format!("Line {number}: the arrow in '{statement}' is not one this reads")
-            })?;
-        let rest = rest[arrow.len()..].trim_start();
+        let sender = &statement[..at];
+        let rest = statement[at + arrow.len()..].trim_start();
         // An activation mark draws nothing here.
         let rest = rest.strip_prefix(['+', '-']).unwrap_or(rest);
         let (receiver, text) = rest.split_once(':').unwrap_or((rest, ""));
-        let from = self.participant(number, sender)?;
-        let to = self.participant(number, receiver)?;
+        // On its own, each of these starts a new part of a block whatever follows it.
+        let divider = sender.trim().to_ascii_lowercase();
+        if let "and" | "else" | "option" = divider.as_str() {
+            return Err(format!(
+                "Line {number}: Mermaid reads {divider} as the start of a new part of a block; name the participant another way"
+            ));
+        }
+        let from = self.participant(number, sender, None)?;
+        let to = self.participant(number, receiver, None)?;
         let mut text = broken(number, text, "\n")?;
         if let Some(next) = self.number.as_mut() {
             text = format!("{next}. {text}").trim_end().to_owned();

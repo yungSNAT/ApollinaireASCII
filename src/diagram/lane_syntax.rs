@@ -406,6 +406,7 @@ impl Links {
                     tail: hop.spec.bidir.then_some(EndMark::Arrow),
                     dotted: hop.spec.dotted,
                     length: 1,
+                    hidden: false,
                 });
             }
         }

@@ -377,8 +377,8 @@ fn a_character_with_no_ascii_form_is_refused_unless_nothing_draws_it() {
 fn errors_show_the_text_and_its_column_as_given() {
     for (source, error) in [
         (
-            "sequenceDiagram\nparticipant Usu\u{e1}rio",
-            "Line 2: a participant is named with ASCII letters, digits and _, not 'Usu\u{e1}rio'",
+            "stateDiagram-v2\nUsu\u{e1}rio --> A",
+            "Line 2: a state is named with ASCII letters, digits and _, or [*], not 'Usu\u{e1}rio'",
         ),
         (
             "graph TD\nsubgraph a \u{2192} b\nA\nend",
@@ -395,6 +395,14 @@ fn errors_show_the_text_and_its_column_as_given() {
         (
             "graph TD\n\u{e9} --> A",
             "Line 2: expected a node name at column 1",
+        ),
+        (
+            "sequenceDiagram\nparticipant Usu\u{e1}rio\nUsuario->>B: x",
+            "Line 3: Usu\u{e1}rio and Usuario would both be drawn as Usuario",
+        ),
+        (
+            "classDiagram\nclass Cafe\nclass `Caf\u{e9}`",
+            "Line 3: Cafe and Caf\u{e9} would both be drawn as Cafe",
         ),
         // The same column as for the text in ASCII, whatever is before it.
         (
@@ -418,7 +426,7 @@ fn errors_show_the_text_and_its_column_as_given() {
             "Line 2: expected a link such as --> at column 8",
         ),
         (
-            "graph TD\nA[a\u{e9}\u{e9}b] ~~~ B",
+            "graph TD\nA[a\u{e9}\u{e9}b] ~~ B",
             "Line 2: expected a link such as --> at column 9",
         ),
     ] {

@@ -1,6 +1,7 @@
 // Copyright 2026 Ryan Duguid
 // SPDX-License-Identifier: MIT
 
+use crate::mermaid_support::rows;
 use apollinaire_ascii::canvas::{GradientStyle, bounds};
 use apollinaire_ascii::diagram::{TableRules, flowchart, mermaid_with_max_width, table, tree};
 use apollinaire_ascii::{Canvas, Frame};
@@ -945,10 +946,6 @@ fn flowcharts_refuse_what_they_cannot_draw_with_its_line() {
             "Line 2: direction is not supported",
         ),
         (
-            "graph TD\nA --> A",
-            "Line 2: a link from a node to itself is not drawn",
-        ),
-        (
             "graph TD\nA[x",
             "Line 2: the shape at column 2 is not closed",
         ),
@@ -1269,5 +1266,105 @@ EOC
     assert_eq!(
         cowsay("Hoo", 40, BorderStyle::Plain, &huge).unwrap_err(),
         "The cow file exceeds the 16 MiB input limit"
+    );
+}
+
+#[test]
+fn flowcharts_draw_loops_joined_names_and_links_that_only_place() {
+    let drawn = |source: &str| rows(flowchart(source).unwrap());
+    assert_eq!(
+        drawn("graph TD\nA -->|again| A -->|more| A"),
+        ["+---+--+", "| A |  | again, more", "+---+<-+"]
+    );
+    for name in ["A-B", "a.b", "a/b", "back-end", "ending-1.2", "default-x"] {
+        let plain = drawn(&format!("graph TD\nX[{name}]-->Y\nX --- Z"));
+        let joined = format!("graph TD\n{name}-->Y\n{name}---Z");
+        assert_eq!(drawn(&joined), plain, "{joined}");
+    }
+    for (source, error) in [
+        (
+            "graph TD\n-A --> B",
+            "Line 2: expected a node name at column 1",
+        ),
+        (
+            "graph TD\nA---oB",
+            "Line 2: circle and cross link ends are not drawn",
+        ),
+        (
+            "graph TD\nA -- text --oB",
+            "Line 2: circle and cross link ends are not drawn",
+        ),
+        (
+            "graph TD\nA == text ===x B",
+            "Line 2: circle and cross link ends are not drawn",
+        ),
+        (
+            "graph TD\nA -. text .-oB",
+            "Line 2: circle and cross link ends are not drawn",
+        ),
+        (
+            "graph TD\nA --> end",
+            "Line 2: Mermaid reads the end in end as a word of its own; name the node another way",
+        ),
+        (
+            "graph TD\nA --> 1class-x",
+            "Line 2: Mermaid reads the class in 1class-x as a word of its own; name the node another way",
+        ),
+        (
+            "graph TD\nend-user --> A",
+            "Line 2: Mermaid reads the end in end-user as a word of its own; name the node another way",
+        ),
+        (
+            "graph TD\nA --- A",
+            "Line 2: a link from a node to itself is drawn only as -->",
+        ),
+        (
+            "graph TD\nA <--> A",
+            "Line 2: a link from a node to itself is drawn only as -->",
+        ),
+        (
+            "graph TD\nA --> A\nA -->|x| A",
+            "Line 3: links from a node to itself are drawn as 1, so each needs text",
+        ),
+        (
+            "graph TD\nA -->|x| A\nA --> A",
+            "Line 3: links from a node to itself are drawn as 1, so each needs text",
+        ),
+    ] {
+        assert_eq!(flowchart(source).unwrap_err(), error, "{source}");
+    }
+    // A joiner that no letter or digit follows is not in the name.
+    assert_eq!(drawn("graph TD\nA-.->B"), drawn("graph TD\nA --> B"));
+    assert_eq!(
+        flowchart("graph TD\nA. --> B").unwrap_err(),
+        "Line 2: expected a link such as --> at column 2"
+    );
+    // A link that only places a node takes no port and no row, and may cross a frame.
+    let place = drawn("graph TD\nA ~~~ B\nB ~~~ B");
+    assert_eq!(
+        place,
+        ["+---+", "| A |", "+---+", "", "+---+", "| B |", "+---+"]
+    );
+    let apart = drawn("graph TD\nA~~~~B\nA --> C");
+    // An `o` after 2 dashes and before a letter starts a link's text.
+    assert_eq!(
+        drawn("graph TD\nA --on it--> B"),
+        drawn("graph TD\nA -- on it --> B")
+    );
+    let heights =
+        ["---", "----", "-----"].map(|link| drawn(&format!("graph TD\nA -- x {link} B")).len());
+    assert_eq!(heights, [9, 11, 13]);
+    let heights =
+        ["A~~~B", "A~~~~B", "A~~~~~B"].map(|link| drawn(&format!("graph TD\n{link}")).len());
+    assert_eq!(heights, [7, 9, 11]);
+    assert_eq!(apart[..3], ["  +---+", "  | A |", "  +-+-+"]);
+    let row = |text: &str| apart.iter().position(|row| row.contains(text));
+    assert!(row("| B |") > row("| C |"));
+    let framed = drawn("graph TD\nsubgraph s\nA\nend\nA ~~~ B").concat();
+    assert_eq!(framed.matches('+').count(), 12, "{framed}");
+    let links = "A --> A\n".repeat(4097);
+    assert_eq!(
+        flowchart(&format!("graph TD\n{links}")).unwrap_err(),
+        "A flowchart has at most 4096 links"
     );
 }

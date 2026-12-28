@@ -323,6 +323,7 @@ impl Reader {
             tail: None,
             dotted: style.dashed,
             length: 1,
+            hidden: false,
         });
         Ok(())
     }

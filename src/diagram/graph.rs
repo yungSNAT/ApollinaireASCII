@@ -8,6 +8,7 @@
 //! are placed over their neighbours and channels are routed with orthogonal jogs. [`group`] draws
 //! frames round groups of boxes, each laid out this way on its own.
 
+use super::{decode, split_breaks};
 use crate::{Frame, MAX_HEIGHT, MAX_WIDTH, Result};
 use std::collections::{BTreeMap, HashMap};
 
@@ -221,15 +222,16 @@ impl BoxNode {
             3 + if text.is_empty() {
                 0
             } else {
-                1 + text.len() as i32
+                1 + text.lines().map(str::len).max().unwrap_or(0) as i32
             }
         }
     }
 
-    /// Minimum width along the flow axis; a horizontal self-loop needs room for its label.
+    /// The least size along the flow axis; a self-loop needs room there for its label.
     pub(super) fn box_depth(&self, across: bool) -> i32 {
         if !across {
-            return self.box_height();
+            let lines = self.self_loop.iter().flat_map(|text| text.lines()).count();
+            return self.box_height().max(lines as i32 + 1);
         }
         let min_loop = match &self.self_loop {
             None => 0,
@@ -262,7 +264,7 @@ impl BoxNode {
             self_loop: self
                 .self_loop
                 .as_ref()
-                .map(|text| truncate_ascii(text, width)),
+                .map(|text| wrap_lines(text, width).join("\n")),
             body: self.body.clone(),
         }
     }
@@ -279,22 +281,33 @@ pub(super) struct Edge {
     pub(super) dotted: bool,
     /// Ranks the link spans at least, from its length in the source.
     pub(super) length: usize,
+    /// Whether the link only places its boxes and is not drawn.
+    pub(super) hidden: bool,
 }
 
 impl Edge {
+    /// The dotted line that joins a note and its box, whichever comes first.
+    pub(super) fn note(from: usize, to: usize) -> Self {
+        Self {
+            from,
+            to,
+            text: Vec::new(),
+            head: None,
+            tail: None,
+            dotted: true,
+            length: 1,
+            hidden: false,
+        }
+    }
+
     fn wrapped(&self, width: usize) -> Self {
         Self {
-            from: self.from,
-            to: self.to,
             text: self
                 .text
                 .iter()
                 .flat_map(|line| wrap_lines(line, width))
                 .collect(),
-            head: self.head,
-            tail: self.tail,
-            dotted: self.dotted,
-            length: self.length,
+            ..self.clone()
         }
     }
 }
@@ -305,6 +318,44 @@ pub(super) struct Graph {
     pub(super) flow: Flow,
     pub(super) nodes: Vec<BoxNode>,
     pub(super) links: Vec<Edge>,
+}
+
+/// A note being read, from the line that opens it.
+pub(super) struct Note {
+    pub(super) line: usize,
+    text: Vec<String>,
+}
+
+impl Note {
+    pub(super) fn new(line: usize) -> Self {
+        Self {
+            line,
+            text: Vec::new(),
+        }
+    }
+
+    pub(super) fn add(&mut self, number: usize, text: &str) -> Result<()> {
+        for line in split_breaks(number, text)? {
+            let line = decode(number, line.trim())?;
+            if !line.is_empty() {
+                self.text.push(line);
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn unclosed(&self) -> String {
+        format!("The note opened on line {} is not closed", self.line)
+    }
+
+    /// The lines of the note's box, the first saying what it is.
+    pub(super) fn finish(mut self) -> Result<Vec<String>> {
+        let Some(first) = self.text.first_mut() else {
+            return Err(format!("Line {}: the note has no text", self.line));
+        };
+        first.insert_str(0, "Note: ");
+        Ok(self.text)
+    }
 }
 
 /// A frame round some of the boxes, titled with the text of the node it stands for, which links
@@ -426,10 +477,8 @@ pub(super) fn truncate_ascii(text: &str, width: usize) -> String {
     if text.len() <= width {
         return text.to_owned();
     }
-    if width <= 2 {
-        return text[..width].to_owned();
-    }
-    format!("{}..", &text[..width - 2])
+    let kept = width.saturating_sub(2);
+    format!("{}{}", &text[..kept], &".."[..width - kept])
 }
 
 /// Validate `--max-width` bounds once for all Mermaid renderers.
@@ -563,8 +612,10 @@ fn draw_level(level: &Level<'_>, gap_override: Option<i32>) -> Result<Drawn> {
     let mut routes: Vec<Vec<(i32, i32)>> = vec![Vec::new(); hops.len()];
     let mut detours: Vec<i32> = Vec::new();
     for (r, channel) in channels.iter().enumerate() {
-        let (lanes, plans) = route(channel, &hops, &slots, &mut detours, level.pack);
-        let tight = channel.iter().any(|&h| {
+        let shown = |h: &usize| !graph.links[hop_link[*h]].hidden;
+        let drawn: Vec<usize> = channel.iter().copied().filter(shown).collect();
+        let (lanes, plans) = route(&drawn, &hops, &slots, &mut detours, level.pack);
+        let tight = drawn.iter().any(|&h| {
             let (a, b) = hops[h].columns(&slots);
             let link = &graph.links[hop_link[h]];
             a == b && chains[hop_link[h]].len() == 1 && link.head.is_some() && link.tail.is_some()

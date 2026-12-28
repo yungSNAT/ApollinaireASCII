@@ -9,8 +9,8 @@ mod draw;
 use super::{decode, entity_length};
 use crate::{Frame, MAX_HEIGHT, MAX_INPUT_BYTES, MAX_WIDTH, Result};
 use dates::{
-    DAY, HOUR, Length, MAX_SPAN, MINUTE, SECOND, WEEKDAYS, add_months, format_axis, parse_date,
-    parse_length,
+    DAY, HOUR, Length, MAX_SPAN, MINUTE, SECOND, WEEKDAYS, add_months, format_axis, names_date,
+    parse_date, parse_length,
 };
 use std::collections::{HashMap, HashSet};
 
@@ -34,9 +34,14 @@ const DEFAULT_WIDTH: usize = 100;
 ///   `until id ...`). A task without a start begins where the task before it ends. As in
 ///   Mermaid, an end date is read only when a `dateFormat` line is written; without one the
 ///   task ends at its start.
-/// - `dateFormat` reads dates written with `YYYY`, `MM`, `DD`, `HH`, `mm` and `ss` (default
-///   `YYYY-MM-DD`); `axisFormat` labels the axis with `%Y`, `%y`, `%m`, `%d`, `%e`, `%H`, `%M`,
-///   `%S`, `%b`, `%B`, `%a`, `%A` and `%%` (default `%Y-%m-%d`).
+/// - `dateFormat` reads dates written with `YYYY` or `YY`, `MM`, `DD`, `HH`, `mm`, `ss` and `SSS`
+///   (default `YYYY-MM-DD`), a time alone such as `HH:mm`, or a count of seconds (`X`) or
+///   milliseconds (`x`). A month with no year or a day with no month is refused, as Mermaid takes
+///   what is missing from today. Mermaid 12.3.0 reads a start in `X` as milliseconds; it is
+///   seconds here, as an end is.
+/// - `axisFormat` labels the axis with `%Y`, `%y`, `%m`, `%d`, `%e`, `%H`, `%M`, `%S`, `%L`, `%s`,
+///   `%b`, `%B`, `%a`, `%A`, `%q` and `%%` (default `%Y-%m-%d`, or `%H:%M` for a time
+///   alone, which takes no field of a date).
 /// - `excludes` (dates, weekday names or `weekends`), `includes`, `weekend friday` and
 ///   `inclusiveEndDates` change task ends as Mermaid does; excluded days are not drawn.
 /// - Bars are drawn `=` for a task, `#` done, `>` active, `!` critical and `*` for a milestone,
@@ -84,6 +89,19 @@ pub(super) fn gantt_fitted(source: &str, max_width: Option<usize>) -> Result<Fra
     }
     if reader.tasks.is_empty() {
         return Err("A Gantt chart needs at least one task".into());
+    }
+    let format = &reader.date_format.1;
+    if format.len() > 1 && names_date(format) == Some(false) {
+        let (line, axis) = &mut reader.axis_format;
+        if *line == 0 {
+            *axis = "%H:%M".into();
+        } else if (axis.replace("%%", "").split('%').skip(1))
+            .any(|field| field.starts_with(['Y', 'y', 'q', 'm', 'd', 'e', 'b', 'B', 'a', 'A', 's']))
+        {
+            return Err(format!(
+                "Line {line}: axisFormat names a date, but the dateFormat has times alone"
+            ));
+        }
     }
     draw::draw(&reader, &resolve(&reader)?, max_width)
 }
@@ -673,9 +691,14 @@ impl Reader {
 /// Each task's start and end in milliseconds since 1970, in source order.
 fn resolve(reader: &Reader) -> Result<Vec<(i64, i64, i64)>> {
     let (format_line, format) = (&reader.date_format.0, reader.date_format.1.as_str());
-    if !["YYYY", "MM", "DD"].iter().all(|t| format.contains(t)) {
+    let Some(dated) = names_date(format) else {
         return Err(format!(
-            "Line {format_line}: dateFormat needs YYYY, MM and DD; it may add HH, mm and ss"
+            "Line {format_line}: dateFormat is X, x or made of YYYY or YY, MM, DD, HH, mm, ss and SSS, with a year before any month and a month before any day"
+        ));
+    };
+    if let (false, Some((number, _))) = (dated, reader.excludes.first()) {
+        return Err(format!(
+            "Line {number}: excludes needs a dateFormat with a year"
         ));
     }
     let day_of = |number: usize, token: &str| {

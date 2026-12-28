@@ -227,6 +227,11 @@ pub(super) fn name(number: usize, held: &str) -> Result<String> {
     drawn(held).map_err(|error| format!("Line {number}: {error}"))
 }
 
+/// Why 2 names that would be drawn as the same `text` are refused.
+pub(super) fn alike(first: &str, second: &str, text: &str) -> String {
+    format!("{first} and {second} would both be drawn as {text}")
+}
+
 /// Held text from a diagram as it is drawn.
 pub(super) fn drawn(held: &str) -> Result<String> {
     let text = plain(held).ok_or("this text has nothing to draw in ASCII")?;
@@ -235,7 +240,7 @@ pub(super) fn drawn(held: &str) -> Result<String> {
         (first != held).then(|| first.clone())
     });
     match other {
-        Some(other) => Err(format!("{other} and {held} would both be drawn as {text}")),
+        Some(other) => Err(alike(&other, held, &text)),
         None => Ok(text),
     }
 }
@@ -251,11 +256,10 @@ pub(super) fn plain(held: &str) -> Option<String> {
         } else if c.is_ascii() {
             text.push(c);
             gap = false;
-        } else if let Some(ascii) = written(c) {
-            text += ascii;
-            gap &= ascii.is_empty();
         } else {
-            gap = text.is_empty() || text.ends_with(' ');
+            let ascii = written(c).unwrap_or_default();
+            text += ascii;
+            gap = ascii.is_empty() && (text.is_empty() || text.ends_with(' '));
         }
     }
     if gap {

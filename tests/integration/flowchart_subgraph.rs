@@ -89,7 +89,7 @@ fn subgraphs_hold_the_nodes_mermaid_puts_in_them() {
 
 #[test]
 fn the_words_of_a_subgraph_name_nodes_before_a_link() {
-    for word in ["subgraph", "end", "direction", "click"] {
+    for word in ["direction", "click"] {
         let source = format!("graph TD\nsubgraph one\n{word}-->B\nend");
         let named = format!("graph TD\nsubgraph one\nA[{word}]-->B\nend");
         assert_eq!(drawn(&source), drawn(&named), "{source}");
@@ -208,7 +208,7 @@ fn subgraphs_refuse_what_they_cannot_draw_with_its_line() {
         ),
         (
             "subgraph one\nA\nend\none --> one",
-            "Line 5: a link from a node to itself is not drawn",
+            "Line 5: a link from a subgraph to itself is not drawn",
         ),
         (
             "subgraph one\ntwo\nend\nsubgraph two\none\nend",

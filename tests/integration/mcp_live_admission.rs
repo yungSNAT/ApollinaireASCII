@@ -5,7 +5,7 @@
 
 use crate::live;
 
-use live::{EDITOR, Session, answer, closed, editor, open};
+use live::{EDITOR, Session, answer, closed, editor, open, try_sign_in};
 use serde_json::json;
 use std::{
     io::{Read, Write},
@@ -120,7 +120,10 @@ fn connections_that_never_sign_in_cannot_keep_the_editor_out() {
         })
     };
     thread::sleep(Duration::from_secs(1));
-    let mut socket = editor(port, &token);
+    // Each new connection closes one waiting at random, which may be the editor's: it tries again.
+    let mut socket = (0..10)
+        .find_map(|_| try_sign_in(port, &token).ok())
+        .expect("an editor gets in");
     let browser = thread::spawn(move || answer(&mut socket, json!({"result": {"text": "in"}})));
     let (text, failed) = session.call("live_read", json!({}));
     stop.store(true, Ordering::SeqCst);

@@ -242,6 +242,7 @@ impl Reader {
             tail: None,
             dotted,
             length: 1,
+            hidden: false,
         });
         Ok(true)
     }
