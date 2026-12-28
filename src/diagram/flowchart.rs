@@ -28,7 +28,7 @@ use std::collections::{BTreeMap, HashMap};
 /// - Links: `-->`, `---`, `<-->`, dotted `-.->` and `-.-`, thick `==>` and `===`, drawn alike;
 ///   each extra `-`, `.` or `=` asks for one more rank. Text on a link, written
 ///   `-->|text|` or `-- text -->` (optionally double-quoted, with `<br>` line breaks), takes a
-///   rank of its own between its ends. A link from a node to itself loops back beside its box.
+///   rank of its own between its ends. A link `-->` from a node to itself loops back beside its box.
 ///   `~~~` places a node as a link would and draws nothing.
 /// - Entity codes in text: `#59;` for `;`, `#quot;` for `"`, and any decimal code or HTML name
 ///   for a printable ASCII character, or a decimal code for one [`mermaid`](super::mermaid)
@@ -169,6 +169,25 @@ const SHAPES: &[(&str, &[&str])] = &[
     (">", &["]"]),
 ];
 
+const NO_MARKED_ENDS: &str = "circle and cross link ends are not drawn";
+
+/// Words that Mermaid reads on their own where a node's name starts with one.
+const WORDS: [&str; 13] = [
+    "_blank",
+    "_parent",
+    "_self",
+    "_top",
+    "class",
+    "classDef",
+    "end",
+    "flowchart",
+    "graph",
+    "interpolate",
+    "linkStyle",
+    "style",
+    "subgraph",
+];
+
 #[derive(Default)]
 struct Parser {
     ids: HashMap<String, usize>,
@@ -261,7 +280,17 @@ impl Reader {
                     "Line {line}: a link from a subgraph to itself is not drawn"
                 ));
             }
-            graph.nodes[node].add_self_loop(&text);
+            let node = &mut graph.nodes[node];
+            if node
+                .self_loop
+                .as_ref()
+                .is_some_and(|first| first.is_empty() || text.is_empty())
+            {
+                return Err(format!(
+                    "Line {line}: links from a node to itself are drawn as 1, so each needs text"
+                ));
+            }
+            node.add_self_loop(&text);
         }
         Ok((graph, groups))
     }
@@ -475,8 +504,10 @@ impl Parser {
                             to,
                             ..link.clone()
                         });
-                    } else if !link.hidden {
+                    } else if link.head.is_some() && link.tail.is_none() {
                         self.loops.push((from, link.text.join(" "), c.number));
+                    } else if !link.hidden {
+                        return Err(c.error("a link from a node to itself is drawn only as -->"));
                     }
                 }
             }
@@ -527,6 +558,14 @@ impl Parser {
             return Err(c.error(
                 "a node is named with ASCII letters, digits and _; other letters go in its text",
             ));
+        }
+        // Digits before the word are a name of their own to Mermaid.
+        let word = name.split(['-', '.', '/']).next().unwrap_or_default();
+        let word = word.trim_start_matches(|c: char| c.is_ascii_digit());
+        if WORDS.contains(&word) {
+            return Err(c.error(&format!(
+                "Mermaid reads the {word} in {name} as a word of its own; name the node another way"
+            )));
         }
         // Mermaid names an unnamed link `L_<from>_<to>_<n>` and reads a node of that name as
         // the link's settings, not as a node.
@@ -1085,9 +1124,9 @@ fn link(c: &mut Cursor) -> Result<Edge> {
     let after_end = c.line.as_bytes().get(c.at + 1);
     if !head
         && matches!(c.peek(), Some(b'o' | b'x'))
-        && !after_end.is_some_and(|b| b.is_ascii_alphanumeric() || *b == b'_')
+        && (body.len() > 2 || !after_end.is_some_and(|b| b.is_ascii_alphanumeric() || *b == b'_'))
     {
-        return Err(c.error("circle and cross link ends are not drawn"));
+        return Err(c.error(NO_MARKED_ENDS));
     }
     let dashes = body.bytes().all(|b| b == b'-');
     let equals = body.bytes().all(|b| b == b'=');
@@ -1176,17 +1215,20 @@ fn text_link(c: &mut Cursor, kind: u8, from: usize) -> Result<(Option<String>, b
         /* reject_unquoted_markdown = */ false,
         unclosed,
     )?;
-    let (head, length) = if kind == b'.' {
-        let dots = c.run(b'.');
-        c.at += 1;
-        (c.eat(">"), dots)
-    } else {
-        let run = c.run(kind);
-        let head = c.eat(">");
-        if !head && run < 3 {
-            return Err(unclosed(c));
-        }
-        (head, if head { run - 1 } else { run - 2 })
+    let dotted = kind == b'.';
+    let run = c.run(kind);
+    c.at += usize::from(dotted);
+    let head = c.eat(">");
+    if !head && matches!(c.peek(), Some(b'o' | b'x')) {
+        return Err(c.error(NO_MARKED_ENDS));
+    }
+    if !head && !dotted && run < 3 {
+        return Err(unclosed(c));
+    }
+    let length = match (dotted, head) {
+        (true, _) => run,
+        (_, true) => run - 1,
+        _ => run - 2,
     };
     Ok((Some(text), head, length))
 }

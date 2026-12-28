@@ -64,15 +64,23 @@ fn days_in_month(year: i64, month: i64) -> i64 {
         - days_from_civil(year, month, 1)
 }
 
+/// The fields of a `dateFormat`, longest first where one starts another.
+const FIELDS: [&str; 8] = ["YYYY", "YY", "MM", "DD", "HH", "mm", "SSS", "ss"];
+
 /// Whether a `dateFormat` names a date, not only a time or a count since 1970. `None` when it
-/// names neither, or a day or month with no year, which Mermaid takes from today.
+/// names neither, has a field twice or one this does not read, or has a day or month with no year, which
+/// Mermaid takes from today.
 pub(super) fn names_date(format: &str) -> Option<bool> {
-    let has = |token| format.contains(token);
-    if has("YY") {
-        return (has("MM") || !has("DD")).then_some(true);
+    if let "X" | "x" = format {
+        return Some(false);
     }
-    let time = ["HH", "mm", "ss", "SSS"].into_iter().any(has);
-    (matches!(format, "X" | "x") || time && !has("MM") && !has("DD")).then_some(false)
+    let has = |field| format.contains(field);
+    let rest = (FIELDS.iter()).fold(format.to_owned(), |rest, field| rest.replacen(field, "", 1));
+    let unread = |c: char| c == '[' || c.is_ascii_alphabetic() && c != 'T';
+    if rest == format || rest.contains(unread) || (has("DD") && !has("MM")) {
+        return None;
+    }
+    (has("YY") || !has("MM")).then(|| has("YY"))
 }
 
 /// Read `text` as a date in a `dateFormat`, as milliseconds since 1970: a count of seconds (`X`)
@@ -89,9 +97,7 @@ pub(super) fn parse_date(format: &str, text: &str) -> Option<i64> {
     let (mut f, mut t) = (format, text);
     let (mut year, mut month, mut day, mut time) = (1970, 1, 1, 0);
     while !f.is_empty() {
-        let token = ["YYYY", "YY", "MM", "DD", "HH", "mm", "SSS", "ss"]
-            .into_iter()
-            .find(|token| f.starts_with(token));
+        let token = FIELDS.into_iter().find(|token| f.starts_with(token));
         let Some(token) = token else {
             t = t.strip_prefix(f.chars().next()?)?;
             f = &f[1..];

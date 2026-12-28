@@ -121,7 +121,7 @@ fn connections_that_never_sign_in_cannot_keep_the_editor_out() {
     };
     thread::sleep(Duration::from_secs(1));
     // Each new connection closes one waiting at random, which may be the editor's: it tries again.
-    let mut socket = (0..100)
+    let mut socket = (0..10)
         .find_map(|_| try_sign_in(port, &token).ok())
         .expect("an editor gets in");
     let browser = thread::spawn(move || answer(&mut socket, json!({"result": {"text": "in"}})));

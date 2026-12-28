@@ -4,6 +4,7 @@
 //! Mermaid class diagrams (`classDiagram`) drawn as compartmented class boxes and UML
 //! relationships; see [`class_diagram`].
 
+use super::characters::alike;
 use super::graph::{
     BoxNode, Edge, EndMark, Flow, Graph, Group, Groups, MAX_DEPTH, MAX_LINKS, MAX_NODES, Note,
     block_part, count_entry, direction_statement, layout_grouped,
@@ -37,13 +38,13 @@ struct Relation<'a> {
 ///
 /// - Classes may be declared with `class Name { ... }`, `class Name["Label"]`, `class Name`,
 ///   `Name : member`, `<<stereotype>> Name` or implicitly in relationships. A name in backticks
-///   may hold spaces and punctuation.
+///   may hold spaces and any punctuation but `;` and `["`.
 /// - Members containing `(` and `)` sit in the methods compartment; other members sit in fields.
 /// - Relationships are `--` or `..` with any of the marks `<|`, `<`, `*` and `o` at the start and
 ///   `|>`, `>`, `*` and `o` at the end, optional quoted multiplicities and `: label`.
 ///   Multiplicities at both ends are drawn as `1 to *`. Dotted connectors draw with `.` and `:`.
 /// - `note "text"` draws a note in a box and `note for Name "text"` joins it to a class by a
-///   dotted line. The text may run over several lines.
+///   dotted line. The text may run over several lines, and Markdown marks in it stay as written.
 /// - `namespace Name {`, class and note statements on the lines after it and `}` draw a frame
 ///   round those classes. Each `.` in the name opens a frame inside the last.
 /// - `direction TD|TB|BT|LR|RL` chooses the flow direction (default `TD`).
@@ -76,6 +77,8 @@ struct ClassEntry {
     /// The namespace this is directly inside.
     home: Option<usize>,
     label: Vec<String>,
+    /// Its type parameter with the `~` marks, kept when it is given a label.
+    generic: String,
     stereotypes: Vec<String>,
     fields: Vec<String>,
     methods: Vec<String>,
@@ -106,6 +109,8 @@ struct Reader {
     started: bool,
     flow: Option<Flow>,
     ids: HashMap<String, usize>,
+    /// The name behind each name drawn.
+    drawn: HashMap<String, String>,
     /// The classes, notes and namespaces, each drawn as a box or a frame.
     classes: Vec<ClassEntry>,
     /// Namespaces by the one each is in and its name there.
@@ -113,7 +118,9 @@ struct Reader {
     /// The namespaces being read, the innermost last, with their lines.
     open_namespaces: Vec<(usize, usize)>,
     /// The note being read and its class.
-    note: Option<(Note, Option<usize>)>,
+    note: Option<(Note, Option<String>)>,
+    /// The notes for a class: the note, the class and the line.
+    notes: Vec<(usize, String, usize)>,
     links: Vec<Edge>,
     entries: usize,
     /// Currently open `class Name {` block: (class id, opening line number).
@@ -121,14 +128,13 @@ struct Reader {
     accessibility: Accessibility,
 }
 
+/// Whether `name` is words joined by dots, then at most 1 type parameter between `~` marks, which
+/// may hold any other character.
 fn valid_class_name(name: &str) -> bool {
-    let plain = |b: u8| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.');
-    // Text between `~` marks is a type parameter, which may hold any character.
-    !name.is_empty()
-        && name
-            .split('~')
-            .step_by(2)
-            .all(|part| part.bytes().all(plain))
+    let (name, generic) = name.split_once('~').unwrap_or((name, "~"));
+    let plain = |b: u8| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-');
+    let word = |part: &str| !part.is_empty() && part.bytes().all(plain) && !part.contains("--");
+    generic.find('~') == Some(generic.len() - 1) && name.split('.').all(word)
 }
 
 /// Where `text` is outside quoted text, names in backticks and type parameters.
@@ -193,23 +199,38 @@ impl Reader {
         Ok(())
     }
 
-    fn class_id(&mut self, number: usize, name: &str) -> Result<usize> {
-        let raw = name.trim();
+    /// What tells the class called `raw` apart, and the name as given. As in Mermaid, a type
+    /// parameter is no part of the first.
+    fn class_key(number: usize, raw: &str) -> Result<(&str, &str)> {
+        let raw = raw.trim();
         let quoted = raw
             .strip_prefix('`')
             .and_then(|name| name.strip_suffix('`'));
         let name = quoted.unwrap_or(raw);
         if !quoted.map_or_else(|| valid_class_name(raw), |name| !name.is_empty()) {
             return Err(format!(
-                "Line {number}: a class is named with ASCII letters, digits, _, -, . or ~, or in backticks, not '{raw}'"
+                "Line {number}: a class is named with ASCII letters, digits, _, -, . and a closing ~type~, or in backticks, not '{raw}'"
             ));
         }
-        if let Some(&id) = self.ids.get(name) {
+        match name.split_once('~') {
+            Some((key, _)) if !key.is_empty() => Ok((key, name)),
+            _ => Ok((name, name)),
+        }
+    }
+
+    fn class_id(&mut self, number: usize, name: &str) -> Result<usize> {
+        let (key, name) = Self::class_key(number, name)?;
+        if let Some(&id) = self.ids.get(key) {
             return Ok(id);
         }
-        let label = vec![decode(number, name)?];
-        let id = self.add(number, None, label)?;
-        self.ids.insert(name.to_owned(), id);
+        let label = decode(number, name)?;
+        if let Some(other) = self.drawn.insert(label.clone(), name.to_owned()) {
+            return Err(format!("Line {number}: {}", alike(&other, name, &label)));
+        }
+        let generic = label.find('~').map_or("", |at| &label[at..]).to_owned();
+        let id = self.add(number, None, vec![label])?;
+        self.classes[id].generic = generic;
+        self.ids.insert(key.to_owned(), id);
         Ok(id)
     }
 
@@ -217,7 +238,7 @@ impl Reader {
     fn add(&mut self, number: usize, home: Option<usize>, label: Vec<String>) -> Result<usize> {
         if self.classes.len() == MAX_NODES {
             return Err(format!(
-                "Line {number}: a class diagram has at most {MAX_NODES} classes"
+                "Line {number}: a class diagram has at most {MAX_NODES} classes, notes and namespaces"
             ));
         }
         self.classes.push(ClassEntry {
@@ -249,7 +270,7 @@ impl Reader {
         let (name, label) = parse_class_header(number, header.trim_end())?;
         let mut home = self.home();
         for part in name.trim().split('.') {
-            if !valid_class_name(part) {
+            if part.contains('~') || !valid_class_name(part) {
                 return Err(format!(
                     "Line {number}: a namespace is named with ASCII letters, digits, _ and -, not '{part}'"
                 ));
@@ -283,7 +304,7 @@ impl Reader {
             "" => None,
             class => {
                 let name = class.strip_prefix("for ").ok_or_else(usage)?;
-                Some(self.class_id(number, name)?)
+                Some(Self::class_key(number, name)?.0.to_owned())
             }
         };
         self.note_text(number, Note::new(number), class, text)
@@ -294,7 +315,7 @@ impl Reader {
         &mut self,
         number: usize,
         mut note: Note,
-        class: Option<usize>,
+        class: Option<String>,
         line: &str,
     ) -> Result<()> {
         let Some((text, after)) = line.split_once('"') else {
@@ -306,8 +327,10 @@ impl Reader {
             return Err(format!("Line {number}: unexpected text after the note"));
         }
         note.add(number, text)?;
+        let line = note.line;
         let id = self.add(number, self.home(), note.finish()?)?;
-        class.map_or(Ok(()), |class| self.link(number, Edge::note(id, class)))
+        self.notes.extend(class.map(|class| (id, class, line)));
+        Ok(())
     }
 
     fn add_member(&mut self, number: usize, class_id: usize, raw: &str) -> Result<()> {
@@ -326,12 +349,20 @@ impl Reader {
 
     fn statement(&mut self, number: usize, stmt: &str) -> Result<()> {
         if stmt == "}" {
-            return match self.open_namespaces.pop() {
-                Some(_) => Ok(()),
-                None => Err(format!("Line {number}: }} closes no class block")),
+            let Some((id, _)) = self.open_namespaces.pop() else {
+                return Err(format!("Line {number}: }} closes no class block"));
             };
+            if !self.classes.iter().any(|class| class.home == Some(id)) {
+                return Err(format!("Line {number}: the namespace holds no class"));
+            }
+            return Ok(());
         }
         let first = stmt.split_whitespace().next().unwrap_or_default();
+        if !self.open_namespaces.is_empty() && !matches!(first, "class" | "namespace" | "note") {
+            return Err(format!(
+                "Line {number}: a namespace holds only class, note and namespace statements"
+            ));
+        }
         if matches!(first, "classDef" | "style" | "cssClass") {
             return Ok(());
         }
@@ -358,7 +389,7 @@ impl Reader {
         if self.try_relation(number, stmt)? {
             return Ok(());
         }
-        if let Some((name, member)) = stmt.split_once(':') {
+        if let Some((name, member)) = split_outside_quotes(stmt, b':') {
             let id = self.class_id(number, name)?;
             let member = member.trim();
             if !member.is_empty() {
@@ -387,9 +418,16 @@ impl Reader {
         };
         let (name, display) = parse_class_header(number, header)?;
         let id = self.class_id(number, name)?;
-        self.classes[id].home = self.home().or(self.classes[id].home);
+        let home = self.home();
+        let class = &mut self.classes[id];
+        if class.home.is_some() && home.is_some() && class.home != home {
+            return Err(format!(
+                "Line {number}: {name} is already in another namespace"
+            ));
+        }
+        class.home = home.or(class.home);
         if let Some(label) = display {
-            self.classes[id].label = vec![label];
+            class.label = vec![label + &class.generic];
         }
         if !stereotype.is_empty() {
             self.add_member(number, id, stereotype)?;
@@ -455,7 +493,7 @@ impl Reader {
         Ok(true)
     }
 
-    fn finish(self) -> Result<(Graph, Groups)> {
+    fn finish(mut self) -> Result<(Graph, Groups)> {
         if !self.started {
             return Err("A class diagram starts with classDiagram".into());
         }
@@ -464,15 +502,23 @@ impl Reader {
                 "The class block opened on line {line} is not closed"
             ));
         }
-        if let Some((_, line)) = self.open_namespaces.last() {
-            return Err(format!("The namespace opened on line {line} is not closed"));
-        }
         if let Some((note, _)) = &self.note {
             return Err(note.unclosed());
+        }
+        if let Some((_, line)) = self.open_namespaces.last() {
+            return Err(format!("The namespace opened on line {line} is not closed"));
         }
         self.accessibility.finish()?;
         if self.classes.is_empty() {
             return Err("A class diagram needs at least one class".into());
+        }
+        for (note, class, line) in std::mem::take(&mut self.notes) {
+            let Some(&id) = self.ids.get(&class) else {
+                return Err(format!(
+                    "Line {line}: the note is for {class}, which no other statement names"
+                ));
+            };
+            self.link(line, Edge::note(note, id))?;
         }
         let mut groups = Groups::new();
         for (id, class) in self.classes.iter().enumerate() {

@@ -172,8 +172,8 @@ fn draw_self_loop(
         canvas.set(x1 + 1, y1, b'<')?;
         canvas.set(x1 + 2, y1, b'-')?;
         canvas.set(x1 + 3, y1, b'+')?;
-        if !text.is_empty() {
-            canvas.text(x1 + 5, y0 + 1, text)?;
+        for (row, line) in (y0 + 1..).zip(text.lines()) {
+            canvas.text(x1 + 5, row, line)?;
         }
     } else {
         canvas.set(x0 + 1, y1, b'+')?;

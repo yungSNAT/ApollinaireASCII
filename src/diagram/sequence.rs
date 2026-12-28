@@ -150,10 +150,11 @@ impl WrappedDiagram {
 /// comments, and keywords may be in any letter case.
 ///
 /// - Participants are drawn in the order they first appear. A name may hold spaces and any
-///   punctuation but `<`, `>`, `:`, `,`, `;`, `@` and `+`, and starts with none of `/`, `\`, `(`
-///   and `)`. `participant A` or `actor A` names one early, and `as` gives a name of 1 word other
-///   text: `participant A as Alice`. Both are drawn as the same box, at the top and again at the
-///   bottom.
+///   punctuation but `<`, `>`, `:`, `,`, `;`, `@`, `+`, `()`, `--`, `-x` and `-)`. It starts with
+///   none of `/`, `\`, `(`, `)`, `#` and `-`, nor with a word Mermaid keeps for itself and more
+///   after it (`End User`), and does not end with `-`. `participant A` or `actor A` names one
+///   early, and `as` gives a name of 1 word other text: `participant A as Alice`. Both are drawn
+///   as the same box, at the top and again at the bottom.
 /// - `title Text` draws the text above the diagram.
 /// - Messages `A->>B: text`: `->>` and `-->>` end in `>`, `-x` and `--x` in `x`, `-)` and
 ///   `--)` in `)`, `<<->>` and `<<-->>` have a head at both ends, and `->` and `-->` have
@@ -176,8 +177,10 @@ impl WrappedDiagram {
 ///   skipped.
 ///
 /// `box`, `create`, `destroy`, links, `autonumber` with a start or step, half arrowheads, other
-/// entities and any other syntax are refused with their line number. Lines drawn later cover earlier ones where they cross. At most
-/// 64 participants and 256 drawn statements, and the drawing must fit 512 columns by 256 rows.
+/// entities, comments starting with `#` and any other syntax are refused with their line number.
+/// A `#` later in a line is drawn, where Mermaid drops it and what follows. Lines drawn later
+/// cover earlier ones where they cross. At most 64 participants and 256 drawn statements, and the
+/// drawing must fit 512 columns by 256 rows.
 ///
 /// ```
 /// use apollinaire_ascii::diagram::sequence;

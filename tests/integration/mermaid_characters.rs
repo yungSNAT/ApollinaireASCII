@@ -396,6 +396,14 @@ fn errors_show_the_text_and_its_column_as_given() {
             "graph TD\n\u{e9} --> A",
             "Line 2: expected a node name at column 1",
         ),
+        (
+            "sequenceDiagram\nparticipant Usu\u{e1}rio\nUsuario->>B: x",
+            "Line 3: Usu\u{e1}rio and Usuario would both be drawn as Usuario",
+        ),
+        (
+            "classDiagram\nclass Cafe\nclass `Caf\u{e9}`",
+            "Line 3: Cafe and Caf\u{e9} would both be drawn as Cafe",
+        ),
         // The same column as for the text in ASCII, whatever is before it.
         (
             "graph TD\nA[a...b] B",

@@ -260,7 +260,7 @@ fn state_and_transition_limits_count_every_composite() {
             "stateDiagram-v2\nstate C {{\nA --> B\n}}\n{states}"
         ))
         .unwrap_err(),
-        "Line 1026: a state diagram has at most 1024 states"
+        "Line 1026: a state diagram has at most 1024 states and notes"
     );
     let links = "X --> Y\n".repeat(4096);
     assert_eq!(
@@ -436,11 +436,11 @@ const UNCHANGED: &[(&str, Option<usize>, &[&str])] = &[
             " +--+--+            ",
             "    v               ",
             "+--------+--+       ",
-            "| Active |  | expo..",
-            "+--------+  |       ",
-            "| waitin |  |       ",
-            "| g for  |  |       ",
-            "| incomi |  |       ",
+            "| Active |  | expone",
+            "+--------+  | ntial_",
+            "| waitin |  | backof",
+            "| g for  |  | f_retr",
+            "| incomi |  | y     ",
             "| ng     |  |       ",
             "| networ |  |       ",
             "| k      |  |       ",
@@ -456,7 +456,18 @@ const UNCHANGED: &[(&str, Option<usize>, &[&str])] = &[
     (
         "stateDiagram-v2\n  A --> A : retry_now",
         Some(10),
-        &["+---+--+  ", "| A |  | r", "+---+<-+  "],
+        &[
+            "+---+--+  ",
+            "|   |  | r",
+            "|   |  | e",
+            "|   |  | t",
+            "| A |  | r",
+            "|   |  | y",
+            "|   |  | _",
+            "|   |  | n",
+            "|   |  | o",
+            "+---+<-+ w",
+        ],
     ),
     (
         "stateDiagram-v2\n  direction LR\n  [*] --> Alpha\n  Alpha --> Bravo : go on\n  Bravo --> [*]",

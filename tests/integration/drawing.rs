@@ -1273,13 +1273,65 @@ EOC
 fn flowcharts_draw_loops_joined_names_and_links_that_only_place() {
     let drawn = |source: &str| rows(flowchart(source).unwrap());
     assert_eq!(
-        drawn("graph TD\nA -->|again| A --> A"),
-        ["+---+--+", "| A |  | again", "+---+<-+"]
+        drawn("graph TD\nA -->|again| A -->|more| A"),
+        ["+---+--+", "| A |  | again, more", "+---+<-+"]
     );
-    for name in ["A-B", "a.b", "a/b", "end-user", "graph-1.2"] {
+    for name in ["A-B", "a.b", "a/b", "back-end", "ending-1.2", "default-x"] {
         let plain = drawn(&format!("graph TD\nX[{name}]-->Y\nX --- Z"));
         let joined = format!("graph TD\n{name}-->Y\n{name}---Z");
         assert_eq!(drawn(&joined), plain, "{joined}");
+    }
+    for (source, error) in [
+        (
+            "graph TD\n-A --> B",
+            "Line 2: expected a node name at column 1",
+        ),
+        (
+            "graph TD\nA---oB",
+            "Line 2: circle and cross link ends are not drawn",
+        ),
+        (
+            "graph TD\nA -- text --oB",
+            "Line 2: circle and cross link ends are not drawn",
+        ),
+        (
+            "graph TD\nA == text ===x B",
+            "Line 2: circle and cross link ends are not drawn",
+        ),
+        (
+            "graph TD\nA -. text .-oB",
+            "Line 2: circle and cross link ends are not drawn",
+        ),
+        (
+            "graph TD\nA --> end",
+            "Line 2: Mermaid reads the end in end as a word of its own; name the node another way",
+        ),
+        (
+            "graph TD\nA --> 1class-x",
+            "Line 2: Mermaid reads the class in 1class-x as a word of its own; name the node another way",
+        ),
+        (
+            "graph TD\nend-user --> A",
+            "Line 2: Mermaid reads the end in end-user as a word of its own; name the node another way",
+        ),
+        (
+            "graph TD\nA --- A",
+            "Line 2: a link from a node to itself is drawn only as -->",
+        ),
+        (
+            "graph TD\nA <--> A",
+            "Line 2: a link from a node to itself is drawn only as -->",
+        ),
+        (
+            "graph TD\nA --> A\nA -->|x| A",
+            "Line 3: links from a node to itself are drawn as 1, so each needs text",
+        ),
+        (
+            "graph TD\nA -->|x| A\nA --> A",
+            "Line 3: links from a node to itself are drawn as 1, so each needs text",
+        ),
+    ] {
+        assert_eq!(flowchart(source).unwrap_err(), error, "{source}");
     }
     // A joiner that no letter or digit follows is not in the name.
     assert_eq!(drawn("graph TD\nA-.->B"), drawn("graph TD\nA --> B"));
@@ -1294,6 +1346,9 @@ fn flowcharts_draw_loops_joined_names_and_links_that_only_place() {
         ["+---+", "| A |", "+---+", "", "+---+", "| B |", "+---+"]
     );
     let apart = drawn("graph TD\nA~~~~B\nA --> C");
+    let heights =
+        ["A~~~B", "A~~~~B", "A~~~~~B"].map(|link| drawn(&format!("graph TD\n{link}")).len());
+    assert_eq!(heights, [7, 9, 11]);
     assert_eq!(apart[..3], ["  +---+", "  | A |", "  +-+-+"]);
     let row = |text: &str| apart.iter().position(|row| row.contains(text));
     assert!(row("| B |") > row("| C |"));

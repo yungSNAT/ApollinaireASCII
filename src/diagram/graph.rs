@@ -222,15 +222,16 @@ impl BoxNode {
             3 + if text.is_empty() {
                 0
             } else {
-                1 + text.len() as i32
+                1 + text.lines().map(str::len).max().unwrap_or(0) as i32
             }
         }
     }
 
-    /// Minimum width along the flow axis; a horizontal self-loop needs room for its label.
+    /// The least size along the flow axis; a self-loop needs room there for its label.
     pub(super) fn box_depth(&self, across: bool) -> i32 {
         if !across {
-            return self.box_height();
+            let lines = self.self_loop.iter().flat_map(|text| text.lines()).count();
+            return self.box_height().max(lines as i32 + 1);
         }
         let min_loop = match &self.self_loop {
             None => 0,
@@ -263,7 +264,7 @@ impl BoxNode {
             self_loop: self
                 .self_loop
                 .as_ref()
-                .map(|text| truncate_ascii(text, width)),
+                .map(|text| wrap_lines(text, width).join("\n")),
             body: self.body.clone(),
         }
     }

@@ -34,7 +34,7 @@ use std::collections::{HashMap, HashSet};
 ///   (`--`) and a description or self-transition on a composite are refused.
 /// - `note right of Id : text`, or `note right of Id` with the text on the lines after it up to
 ///   `end note`, draws the note in a box after the state, joined to it by a dotted line;
-///   `left of` draws it before the state.
+///   `left of` draws it before the state. Markdown marks in it stay as written.
 /// - `classDef`, `class` and `style` statements are skipped because the output has no colour, as
 ///   are `accTitle` and `accDescr`.
 ///
@@ -189,7 +189,7 @@ impl Reader {
     fn add(&mut self, number: usize, lines: Vec<String>) -> Result<usize> {
         if self.states == MAX_NODES {
             return Err(format!(
-                "Line {number}: a state diagram has at most {MAX_NODES} states"
+                "Line {number}: a state diagram has at most {MAX_NODES} states and notes"
             ));
         }
         self.states += 1;

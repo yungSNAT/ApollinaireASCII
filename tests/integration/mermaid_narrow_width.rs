@@ -4,7 +4,7 @@
 //! Narrow-width regression checks across all wrapped Mermaid diagram families.
 //! Labels wrap instead of being silently cut, and impossible widths return an error.
 
-use crate::mermaid_support::assert_ascii;
+use crate::mermaid_support::{assert_ascii, rows};
 use apollinaire_ascii::diagram::mermaid_with_max_width;
 
 fn compact(text: &str) -> String {
@@ -18,6 +18,26 @@ fn assert_tokens_preserved(text: &str, tokens: &[&str]) {
     for token in tokens {
         assert!(flat.contains(token), "missing token {token:?} in:\n{text}");
     }
+}
+
+#[test]
+fn link_text_wraps_to_fit_a_narrow_max_width() {
+    let source = "graph TD\nA -->|one two three four| B";
+    let drawn = rows(mermaid_with_max_width(source, 14).unwrap());
+    assert_eq!(drawn[4..6], [" one two", "three four"]);
+    // Beside a link from a box to itself, the box grows to the height of the text.
+    let source = "graph TD\nA -->|one two three four| A";
+    let drawn = rows(mermaid_with_max_width(source, 14).unwrap());
+    assert_eq!(
+        drawn,
+        [
+            "+---+--+",
+            "|   |  | one",
+            "| A |  | two",
+            "|   |  | three",
+            "+---+<-+ four",
+        ]
+    );
 }
 
 #[test]

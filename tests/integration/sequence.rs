@@ -327,15 +327,63 @@ fn unsupported_or_malformed_statements_are_refused_with_their_line() {
         ),
         (
             "sequenceDiagram\n Note right of A,B: x",
-            "Line 2: a participant's name holds none of < > : , ; @ + and starts with none of / \\ ( ), unlike 'A,B'",
+            "Line 2: a participant's name holds none of < > : , ; @ + () and starts with none of / \\ ( ) #, unlike 'A,B'",
         ),
         (
             "sequenceDiagram\n A->>(B): x",
-            "Line 2: a participant's name holds none of < > : , ; @ + and starts with none of / \\ ( ), unlike '(B)'",
+            "Line 2: a participant's name holds none of < > : , ; @ + () and starts with none of / \\ ( ) #, unlike '(B)'",
         ),
         (
             "sequenceDiagram\n participant",
-            "Line 2: a participant's name holds none of < > : , ; @ + and starts with none of / \\ ( ), unlike ''",
+            "Line 2: a participant's name holds none of < > : , ; @ + () and starts with none of / \\ ( ) #, unlike ''",
+        ),
+        (
+            "sequenceDiagram\n A()->>B: x",
+            "Line 2: a participant's name holds none of < > : , ; @ + () and starts with none of / \\ ( ) #, unlike 'A()'",
+        ),
+        (
+            "sequenceDiagram\n par a\n and-gate->>B: x",
+            "Line 3: Mermaid reads the and in 'and-gate' as a word of its own; name the participant another way",
+        ),
+        (
+            "sequenceDiagram\n #A->>C: gone",
+            "Line 2: a participant's name holds none of < > : , ; @ + () and starts with none of / \\ ( ) #, unlike '#A'",
+        ),
+        (
+            "sequenceDiagram\n alt a\n else->>B: x",
+            "Line 3: Mermaid reads else as the start of a new part of a block; name the participant another way",
+        ),
+        (
+            "sequenceDiagram\n A->>proxy-Xds: x",
+            "Line 2: Mermaid reads the -x in 'proxy-Xds' as part of an arrow; name the participant another way",
+        ),
+        (
+            "sequenceDiagram\n A->>b--c: x",
+            "Line 2: Mermaid reads the -- in 'b--c' as part of an arrow; name the participant another way",
+        ),
+        (
+            "sequenceDiagram\n A->>b-)c: x",
+            "Line 2: Mermaid reads the -) in 'b-)c' as part of an arrow; name the participant another way",
+        ),
+        (
+            "sequenceDiagram\n A->>B-: x",
+            "Line 2: Mermaid reads the - in 'B-' as part of an arrow; name the participant another way",
+        ),
+        (
+            "sequenceDiagram\n participant -A",
+            "Line 2: Mermaid reads the - in '-A' as part of an arrow; name the participant another way",
+        ),
+        (
+            "sequenceDiagram\n participant Alice as",
+            "Line 2: as needs text for Alice after it",
+        ),
+        (
+            "sequenceDiagram\n A->>End User: x",
+            "Line 2: Mermaid reads the End in 'End User' as a word of its own; name the participant another way",
+        ),
+        (
+            "sequenceDiagram\n A->>Link Service: x",
+            "Line 2: Mermaid reads the Link in 'Link Service' as a word of its own; name the participant another way",
         ),
         (
             "sequenceDiagram\n title",
@@ -644,6 +692,9 @@ fn participant_names_may_hold_spaces_and_punctuation() {
         "C#",
         "a/b.c",
         "Usu\u{e1}rio",
+        "Link-up",
+        "Ending",
+        "Loop",
     ] {
         let drawn_name = name.replace('\u{e1}', "a");
         let short = sequence(&short.replace("NAME", &drawn_name)).unwrap();

@@ -39,12 +39,40 @@ fn gantt_reads_counts_times_months_and_short_years() {
     // A time with no date starts at midnight, and its axis shows times.
     let times = rows("gantt\ndateFormat HH:mm\nA :00:00, 02:00\nB :02:00, 1h");
     assert_eq!(times[..4], ["A ==", "B   =", "  +--", "  00:00"]);
-    let quarters = rows("gantt\naxisFormat Q%q\nA :2026-01-01, 300d").concat();
-    assert!(
-        ["Q1 ", "Q2 ", "Q3 ", "Q4"]
-            .iter()
-            .all(|q| quarters.contains(q))
-    );
+    // Every field at its most.
+    let last = "gantt\ndateFormat HH:mm:ss.SSS\naxisFormat %H:%M:%S.%L\nA :23:59:59.999, 1s";
+    assert!(rows(last).concat().contains("23:59:59.999"), "{last}");
+    assert!(gantt(&last.replace("23:", "24:")).is_err());
+    let short = rows("gantt\ndateFormat YY-MM-DD\nA :68-01-01, 1d").concat();
+    assert!(short.contains("2068-01-01"), "{short}");
+    // A count since 1970 is a date, so its axis shows dates.
+    let days = rows("gantt\ndateFormat X\nA :1700000000, 7d").concat();
+    assert!(days.contains("2023-11-14"), "{days}");
+    for format in [
+        "YYYY-M-D",
+        "D/MM/YYYY",
+        "MMM YYYY",
+        "YYYY-DD",
+        "MM-DD",
+        "hh:mm",
+        "YYYY-MM-DD HH:MM",
+        "DD MMMM YYYY",
+        "YYYY-MM-DD[T]HH:mm",
+        "YYYY-MM-DDTHH:mm:ssZ",
+        "Q",
+        "-",
+    ] {
+        let error = gantt(&format!("gantt\ndateFormat {format}\nA :a, 1d")).unwrap_err();
+        assert!(
+            error.starts_with("Line 2: dateFormat is X, x or made of"),
+            "{format}: {error}"
+        );
+    }
+    let timed = rows("gantt\ndateFormat YYYY-MM-DDTHH:mm\nA :2026-01-05T06:07, 1d");
+    assert!(timed.concat().contains("2026-01-05"), "{timed:?}");
+    let quarters = rows("gantt\naxisFormat Q%q\nA :2026-01-01, 300d");
+    let named = ["Q1  ", "Q2  ", "Q3  "].map(|q| q.repeat(6)).concat();
+    assert_eq!(quarters[2], format!("  {named}Q4"));
 }
 
 #[test]
@@ -241,7 +269,11 @@ fn gantt_refuses_invalid_charts() {
         ),
         (
             "gantt\n  dateFormat DD.MM\n  A :01.01, 1d",
-            "Line 2: dateFormat needs a year before a month or day, a time such as HH:mm, or X or x",
+            "Line 2: dateFormat is X, x or made of YYYY or YY, MM, DD, HH, mm, ss and SSS, with a year before any month and a month before any day",
+        ),
+        (
+            "gantt\n  dateFormat HH:mm\n  axisFormat %%H %d\n  A :10:00, 1h",
+            "Line 3: axisFormat names a date, but the dateFormat has times alone",
         ),
         (
             "gantt\n  dateFormat HH:mm\n  excludes monday\n  A :10:00, 1h",

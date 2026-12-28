@@ -5,6 +5,7 @@
 
 use super::{Diagram, Event, MAX_EVENTS, MAX_PARTICIPANTS, Place};
 use crate::Result;
+use crate::diagram::characters::alike;
 use crate::diagram::{
     Accessibility, decode, entity_length, keyword, split_breaks, timeline, visit_line,
 };
@@ -27,11 +28,47 @@ const ARROWS: &[(&str, Option<u8>, bool)] = &[
 /// What ends a participant's name.
 const SYNTAX: [char; 7] = ['<', '>', ':', ',', ';', '@', '+'];
 
+/// Words that Mermaid reads on their own wherever a name starts with one, the last 5 only before
+/// a space.
+const WORDS: [&str; 29] = [
+    "activate",
+    "actor",
+    "alt",
+    "and",
+    "autonumber",
+    "box",
+    "break",
+    "create",
+    "critical",
+    "deactivate",
+    "destroy",
+    "else",
+    "end",
+    "loop",
+    "note",
+    "off",
+    "opt",
+    "option",
+    "over",
+    "par",
+    "par_over",
+    "participant",
+    "rect",
+    "sequenceDiagram",
+    "details",
+    "link",
+    "links",
+    "properties",
+    "title",
+];
+
 #[derive(Default)]
 pub(super) struct Reader {
     pub(super) title: Option<String>,
     started: bool,
     ids: HashMap<String, usize>,
+    /// The name behind each name drawn.
+    drawn: HashMap<String, String>,
     labels: Vec<String>,
     events: Vec<Event>,
     /// Open blocks: their keyword, whether they are drawn, and the line that opened them.
@@ -123,6 +160,11 @@ impl Reader {
                     ),
                     _ => (rest, None),
                 };
+                if let Some((name, last)) = name.split_once(' ')
+                    && last.trim().eq_ignore_ascii_case("as")
+                {
+                    return Err(format!("Line {number}: as needs text for {name} after it"));
+                }
                 self.participant(number, name, label).map(drop)
             }
             "title" | "title:" if !rest.is_empty() => {
@@ -197,9 +239,31 @@ impl Reader {
     /// to any `label`.
     fn participant(&mut self, number: usize, name: &str, label: Option<String>) -> Result<usize> {
         let name = name.trim();
-        if name.is_empty() || name.starts_with(['/', '\\', '(', ')']) || name.contains(SYNTAX) {
+        if name.is_empty()
+            || name.starts_with(['/', '\\', '(', ')', '#'])
+            || name.contains(SYNTAX)
+            || name.contains("()")
+        {
             return Err(format!(
-                "Line {number}: a participant's name holds none of < > : , ; @ + and starts with none of / \\ ( ), unlike '{name}'"
+                "Line {number}: a participant's name holds none of < > : , ; @ + () and starts with none of / \\ ( ) #, unlike '{name}'"
+            ));
+        }
+        let lower = name.to_ascii_lowercase();
+        let end = name.find(|c: char| !c.is_ascii_alphanumeric() && c != '_');
+        let word = end.map(|end| name.split_at(end)).filter(|(word, rest)| {
+            let at = WORDS.iter().position(|w| w.eq_ignore_ascii_case(word));
+            at.is_some_and(|at| at < WORDS.len() - 5 || rest.starts_with(' '))
+        });
+        let read = if let Some((word, _)) = word {
+            Some((word, "a word of its own"))
+        } else if let Some(mark) = ["--", "-x", "-)"].into_iter().find(|m| lower.contains(m)) {
+            Some((mark, "part of an arrow"))
+        } else {
+            (name.starts_with('-') || name.ends_with('-')).then_some(("-", "part of an arrow"))
+        };
+        if let Some((part, what)) = read {
+            return Err(format!(
+                "Line {number}: Mermaid reads the {part} in '{name}' as {what}; name the participant another way"
             ));
         }
         if let Some(&id) = self.ids.get(name) {
@@ -213,7 +277,16 @@ impl Reader {
                 "Line {number}: a sequence diagram has at most {MAX_PARTICIPANTS} participants"
             ));
         }
-        let label = label.map_or_else(|| decode(number, name), Ok)?;
+        let label = match label {
+            Some(label) => label,
+            None => {
+                let label = decode(number, name)?;
+                if let Some(other) = self.drawn.insert(label.clone(), name.to_owned()) {
+                    return Err(format!("Line {number}: {}", alike(&other, name, &label)));
+                }
+                label
+            }
+        };
         self.ids.insert(name.to_owned(), self.labels.len());
         self.labels.push(label);
         Ok(self.labels.len() - 1)
@@ -273,6 +346,13 @@ impl Reader {
         // An activation mark draws nothing here.
         let rest = rest.strip_prefix(['+', '-']).unwrap_or(rest);
         let (receiver, text) = rest.split_once(':').unwrap_or((rest, ""));
+        // On its own, each of these starts a new part of a block whatever follows it.
+        let divider = sender.trim().to_ascii_lowercase();
+        if let "and" | "else" | "option" = divider.as_str() {
+            return Err(format!(
+                "Line {number}: Mermaid reads {divider} as the start of a new part of a block; name the participant another way"
+            ));
+        }
         let from = self.participant(number, sender, None)?;
         let to = self.participant(number, receiver, None)?;
         let mut text = broken(number, text, "\n")?;

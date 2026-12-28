@@ -269,7 +269,7 @@ fn class_diagram_refuses_invalid_syntax_and_limits() {
         ),
         (
             "classDiagram\n  class Bad!Name",
-            "Line 2: a class is named with ASCII letters, digits, _, -, . or ~, or in backticks, not 'Bad!Name'",
+            "Line 2: a class is named with ASCII letters, digits, _, -, . and a closing ~type~, or in backticks, not 'Bad!Name'",
         ),
         (
             "classDiagram\n  class Foo[\"unclosed",
@@ -277,7 +277,7 @@ fn class_diagram_refuses_invalid_syntax_and_limits() {
         ),
         (
             "classDiagram\n  class ``",
-            "Line 2: a class is named with ASCII letters, digits, _, -, . or ~, or in backticks, not '``'",
+            "Line 2: a class is named with ASCII letters, digits, _, -, . and a closing ~type~, or in backticks, not '``'",
         ),
         (
             "classDiagram\n  namespace App {",
@@ -294,6 +294,58 @@ fn class_diagram_refuses_invalid_syntax_and_limits() {
         (
             "classDiagram\n  namespace a.b.c.d.e.f.g.h.i.j.k.l {",
             "Line 2: namespaces nest at most 11 deep",
+        ),
+        (
+            "classDiagram\n  namespace N {\n  A --> B\n  }",
+            "Line 3: a namespace holds only class, note and namespace statements",
+        ),
+        (
+            "classDiagram\n  namespace N {\n  }",
+            "Line 3: the namespace holds no class",
+        ),
+        (
+            "classDiagram\n  class A\n  note for B \"x\n  y\"",
+            "Line 3: the note is for B, which no other statement names",
+        ),
+        (
+            "classDiagram\n  class A:::",
+            "Line 2: a class is named with ASCII letters, digits, _, -, . and a closing ~type~, or in backticks, not 'A:::'",
+        ),
+        (
+            "classDiagram\n  class A <<svc",
+            "Line 2: a class is named with ASCII letters, digits, _, -, . and a closing ~type~, or in backticks, not 'A <<svc'",
+        ),
+        (
+            "classDiagram\n  class A~T~B",
+            "Line 2: a class is named with ASCII letters, digits, _, -, . and a closing ~type~, or in backticks, not 'A~T~B'",
+        ),
+        (
+            "classDiagram\n  class A~x",
+            "Line 2: a class is named with ASCII letters, digits, _, -, . and a closing ~type~, or in backticks, not 'A~x'",
+        ),
+        (
+            "classDiagram\n  namespace A~T~ {",
+            "Line 2: a namespace is named with ASCII letters, digits, _ and -, not 'A~T~'",
+        ),
+        (
+            "classDiagram\n  namespace M {\n  class A\n  }\n  namespace N {\n  class A",
+            "Line 6: A is already in another namespace",
+        ),
+        (
+            "classDiagram\n  namespace N {\n  class A\n  note \"x\n  }",
+            "The note opened on line 4 is not closed",
+        ),
+        (
+            "classDiagram\n  class a..b",
+            "Line 2: a class is named with ASCII letters, digits, _, -, . and a closing ~type~, or in backticks, not 'a..b'",
+        ),
+        (
+            "classDiagram\n  class a.",
+            "Line 2: a class is named with ASCII letters, digits, _, -, . and a closing ~type~, or in backticks, not 'a.'",
+        ),
+        (
+            "classDiagram\n  A--B--C",
+            "Line 2: a class is named with ASCII letters, digits, _, -, . and a closing ~type~, or in backticks, not 'B--C'",
         ),
         (
             "classDiagram\n  note A \"x\"",
@@ -602,7 +654,7 @@ fn notes_are_boxes_joined_to_their_state_or_class() {
     assert!(at("| Note: --> x: y; z |") < at("| A |") && at("| A |") < at("| C |"));
     assert!(!drawn.concat().contains("gone"));
 
-    let note = class_diagram("classDiagram\n  class A\n  note for A \"Say\n  hi; x\"").unwrap();
+    let note = class_diagram("classDiagram\n  note for A \"Say\n  hi; x\"\n  class A").unwrap();
     assert_eq!(
         rows(note),
         [
@@ -678,6 +730,17 @@ fn class_names_and_relationships_read_as_mermaid_reads_them() {
         }
         assert!(draw(&format!("{name} --> {name}")).concat().contains(drawn));
     }
+    // A type parameter is no part of what tells a class apart, and may hold a `:`.
+    for same in ["Map --> B", "Map~K: V~ --> B", "Map~Other~ --> B"] {
+        let source = format!("class Map~K: V~\nMap~K: V~ : +get()\n{same}");
+        assert_eq!(
+            draw(&source),
+            draw("class Map~K: V~ { +get() }\nMap --> B"),
+            "{same}"
+        );
+    }
+    assert_eq!(draw("`a:b` : +int x")[1], "|  a:b   |");
+    assert_eq!(draw("class A~T~\nclass A[\"One\"]")[1], "| One~T~ |");
     assert_eq!(
         draw("class A[\"One\"]:::x <<interface>> {\n+b\n}")[1..5],
         [
