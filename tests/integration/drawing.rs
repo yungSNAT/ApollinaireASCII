@@ -1497,6 +1497,10 @@ fn flowchart_text_goes_on_over_lines_until_it_is_closed() {
             "A -- \"x\ny\" -- B",
             "Line 2: the link text at column 3 is not closed",
         ),
+        (
+            "A -- \n\n",
+            "Line 2: the link text at column 3 is not closed",
+        ),
         ("subgraph s [\"x\ny\"]", "Line 2: the subgraph has no end"),
         (&long, "Line 2: the text needs more than 256 rows"),
         (&blank, "Line 2: the text needs more than 256 rows"),
