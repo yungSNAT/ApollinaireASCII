@@ -45,6 +45,9 @@ fn the_text_of_a_sequence_diagrams_block_has_the_width_of_its_frame() {
     let source = "sequenceDiagram\nloop every day of the week\nalt it rains\nA->>B: x\nelse it does not rain\nB->>A: y\nend\nend\npar a and b\nA->>B: x\nand c and d and e and f\nB->>A: y\nend";
     let drawn = |width| rows(mermaid_with_max_width(source, width).unwrap());
     assert_eq!(drawn(80), rows(mermaid(source).unwrap()));
+    let divided = "sequenceDiagram\nalt a\nA->>B: x\nelse it does not rain\nB->>A: y\nend";
+    let row = "+-[else it does not rain]-+";
+    assert_eq!(rows(mermaid(divided).unwrap())[6], row);
     let long = source.replace("every day", &"x".repeat(24 * 256));
     assert_eq!(
         mermaid_with_max_width(&long, 24).unwrap_err(),

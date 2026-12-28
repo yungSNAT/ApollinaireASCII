@@ -183,14 +183,19 @@ impl<'a> Cursor<'a, '_> {
             number: self.number,
         }
     }
-    /// The text up to the first of `closes`, where the cursor is left. It goes on over lines until
-    /// one holds a mark; `what` it is and its `start` are for the errors.
-    fn until(&mut self, closes: &[&str], what: &str, start: Spot) -> Result<String> {
+    /// The text up to where `end` finds the end of it, where the cursor is left. It goes on over
+    /// lines until one has an end; `what` it is and its `start` are for the errors.
+    fn until(
+        &mut self,
+        end: impl Fn(&str) -> Option<usize>,
+        what: &str,
+        start: Spot,
+    ) -> Result<String> {
         let mut text = String::new();
         let mut rewritten = None;
         loop {
             let rest = self.rest();
-            let found = closes.iter().filter_map(|close| rest.find(close)).min();
+            let found = end(rest);
             text.push_str(&rest[..found.unwrap_or(rest.len())]);
             let from = self.at;
             self.at = found.map_or(self.line.len(), |end| from + end);
@@ -485,7 +490,7 @@ impl Parser {
             (Some(name.trim().to_string()), text(c, &["]"], open)?)
         } else {
             let id = (!name.contains(char::is_whitespace)).then(|| name.clone());
-            (id, drawn(start, &name)?)
+            (id, drawn(start, name.trim())?)
         };
         c.skip_spaces();
         if !matches!(c.peek(), None | Some(b';')) {
@@ -568,6 +573,7 @@ impl Parser {
             if matches!(c.peek(), None | Some(b';')) {
                 return Ok(());
             }
+            let start = c.spot(c.at);
             let link = link(c)?;
             c.skip_spaces();
             let targets = self.group(c)?;
@@ -583,9 +589,11 @@ impl Parser {
                             ..link.clone()
                         });
                     } else if link.head.is_some() && link.tail.is_none() {
-                        self.loops.push((from, link.text.join(" "), c.number));
+                        self.loops.push((from, link.text.join(" "), start.number));
                     } else if !link.hidden {
-                        return Err(c.error("a link from a node to itself is drawn only as -->"));
+                        return Err(
+                            start.error("a link from a node to itself is drawn only as -->")
+                        );
                     }
                 }
             }
@@ -1025,14 +1033,17 @@ fn drawn(start: Spot, text: &str) -> Result<Vec<String>> {
     if let Some(why) = markup(text) {
         return Err(start.error(why));
     }
-    let splits_tag = |(before, _): (&str, &str)| {
-        let tag = before.rsplit_once('<').map(|(_, tag)| tag);
-        tag.is_some_and(|tag| tag.trim_matches(['/', ' ']).eq_ignore_ascii_case("br"))
+    let splits_tag = |line: &str| {
+        let tag = line.rsplit_once('<').map(|(_, tag)| tag);
+        let tag = tag.map(|tag| tag.strip_prefix('/').unwrap_or(tag));
+        tag.is_some_and(|tag| {
+            tag.trim_end_matches(['/', ' ', '\t'])
+                .eq_ignore_ascii_case("br")
+        })
     };
-    if text
-        .match_indices('\n')
-        .any(|(at, _)| splits_tag(text.split_at(at)))
-    {
+    let mut lines = text.split('\n');
+    lines.next_back();
+    if lines.any(splits_tag) {
         return Err(start.error("a <br> in this text goes on over 2 lines"));
     }
     let text = text.replace("\\n", "<br>").replace('\n', "<br>");
@@ -1108,13 +1119,15 @@ fn scalar(value: &str) -> std::result::Result<&str, String> {
 /// Double-quoted text, read from after its opening quote to after its closing one. A Markdown
 /// string is its text if Markdown would draw that as it is.
 fn quoted(c: &mut Cursor, what: &str, start: Spot) -> Result<String> {
-    let text = c.until(&["\""], what, start)?;
+    let text = c.until(|rest| rest.find('"'), what, start)?;
     c.at += 1;
     let Some(markdown) = text.strip_prefix('`') else {
         return Ok(text);
     };
-    let plain = markdown.strip_suffix('`').map(str::trim);
-    let plain = plain.filter(|text| no_markdown(text)).map(str::to_owned);
+    let plain = markdown.strip_suffix('`');
+    let plain = plain
+        .filter(|text| no_markdown(text.trim()))
+        .map(str::to_owned);
     plain.ok_or_else(|| {
         start.error("a Markdown string is read only when each line starts with a letter or ( and holds no Markdown")
     })
@@ -1157,11 +1170,23 @@ fn read_text(
         c.skip_spaces();
         inner
     } else {
-        let plain = c.until(closes, what, start)?;
+        // One pass, as a search for each mark would read past the first of them.
+        let closed = |rest: &str| {
+            (0..rest.len()).find(|at| {
+                let rest = &rest.as_bytes()[*at..];
+                closes
+                    .iter()
+                    .any(|close| rest.starts_with(close.as_bytes()))
+            })
+        };
+        let plain = c.until(closed, what, start)?;
         // Mermaid's lexer ends unquoted text at these; between marks, brackets and | as well.
         let marks = if consume { "\"[](){}|" } else { "\"" };
-        if plain.contains('\n') && plain.contains(|c| marks.contains(c)) {
-            return Err(start.fault(what, "is not closed, or its text needs double quotes"));
+        if c.number > start.number && plain.contains(|c| marks.contains(c)) {
+            return Err(start.fault(
+                what,
+                "is not closed, or its text needs double quotes around all of it",
+            ));
         }
         if reject_unquoted_markdown && plain.trim_start().starts_with('`') {
             return Err(start.error("Markdown strings are not supported"));
@@ -1245,10 +1270,14 @@ fn link(c: &mut Cursor) -> Result<Edge> {
         2 if !head && (dashes || equals || body == "-.") => {
             let found = text_link(c, body.as_bytes()[1], spot);
             // Without a closing mark, `A <-- B` is a link with a start arrowhead only.
-            if tail && found.is_err() {
-                return Err(start_only());
-            }
-            found?
+            let open = spot.fault("the link text", "is not closed");
+            found.map_err(|why| {
+                if tail && why.starts_with(&open) {
+                    start_only()
+                } else {
+                    why
+                }
+            })?
         }
         // The arm above takes 2 marks without a head, so an open link here has at least 3.
         n if dashes || equals => (None, head, if head { n - 1 } else { n - 2 }),
@@ -1306,6 +1335,12 @@ fn text_link(c: &mut Cursor, kind: u8, start: Spot) -> Result<(Option<String>, b
     } else {
         "--"
     };
+    // Mermaid takes the space after the opening mark, line breaks too, as part of it.
+    c.until(
+        |rest| rest.find(|b| b != ' ' && b != '\t'),
+        "the link text",
+        start,
+    )?;
     let text = read_text(
         c,
         &[mark],
@@ -1314,6 +1349,7 @@ fn text_link(c: &mut Cursor, kind: u8, start: Spot) -> Result<(Option<String>, b
         "the link text",
         start,
     )?;
+    let end = c.spot(c.at);
     let dotted = kind == b'.';
     let run = c.run(kind);
     c.at += usize::from(dotted);
@@ -1323,6 +1359,16 @@ fn text_link(c: &mut Cursor, kind: u8, start: Spot) -> Result<(Option<String>, b
     }
     if !head && !dotted && run < 3 {
         return Err(start.fault("the link text", "is not closed"));
+    }
+    // Mermaid's link takes in a letter x or o there as well, cutting the text short; it is kept here.
+    let before = end.line[..end.at].chars().next_back();
+    if let Some(mark) = before.filter(|b| *b == '<' || dotted && matches!(b, '-' | '.')) {
+        return Err(end.fault(
+            "the link's end",
+            &format!(
+                "takes in the {mark} before it; leave that out, or put the text in double quotes"
+            ),
+        ));
     }
     let length = match (dotted, head) {
         (true, _) => run,

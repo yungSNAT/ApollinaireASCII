@@ -1401,6 +1401,16 @@ fn flowchart_text_goes_on_over_lines_until_it_is_closed() {
             "A --> B; A -->|t| A --> C[\"x<br>y\"] --> D[\"x<br>y\"]; D --> E",
         ),
         ("A[\"x < y\nz\"]", "A[\"x < y<br>z\"]"),
+        ("A[\"x < br\nz\"]", "A[\"x < br<br>z\"]"),
+        ("A --\n\n \"x\" --> B", "A -- x --> B"),
+        ("A -.goes\nto.-> B", "A -. goes<br>to .-> B"),
+        ("A -- box--> B", "A -- box --> B"),
+        ("subgraph \"\none\n\"\nA\nend", "subgraph one\nA\nend"),
+        // A title with a space in it is no id, in a Markdown string too.
+        (
+            "subgraph \"` one`\"\nA\nend\nB --> one",
+            "subgraph \" one\"\nA\nend\nB --> one",
+        ),
         // The limit on rows is for each text, once its ends are trimmed.
         (
             &rows_of(100),
@@ -1410,6 +1420,9 @@ fn flowchart_text_goes_on_over_lines_until_it_is_closed() {
     ] {
         assert_eq!(drawn(over_lines), drawn(with_breaks), "{over_lines}");
     }
+    // A code block closes at its own mark alone, not at an empty line or a mark with text after it.
+    let fenced = "```mermaid\ngraph TD\n\nA[\"x\n```y\"]\n```\n";
+    assert_eq!(rows(flowchart(fenced).unwrap()), drawn("A[\"x<br>```y\"]"));
     // A Markdown string with no Markdown in it is its text.
     assert_eq!(drawn("A[\"`one`\"]"), drawn("A[one]"));
     assert_eq!(
@@ -1421,8 +1434,14 @@ fn flowchart_text_goes_on_over_lines_until_it_is_closed() {
         drawn("subgraph one\nA\nend")
     );
     let markdown = "a Markdown string is read only when each line starts with a letter or ( and holds no Markdown";
-    let quotes = "Line 2: the shape at column 2 is not closed, or its text needs double quotes";
+    let quotes = "Line 2: the shape at column 2 is not closed, or its text needs double quotes around all of it";
     let long = format!("A[\"{}\"]", "x\n".repeat(258));
+    let blank = format!("A[\"x{}y\"]", "\n".repeat(1 << 20));
+    let end = |place: &str, mark: char| {
+        format!(
+            "{place} takes in the {mark} before it; leave that out, or put the text in double quotes"
+        )
+    };
     for (body, error) in [
         (
             "A[x\nB --> C",
@@ -1442,11 +1461,11 @@ fn flowchart_text_goes_on_over_lines_until_it_is_closed() {
         ("A[\n(x)\n]", quotes),
         (
             "A -->|\n\"x\"\n| B",
-            "Line 2: the link text at column 6 is not closed, or its text needs double quotes",
+            "Line 2: the link text at column 6 is not closed, or its text needs double quotes around all of it",
         ),
         (
             "A -- x\n\"y\" --> B",
-            "Line 2: the link text at column 3 is not closed, or its text needs double quotes",
+            "Line 2: the link text at column 3 is not closed, or its text needs double quotes around all of it",
         ),
         (
             "A[\"x\n%% y\nz\"]",
@@ -1480,6 +1499,36 @@ fn flowchart_text_goes_on_over_lines_until_it_is_closed() {
         ),
         ("subgraph s [\"x\ny\"]", "Line 2: the subgraph has no end"),
         (&long, "Line 2: the text needs more than 256 rows"),
+        (&blank, "Line 2: the text needs more than 256 rows"),
+        (
+            "subgraph \"x<br\t\n>y\"\nA\nend",
+            "Line 2: a <br> in this text goes on over 2 lines",
+        ),
+        // A link's end takes in the mark before it, which may be of a link on a later line.
+        (
+            "A -. B\nC -.-> D",
+            &end("Line 3: the link's end at column 4", '-'),
+        ),
+        (
+            "A -. B\nC -..-> D",
+            &end("Line 3: the link's end at column 5", '.'),
+        ),
+        (
+            "A -- B\nC <--> D",
+            &end("Line 3: the link's end at column 4", '<'),
+        ),
+        (
+            "A <-- B[\"x\"]\nC --> D",
+            "Line 2: the link at column 3 has an arrowhead at its start only",
+        ),
+        (
+            "A <-- \"x\n%% y\nz\" --> B",
+            "Line 3: a comment is inside the link text opened on line 2",
+        ),
+        (
+            "A --- A[\"x\ny\"]",
+            "Line 2: a link from a node to itself is drawn only as -->",
+        ),
         (
             "A[\"x\nstyle a:#b;c\nz\"]",
             "Line 3: Mermaid's style or classDef rewrite drops the ; in this text; end the line with ;",
