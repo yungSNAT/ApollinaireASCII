@@ -1,0 +1,13 @@
+stateDiagram-v2
+    [*] --> Active
+    state Active {
+        direction LR
+        [*] --> NumLockOff
+        NumLockOff --> NumLockOn : EvNumLockPressed
+        --
+        [*] --> CapsLockOff
+        CapsLockOff --> [*]
+        --
+        Scroll
+    }
+    Active --> [*]

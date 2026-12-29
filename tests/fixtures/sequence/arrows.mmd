@@ -1,0 +1,25 @@
+sequenceDiagram
+    A-|\B: top half
+    A-|/B: bottom half
+    A-\\B: stick top
+    A-//B: stick bottom
+    A/|-B: back bottom
+    A\|-B: back top
+    A//-B: back stick bottom
+    A\\-B: back stick top
+    A--|\B: dotted top
+    A--|/B: dotted bottom
+    A--\\B: dotted stick top
+    A--//B: dotted stick bottom
+    B/|--A: leftward
+    B\|--A: leftward
+    B//--A: leftward
+    B\\--A: leftward
+    A()->>B: from the middle
+    A->>()B: to the middle
+    B()-->>()A: both
+    par_over Both
+        A->>B: x
+    and
+        B->>A: y
+    end

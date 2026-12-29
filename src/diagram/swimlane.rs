@@ -206,7 +206,7 @@ mod tests {
         );
         let label = "x".repeat(crate::MAX_WIDTH);
         let mut links = Links::default();
-        let mut nodes = [BoxNode::single("A".into())];
+        let mut nodes = [BoxNode::new(vec!["A".into()])];
         for (s, ok) in [(&label, true), (&format!("{label}x"), false)] {
             let hops = parse_edge_chain(1, &format!("A -->|{s}| A"))
                 .unwrap()

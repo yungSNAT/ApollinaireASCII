@@ -203,14 +203,6 @@ fn subgraphs_refuse_what_they_cannot_draw_with_its_line() {
             "Line 3: unexpected text after direction LR",
         ),
         (
-            "subgraph one\nclick A go\nend",
-            "Line 3: click is not supported",
-        ),
-        (
-            "subgraph one\nA\nend\none --> one",
-            "Line 5: a link from a subgraph to itself is not drawn",
-        ),
-        (
             "subgraph one\ntwo\nend\nsubgraph two\none\nend",
             "The subgraph two is inside itself",
         ),

@@ -8,7 +8,7 @@ use super::graph::{
     BoxNode, Edge, Flow, Graph, Groups, MAX_DEPTH, MAX_LINKS, MAX_NODES, Nesting, block_part,
     count_entry, direction_statement, layout_grouped,
 };
-use super::{Accessibility, characters, decode, keyword, split_breaks, split_statements, timeline};
+use super::{Accessibility, characters, keyword, split_statements, text_lines, timeline};
 use crate::{Frame, MAX_INPUT_BYTES, Result};
 use std::collections::HashMap;
 
@@ -165,10 +165,7 @@ fn label(number: usize, name: &str, quoted: bool) -> Result<Vec<String>> {
             if name.contains('*') { '*' } else { '`' }
         ));
     }
-    split_breaks(number, name)?
-        .into_iter()
-        .map(|line| decode(number, line.trim()))
-        .collect()
+    text_lines(number, name)
 }
 
 /// `text` after any `:::` classes at its start; `None` where they are not names.
@@ -247,7 +244,7 @@ impl Reader {
 
     fn add_attr(&mut self, number: usize, entity_id: usize, raw: &str) -> Result<()> {
         count_entry(&mut self.entries, number, "an ER diagram", "attributes")?;
-        let attr = decode(number, raw.trim())?;
+        let attr = text_lines(number, raw)?.join(" ");
         if self.nodes[entity_id].sections.len() == 1 {
             self.nodes[entity_id].sections.push(vec![attr]);
         } else {
@@ -407,10 +404,7 @@ impl Reader {
             .strip_prefix('"')
             .and_then(|s| s.strip_suffix('"'))
             .unwrap_or(raw_label);
-        let mut text = split_breaks(number, unquoted)?
-            .into_iter()
-            .map(|line| decode(number, line.trim()))
-            .collect::<Result<Vec<_>>>()?;
+        let mut text = text_lines(number, unquoted)?;
         text[0] = format!("{connector} {}", text[0]).trim_end().to_owned();
         if from == to {
             count_entry(&mut self.entries, number, "an ER diagram", "attributes")?;

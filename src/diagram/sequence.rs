@@ -157,8 +157,8 @@ impl WrappedDiagram {
 /// ASCII.
 ///
 /// The source starts with `sequenceDiagram` and may sit inside one Markdown code block fenced
-/// with ```` ``` ```` or `~~~`. Statements end at a line end or `;`; lines starting `%%` are
-/// comments, and keywords may be in any letter case.
+/// with ```` ``` ```` or `~~~`. Statements end at a line end or `;`; lines starting `%%` or `#`
+/// are comments, and keywords may be in any letter case.
 ///
 /// - Participants are drawn in the order they first appear. A name may hold spaces and any
 ///   punctuation but `<`, `>`, `:`, `,`, `;`, `@`, `+`, `()`, `--`, `-x` and `-)`. It starts with
@@ -195,11 +195,10 @@ impl WrappedDiagram {
 ///   skipped.
 ///
 /// `link`, `links`, `properties` and `details` give a menu that opens on a click, and draw nothing.
-/// Other entities, comments starting with `#` and any other syntax are refused
-/// with their line number.
-/// A `#` later in a line is drawn, where Mermaid drops it and what follows. Lines drawn later
-/// cover earlier ones where they cross. At most 64 participants and 256 drawn statements, and the
-/// drawing must fit 512 columns by 256 rows.
+/// Other entities and any other syntax are refused with their line number. A `#` later in a line is
+/// drawn, where Mermaid drops it and what follows. Lines drawn later cover earlier ones where they
+/// cross. At most 64 participants and 256 drawn statements, and the drawing must fit 512 columns by
+/// 256 rows.
 ///
 /// ```
 /// use apollinaire_ascii::diagram::sequence;

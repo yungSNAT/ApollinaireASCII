@@ -552,7 +552,7 @@ type Line<'a> = (usize, &'a str);
 /// that word is only ASCII letters, digits and hyphens, and otherwise read as a flowchart.
 #[rustfmt::skip]
 const FAMILIES: &[(&str, &[&str], Render)] = &[
-    ("flowchart", &["flowchart", "graph"], flowchart::flowchart_fitted),
+    ("flowchart", &["flowchart", "graph", "flowchart-elk"], flowchart::flowchart_fitted),
     ("sequence", &["sequenceDiagram"], sequence::sequence_fitted),
     ("state", &["stateDiagram-v2", "stateDiagram"], state::state_diagram_fitted),
     (
@@ -1002,20 +1002,40 @@ fn decode_entities(text: &str) -> Result<String> {
     characters::drawn(&decoded)
 }
 
+/// The lines of Mermaid text, each decoded.
+fn text_lines(number: usize, text: &str) -> Result<Vec<String>> {
+    split_breaks(number, text)?
+        .into_iter()
+        .map(|line| decode(number, line.trim()))
+        .collect()
+}
+
 /// Split Mermaid text at HTML line-break tags (`<\/?br\s*\/?>`, case-insensitive), matching
-/// Mermaid's `lineBreakRegex`, refusing more than [`crate::MAX_HEIGHT`] breaks.
+/// Mermaid's `lineBreakRegex`, and at each written `\n` outside `$$` maths, refusing more than
+/// [`crate::MAX_HEIGHT`] breaks.
 pub(super) fn split_breaks(number: usize, text: &str) -> Result<Vec<&str>> {
     let lower = text.to_ascii_lowercase();
     let mut lines = Vec::new();
     let mut at = 0;
-    for (start, _) in lower.match_indices('<') {
-        let tail = &lower[start + 1..];
-        let Some(tail) = tail.strip_prefix('/').unwrap_or(tail).strip_prefix("br") else {
-            continue;
-        };
+    let tag = |tail: &str| {
+        let tail = tail.strip_prefix('/').unwrap_or(tail).strip_prefix("br")?;
         let tail = tail.trim_start_matches([' ', '\t']);
-        let tail = tail.strip_prefix('/').unwrap_or(tail);
-        if let Some(rest) = tail.strip_prefix('>') {
+        let tail = tail.strip_prefix('/').unwrap_or(tail).strip_prefix('>')?;
+        Some(tail.len())
+    };
+    let maths: Vec<_> = text.match_indices("$$").map(|mark| mark.0).collect();
+    let in_maths = |at| {
+        let before = maths.partition_point(|&mark| mark < at);
+        before % 2 == 1 && before < maths.len()
+    };
+    for (start, mark) in lower.match_indices(['<', '\\']) {
+        let after = if mark == "<" {
+            tag(&lower[start + 1..])
+        } else {
+            let rest = text[start + 1..].strip_prefix('n');
+            rest.filter(|_| !in_maths(start)).map(str::len)
+        };
+        if let Some(after) = after {
             if lines.len() == crate::MAX_HEIGHT {
                 return Err(format!(
                     "Line {number}: the text needs more than {} rows",
@@ -1023,7 +1043,7 @@ pub(super) fn split_breaks(number: usize, text: &str) -> Result<Vec<&str>> {
                 ));
             }
             lines.push(&text[at..start]);
-            at = lower.len() - rest.len();
+            at = lower.len() - after;
         }
     }
     lines.push(&text[at..]);

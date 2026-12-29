@@ -8,7 +8,7 @@ use super::graph::{
     BoxNode, Edge, EndMark, Flow, Graph, Group, Groups, MAX_DEPTH, MAX_LINKS, MAX_NODES, Note,
     count_entry, direction_statement, layout_grouped,
 };
-use super::{Accessibility, characters, decode, keyword, split_statements, timeline};
+use super::{Accessibility, characters, keyword, split_statements, text_lines, timeline};
 use crate::{Frame, MAX_INPUT_BYTES, Result};
 use std::collections::{BTreeMap, HashMap};
 
@@ -94,6 +94,8 @@ struct Reader {
     ids: HashMap<String, usize>,
     /// The composite or region each node is directly inside.
     homes: Vec<Option<usize>>,
+    /// How many descriptions each node has.
+    described: Vec<usize>,
     composites: BTreeMap<usize, Composite>,
     /// Each note and its state.
     notes: Vec<(usize, usize)>,
@@ -239,6 +241,7 @@ impl Reader {
         }
         self.nodes.push(BoxNode::new(lines));
         self.homes.push(None);
+        self.described.push(0);
         Ok(self.nodes.len() - 1)
     }
 
@@ -465,14 +468,14 @@ impl Reader {
             let desc = rest.strip_prefix(':');
             if name != "[*]" && (rest.is_empty() || desc.is_some()) {
                 let id = self.named(number, name)?;
-                let desc = decode(number, desc.unwrap_or_default().trim())?;
+                let desc = desc.unwrap_or_default().trim();
                 if !desc.is_empty() {
                     count_entry(&mut self.entries, number, "a state diagram", "descriptions")?;
-                    let node = &mut self.nodes[id];
-                    if node.sections.len() == 1 {
-                        node.sections.push(vec![desc]);
-                    } else {
-                        node.sections[1].push(desc);
+                    self.described[id] += 1;
+                    let lines = text_lines(number, desc)?;
+                    match self.nodes[id].sections.get_mut(1) {
+                        Some(section) => section.extend(lines),
+                        None => self.nodes[id].sections.push(lines),
                     }
                 }
                 return Ok(());
@@ -537,7 +540,7 @@ impl Reader {
         }
         let id = self.named(number, name)?;
         if let Some(label) = label {
-            self.nodes[id].sections[0][0] = decode(number, label)?;
+            self.nodes[id].sections[0] = text_lines(number, label)?;
         }
         let name = name.to_owned();
         if let Some(body) = body {
@@ -552,8 +555,9 @@ impl Reader {
         let (from, _) = self.endpoint(number, left, "start")?;
         let (to, rest) = self.endpoint(number, right, "end")?;
         let label = match rest.strip_prefix(':') {
-            Some(label) => decode(number, label.trim())?,
-            None if rest.is_empty() => String::new(),
+            Some(label) if label.trim().is_empty() => Vec::new(),
+            Some(label) => text_lines(number, label)?,
+            None if rest.is_empty() => Vec::new(),
             None => {
                 return Err(format!(
                     "Line {number}: expected : and a label after the transition, not '{rest}'"
@@ -562,17 +566,13 @@ impl Reader {
         };
         if from == to {
             count_entry(&mut self.entries, number, "a state diagram", "descriptions")?;
-            self.nodes[from].add_self_loop(&label);
+            self.nodes[from].add_self_loop(&label.join(" "));
             return Ok(());
         }
         let link = Edge {
             from,
             to,
-            text: if label.is_empty() {
-                Vec::new()
-            } else {
-                vec![label]
-            },
+            text: label,
             head: Some(EndMark::Arrow),
             tail: None,
             dotted: false,
@@ -629,7 +629,7 @@ impl Reader {
             // A composite's description is its title.
             let sections = &mut self.nodes[node].sections;
             if sections.len() > 1 {
-                if sections[1].len() > 1 || sections[0] != [name.as_str()] {
+                if self.described[node] > 1 || sections[0] != [name.as_str()] {
                     return Err(format!(
                         "Line {line}: composite state {name} has more than 1 description"
                     ));

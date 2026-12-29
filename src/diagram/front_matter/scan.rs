@@ -43,13 +43,15 @@ pub(super) fn key_value(content: &str) -> Option<(&str, &str)> {
     let (key, rest) = match content.chars().next()? {
         quote @ ('"' | '\'') => {
             let (key, rest) = content[1..].split_once(quote)?;
-            (!key.contains('\\')).then_some((key, rest.strip_prefix(':')?))?
+            let rest = rest.trim_start_matches(' ').strip_prefix(':')?;
+            (!key.contains('\\')).then_some((key, rest))?
         }
         _ => {
             let end = content
                 .find(": ")
                 .or_else(|| content.len().checked_sub(1))?;
-            let (key, rest) = (&content[..end], content[end..].strip_prefix(':')?);
+            let rest = content[end..].strip_prefix(':')?;
+            let key = content[..end].trim_end_matches(' ');
             // YAML types `.5`, `.inf` and `.nan` as numbers, and so may repeat a key.
             let dotted = key.strip_prefix('.').is_some_and(|name| {
                 name.starts_with(|c: char| c.is_ascii_alphabetic())

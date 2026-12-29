@@ -64,10 +64,6 @@ fn front_matter_is_refused_when_unclosed_titled_or_not_first() {
             "---\nconfig: {}\n----\npie\n  \"a\" : 1",
             "The front matter opened on line 1 is not closed",
         ),
-        (
-            "---\n\"title\" : Pets\n---\npie\n  \"a\" : 1",
-            "Line 2: front matter is read only as block key: value lines",
-        ),
         // A top-level flow mapping is not read; non-ASCII or empty titles are refused.
         (
             "---\n{title: Pets}\n---\npie\n  \"a\" : 1",
@@ -167,12 +163,13 @@ fn front_matter_is_refused_when_unclosed_titled_or_not_first() {
         apollinaire_ascii::diagram::pie(titled_src).unwrap().text(),
         titled
     );
-    assert_eq!(
-        mermaid("  ---\n  title: \"Pets\"\n  ---\npie\n  \"a\" : 1")
-            .unwrap()
-            .text(),
-        titled
-    );
+    for front in [
+        "  ---\n  title: \"Pets\"\n  ---",
+        "---\n\"title\" : Pets\n---",
+    ] {
+        let source = format!("{front}\npie\n  \"a\" : 1");
+        assert_eq!(mermaid(&source).unwrap().text(), titled, "{front}");
+    }
     let quoted_num = mermaid("---\ntitle: \"1.0\"\n---\npie\n  \"a\" : 1")
         .unwrap()
         .text();
@@ -289,6 +286,19 @@ fn front_matter_is_read_only_in_its_grammar() {
     let block = |value: &str| under(&format!("    mainBranchName: {value}"));
     let accepted: Vec<(String, &str)> = vec![
         (block("trunk"), "trunk"),
+        ("config:\n  <<: {theme: dark}".into(), "main"),
+        (
+            "config :\n  'gitGraph' :\n    mainBranchName  : trunk".into(),
+            "trunk",
+        ),
+        (
+            "config:\n  \"gitGraph\":\n    'mainBranchName': trunk".into(),
+            "trunk",
+        ),
+        (format!("two words: x\n.y: z\n{}", block("trunk")), "trunk"),
+        (format!("note:\n  text\n  - x\n{}", block("trunk")), "trunk"),
+        (format!("note:\n  text\n  'q'\n{}", block("trunk")), "trunk"),
+        (format!("note:\n  a b:\n{}", block("trunk")), "trunk"),
         (
             "config:\n  theme: base\n  themeVariables:\n    primaryColor: '#ff0000'\n  gitGraph: # settings\n    showBranches: true\n    mainBranchName: develop  # default\n    rotateCommitLabel: false".into(),
             "develop",
@@ -477,8 +487,6 @@ fn front_matter_is_read_only_in_its_grammar() {
         (under("    \"mainBranch\\u004eame\": trunk"), 4, NOT_READ),
         // Other lines outside the grammar.
         ("config:\n  look: a: b".into(), 3, NOT_READ),
-        ("config:\n  <<: {theme: dark}".into(), 3, NOT_READ),
-        ("config :\n  look: x".into(), 2, NOT_READ),
         ("1st: x".into(), 2, NOT_READ),
         ("a: 1\n  b: 2".into(), 3, NOT_READ),
         ("  a: 1\nb: 2".into(), 3, NOT_READ),
@@ -595,17 +603,6 @@ fn front_matter_is_read_only_in_its_grammar() {
             4,
             NOT_READ,
         ),
-        (
-            format!("note:\n  text\n  - x\n{}", block("trunk")),
-            4,
-            NOT_READ,
-        ),
-        (
-            format!("note:\n  text\n  'q'\n{}", block("trunk")),
-            4,
-            NOT_READ,
-        ),
-        (format!("note:\n  a b:\n{}", block("trunk")), 3, NOT_READ),
         (format!("note:\n  a\tb\n{}", block("trunk")), 3, NOT_READ),
         (
             format!("note:\n  see <b id=\"x\">x</b>\n{}", block("trunk")),

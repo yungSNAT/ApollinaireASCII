@@ -3,6 +3,7 @@
 
 //! Mermaid sequence diagrams: participants, messages, notes, blocks and the limits.
 
+use crate::mermaid_support;
 use apollinaire_ascii::diagram::{mermaid, mermaid_with_max_width, sequence};
 
 fn drawn(source: &str) -> String {
@@ -39,6 +40,11 @@ fn messages_run_between_lifelines_with_their_text_above() {
     assert_eq!(
         drawn("sequenceDiagram\n\tAlice->>Bob:\tHi\n\tBob-->>Alice: Hello"),
         drawn("sequenceDiagram\n  Alice->>Bob: Hi\n  Bob-->>Alice: Hello")
+    );
+    // A line starting with `#` is a comment, `;` and all.
+    assert_eq!(
+        drawn("sequenceDiagram\n # note; B->>A: x\n A->>B: hi"),
+        drawn("sequenceDiagram\n A->>B: hi")
     );
     // Through the Mermaid reader too, which picks the diagram type from the first statement.
     assert_eq!(
@@ -282,11 +288,99 @@ fn unsupported_or_malformed_statements_are_refused_with_their_line() {
         ),
         (
             "sequenceDiagram\n box Aqua Group",
-            "Line 2: box is not supported",
+            "The box block opened on line 2 is not closed",
         ),
         (
-            "sequenceDiagram\n autonumber 5",
-            "Line 2: autonumber is not supported",
+            "sequenceDiagram\n box\n A->>B: x\n end",
+            "Line 3: only participants go in a box; put end before 'A->>B: x'",
+        ),
+        (
+            "sequenceDiagram\n box\n end",
+            "Line 3: the box holds no participants",
+        ),
+        (
+            "sequenceDiagram\n actor A\n box\n actor A\n end",
+            "Line 4: A is in the diagram before this box; name it first here",
+        ),
+        (
+            "sequenceDiagram\n create A",
+            "Line 2: create goes before participant or actor",
+        ),
+        (
+            "sequenceDiagram\n actor A\n create actor A",
+            "Line 3: create names a participant already in the diagram",
+        ),
+        (
+            "sequenceDiagram\n A->>B: x\n create actor C\n A->>B: y",
+            "Line 4: the participant created on line 3 needs this message to go to it",
+        ),
+        (
+            "sequenceDiagram\n create actor C\n C->>C: x",
+            "Line 3: the participant created on line 2 needs this message to go to it",
+        ),
+        (
+            "sequenceDiagram\n A->>B: x\n create actor C",
+            "Line 3: create and destroy each need a message after them",
+        ),
+        (
+            "sequenceDiagram\n A->>B: x\n destroy B",
+            "Line 3: create and destroy each need a message after them",
+        ),
+        (
+            "sequenceDiagram\n destroy A\n A->>B: x",
+            "Line 2: destroy names a participant not in the diagram",
+        ),
+        (
+            "sequenceDiagram\n A->>B: x\n B->>C: x\n destroy A\n B->>C: y",
+            "Line 5: the participant destroyed on line 4 needs this message to join it to another",
+        ),
+        (
+            "sequenceDiagram\n A->>B: x\n destroy A\n A->>A: y",
+            "Line 4: the participant destroyed on line 3 needs this message to join it to another",
+        ),
+        (
+            "sequenceDiagram\n A->>B: x\n destroy B\n A->>B: y\n A->>B: z",
+            "Line 5: a message joins a participant destroyed before it",
+        ),
+        (
+            "sequenceDiagram\n A->>B: x\n destroy A\n A->>B: y\n A->>B: z",
+            "Line 5: a message joins a participant destroyed before it",
+        ),
+        (
+            "sequenceDiagram\n A->>B: x\n destroy B\n A->>B: y\n destroy B",
+            "Line 5: destroy names a participant not in the diagram",
+        ),
+        (
+            "sequenceDiagram\n actor A@{ type: robot }",
+            "Line 2: a participant's @{ } holds a type (participant, actor, boundary, control, entity, database, collections, queue) and an alias, not 'type: robot'",
+        ),
+        (
+            "sequenceDiagram\n actor A@{ alias: \"\" }",
+            "Line 2: a participant's @{ } holds a type (participant, actor, boundary, control, entity, database, collections, queue) and an alias, not 'alias: \"\"'",
+        ),
+        (
+            "sequenceDiagram\n actor A@{ type: actor",
+            "Line 2: the participant's @{ is not closed",
+        ),
+        (
+            "sequenceDiagram\n autonumber x",
+            "Line 2: autonumber takes off, or a start and a step of up to 2 decimal places",
+        ),
+        (
+            "sequenceDiagram\n autonumber 1 x",
+            "Line 2: autonumber takes off, or a start and a step of up to 2 decimal places",
+        ),
+        (
+            "sequenceDiagram\n autonumber 1 2 3",
+            "Line 2: autonumber takes off, or a start and a step of up to 2 decimal places",
+        ),
+        (
+            "sequenceDiagram\n autonumber 1.234",
+            "Line 2: autonumber takes off, or a start and a step of up to 2 decimal places",
+        ),
+        (
+            "sequenceDiagram\n autonumber 1234567890",
+            "Line 2: autonumber takes off, or a start and a step of up to 2 decimal places",
         ),
         (
             "sequenceDiagram\n else",
@@ -314,8 +408,8 @@ fn unsupported_or_malformed_statements_are_refused_with_their_line() {
             "Line 2: 'A=>B' is not a statement this reads",
         ),
         (
-            "sequenceDiagram\n A-|/B: x",
-            "Line 2: 'A-|/B: x' is not a statement this reads",
+            "sequenceDiagram\n A-|B: x",
+            "Line 2: 'A-|B: x' is not a statement this reads",
         ),
         (
             "sequenceDiagram\n Note A",
@@ -338,7 +432,7 @@ fn unsupported_or_malformed_statements_are_refused_with_their_line() {
             "Line 2: a participant's name holds none of < > : , ; @ + () and starts with none of / \\ ( ) #, unlike ''",
         ),
         (
-            "sequenceDiagram\n A()->>B: x",
+            "sequenceDiagram\n A()()->>B: x",
             "Line 2: a participant's name holds none of < > : , ; @ + () and starts with none of / \\ ( ) #, unlike 'A()'",
         ),
         (
@@ -346,8 +440,8 @@ fn unsupported_or_malformed_statements_are_refused_with_their_line() {
             "Line 3: Mermaid reads the and in 'and-gate' as a word of its own; name the participant another way",
         ),
         (
-            "sequenceDiagram\n #A->>C: gone",
-            "Line 2: a participant's name holds none of < > : , ; @ + () and starts with none of / \\ ( ) #, unlike '#A'",
+            "sequenceDiagram\n A->>#C: gone",
+            "Line 2: a participant's name holds none of < > : , ; @ + () and starts with none of / \\ ( ) #, unlike '#C'",
         ),
         (
             "sequenceDiagram\n alt a\n else->>B: x",
@@ -736,4 +830,76 @@ fn a_title_is_drawn_above_the_diagram() {
     }
     let narrow = mermaid_with_max_width("sequenceDiagram\ntitle A B\nA->>B: x", 12).unwrap();
     assert!(narrow.width() <= 12);
+}
+
+#[test]
+fn golden_sequences() {
+    mermaid_support::golden("sequence", 3, None);
+}
+
+#[test]
+fn a_box_keeps_the_text_after_its_colour() {
+    let titled = |title: &str| {
+        drawn(&format!(
+            "sequenceDiagram\nbox {title}\nactor A\nend\nA->>A: x"
+        ))
+    };
+    for (written, title) in [
+        ("aqua Group", "Group"),
+        ("DarkSlateGrey Group", "Group"),
+        ("LightGray", ""),
+        ("transparent Group", "Group"),
+        ("rgb(1, 2, 3) Group", "Group"),
+        ("RGBA (1, 2, 3, 0.5) Group", "Group"),
+        ("hsl(1, 2%, 3%)", ""),
+        ("hsla(1, 2%, 3%, 1) Group", "Group"),
+        // Words that only start like a colour or a function are text.
+        ("Redder Group", "\"Redder Group"),
+        ("red_team", "\"red_team"),
+        ("rgb Group", "\"rgb Group"),
+        ("Group (two)", "\"Group (two)"),
+    ] {
+        let title = title.trim_start_matches('"');
+        let chart = titled(written);
+        let top = chart.lines().next().unwrap().trim();
+        if title.is_empty() {
+            assert!(
+                top.bytes().all(|b| b"+-".contains(&b)),
+                "{written}\n{chart}"
+            );
+        } else {
+            assert!(
+                top.starts_with(&format!("+- {title} -")),
+                "{written}\n{chart}"
+            );
+        }
+    }
+}
+
+#[test]
+fn messages_before_autonumber_count_towards_its_numbers() {
+    let numbers = |body: &str| {
+        drawn(&format!("sequenceDiagram\n{body}"))
+            .lines()
+            .filter_map(|row| row.split_once(". m").map(|(number, _)| number.to_owned()))
+            .map(|number| number.trim_start_matches([' ', '|']).to_owned())
+            .collect::<Vec<_>>()
+    };
+    let m = "A->>B: m\n";
+    for (body, expected) in [
+        (format!("{m}{m}autonumber\n{m}{m}"), &["3", "4"][..]),
+        (format!("autonumber 7\n{m}{m}"), &["7", "8"]),
+        (
+            format!("autonumber .5 .25\n{m}{m}{m}"),
+            &["0.5", "0.75", "1"],
+        ),
+        (format!("autonumber 1.10 0.1\n{m}{m}"), &["1.1", "1.2"]),
+        (format!("autonumber 1.05 2\n{m}{m}"), &["1.05", "3.05"]),
+        (
+            format!("autonumber 10 10\n{m}autonumber OFF\n{m}autonumber\n{m}"),
+            &["10", "30"],
+        ),
+    ] {
+        assert_eq!(numbers(&body), expected, "{body}");
+    }
 }

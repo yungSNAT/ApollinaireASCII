@@ -1,0 +1,14 @@
+flowchart TD
+    A["fa:fa-ban forbidden"] -->|fa:fa-check yes| B(fab:fa-github)
+    C@{ icon: "fa:user", form: "square", label: "User", pos: "t", h: 60 }
+    D@{ img: "https://example.com/cat.png", w: 60, constraint: "on" }
+    E@{ icon: "fa:gear" }
+    F@{ shape: fork, label: "not drawn" }
+    G@{ shape: choice }
+    H@{ shape: note, label: "Remember" }
+    B --> C & D & E
+    E --> F --> G --> H
+    subgraph one
+        I --> J
+    end
+    one --> one

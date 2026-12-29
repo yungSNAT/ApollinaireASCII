@@ -9,7 +9,7 @@ use super::graph::{
     BoxNode, Edge, EndMark, Flow, Graph, Group, Groups, MAX_DEPTH, MAX_LINKS, MAX_NODES, Note,
     block_part, count_entry, direction_statement, layout_grouped,
 };
-use super::{Accessibility, case_sensitive_accessibility, decode, split_statements};
+use super::{Accessibility, case_sensitive_accessibility, decode, split_statements, text_lines};
 use crate::{Frame, MAX_INPUT_BYTES, Result};
 use std::collections::HashMap;
 
@@ -34,8 +34,9 @@ struct Relation<'a> {
 /// Draw a Mermaid class diagram (`classDiagram`) as compartmented class boxes and relationship
 /// connectors in printable ASCII.
 ///
-/// The source starts with `classDiagram` (or `classDiagram-v2`) and may sit inside one Markdown code block fenced with
-/// ```` ``` ```` or `~~~`. Statements end at a line end or `;`; lines starting `%%` are comments.
+/// The source starts with `classDiagram` (or `classDiagram-v2`) and may sit inside one Markdown
+/// code block fenced with ```` ``` ```` or `~~~`. Statements end at a line end or `;`; lines
+/// starting `%%` are comments.
 ///
 /// - Classes may be declared with `class Name { ... }`, `class Name["Label"]`, `class Name`,
 ///   `Name : member`, `<<stereotype>> Name` or implicitly in relationships. A name in backticks
@@ -52,7 +53,7 @@ struct Relation<'a> {
 /// - `A ()-- B` and `A --() B` join a class to an interface, the name beside the `()`, which is
 ///   drawn as a box of its own each time with an `o` where the line meets it.
 /// - `accTitle` and `accDescr` are skipped, as are `click`, `link` and `callback`, which change
-///   nothing drawn.
+///   nothing drawn, and a class's name alone, for which Mermaid draws nothing either.
 ///
 /// ```
 /// use apollinaire_ascii::diagram::class_diagram;
@@ -301,7 +302,7 @@ impl Reader {
         }
         let id = home.expect("split gives at least one part");
         if let Some(label) = label {
-            self.classes[id].label = vec![label];
+            self.classes[id].label = label;
         }
         self.open_namespaces.push((id, number));
         Ok(())
@@ -346,14 +347,16 @@ impl Reader {
 
     fn add_member(&mut self, number: usize, class_id: usize, raw: &str) -> Result<()> {
         count_entry(&mut self.entries, number, "a class diagram", "members")?;
-        let member = decode(number, raw.trim())?;
+        let lines = text_lines(number, raw)?;
+        let member = lines.join(" ");
         let syntax = super::characters::syntax(raw.trim(), &member);
+        let class = &mut self.classes[class_id];
         if syntax.starts_with("<<") && syntax.ends_with(">>") {
-            self.classes[class_id].stereotypes.push(member);
+            class.stereotypes.extend(lines);
         } else if is_method(syntax) {
-            self.classes[class_id].methods.push(member);
+            class.methods.extend(lines);
         } else {
-            self.classes[class_id].fields.push(member);
+            class.fields.extend(lines);
         }
         Ok(())
     }
@@ -411,6 +414,10 @@ impl Reader {
             }
             return Ok(());
         }
+        // Mermaid draws nothing for a name alone.
+        if valid_class_name(stmt) {
+            return Ok(());
+        }
         Err(format!(
             "Line {number}: '{stmt}' is not a class diagram statement this reads"
         ))
@@ -440,8 +447,10 @@ impl Reader {
             ));
         }
         class.home = home.or(class.home);
-        if let Some(label) = display {
-            class.label = vec![label + &class.generic];
+        if let Some(mut label) = display {
+            let last = label.last_mut().expect("text has at least 1 line");
+            last.push_str(&class.generic);
+            class.label = label;
         }
         if !stereotype.is_empty() {
             self.add_member(number, id, stereotype)?;
@@ -483,14 +492,11 @@ impl Reader {
         };
         let from = end(left_name, ends == (true, false))?;
         let to = end(right_name, ends == (false, true))?;
-        let label = match label_part {
-            Some(text) => decode(number, text)?,
-            None => String::new(),
-        };
+        let mut text = text_lines(number, label_part.unwrap_or_default())?;
         // An arrowhead does not show an extension's triangle, so its symbol says it.
         let tag = relation.symbol.contains('|').then_some(relation.symbol);
-        let edge_text = compose_edge_label(tag, card_left, card_right, &label);
-        let edge_text = super::characters::name(number, &edge_text)?;
+        let edge_text = compose_edge_label(tag, card_left, card_right, &text[0]);
+        text[0] = super::characters::name(number, &edge_text)?;
         if from == to {
             count_entry(&mut self.entries, number, "a class diagram", "members")?;
             let mut node = BoxNode {
@@ -498,18 +504,14 @@ impl Reader {
                 self_loop: self.classes[from].self_loop.take(),
                 body: Vec::new(),
             };
-            node.add_self_loop(&edge_text);
+            node.add_self_loop(&text.join(" "));
             self.classes[from].self_loop = node.self_loop;
             return Ok(true);
         }
         let link = Edge {
             from,
             to,
-            text: if edge_text.is_empty() {
-                Vec::new()
-            } else {
-                vec![edge_text]
-            },
+            text: if text == [""] { Vec::new() } else { text },
             head: relation.head,
             tail: relation.tail,
             dotted: relation.symbol.contains('.'),
@@ -572,12 +574,12 @@ fn split_outside_quotes(text: &str, needle: u8) -> Option<(&str, &str)> {
     Some((&text[..at], &text[at + 1..]))
 }
 
-fn parse_class_header(number: usize, header: &str) -> Result<(&str, Option<String>)> {
+fn parse_class_header(number: usize, header: &str) -> Result<(&str, Option<Vec<String>>)> {
     if let Some((name, rest)) = header.split_once("[\"") {
         let label = rest
             .strip_suffix("\"]")
             .ok_or_else(|| format!("Line {number}: class label bracket is not closed"))?;
-        return Ok((name.trim(), Some(decode(number, label)?)));
+        return Ok((name.trim(), Some(text_lines(number, label)?)));
     }
     Ok((header, None))
 }

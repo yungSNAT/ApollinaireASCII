@@ -1,0 +1,22 @@
+sequenceDiagram
+    autonumber
+    box Aqua Front of house
+        participant A as Ann
+        actor B@{ "type": "actor", "alias": "Bo<br>Peep" }
+    end
+    box rgb(33, 66, 99)
+        participant D@{ type: database }
+    end
+    box Back office
+        participant E
+    end
+    participant F
+    link A: Menu @ https://example.com
+    links D: {"Docs": "https://example.com"}
+    A->>B: Hello
+    B->>D: Look up
+    loop Every day
+        D-->>E: Copy
+    end
+    E->>F: Outside
+    Note over A,D: Across 2 boxes

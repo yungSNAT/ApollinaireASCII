@@ -1,0 +1,9 @@
+flowchart TD
+    direction LR
+    A e1@--> B
+    B e2@-- moves --> C & D
+    e1@{ animate: true }
+    e2@{ curve: linear }
+    click A "https://example.com" "a; tip" _blank
+    click B call run("a;b") "tip"; C --> D
+    click C href "https://example.com"

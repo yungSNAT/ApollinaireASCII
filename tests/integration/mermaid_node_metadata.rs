@@ -5,6 +5,10 @@
 
 use apollinaire_ascii::diagram::flowchart;
 
+fn drawn(body: &str) -> String {
+    flowchart(&format!("graph TD\n{body}")).unwrap().text()
+}
+
 /// Each accepted chart draws exactly as the chart written with brackets beside it: every shape
 /// is the same box, and `label` is the box's text.
 #[test]
@@ -217,4 +221,66 @@ A@{ shape: hex }",
         }
     }
     assert!(wrong.is_empty(), "drawn wrongly:\n{}", wrong.join("\n"));
+}
+
+/// Mermaid draws these shapes without the node's text.
+#[test]
+fn a_shape_with_no_text_is_an_empty_box() {
+    for shape in [
+        "choice",
+        "anchor",
+        "sm-circ",
+        "start",
+        "small-circle",
+        "fr-circ",
+        "stop",
+        "framed-circle",
+        "hourglass",
+        "collate",
+        "f-circ",
+        "junction",
+        "fork",
+        "join",
+        "bolt",
+        "cross-circ",
+        "summary",
+        "filled-circle",
+        "crossed-circle",
+        "com-link",
+        "lightning-bolt",
+    ] {
+        for label in ["", ", label: gone"] {
+            let source = format!("A@{{ shape: {shape}{label} }} --> B");
+            let chart = drawn(&source);
+            assert!(
+                chart.starts_with(" +--+\n |  |\n ++-+\n"),
+                "{source}\n{chart}"
+            );
+            assert!(!chart.contains("gone"), "{source}\n{chart}");
+        }
+    }
+}
+
+/// A picture shows as its label, or its name where it has none.
+#[test]
+fn a_picture_is_its_label_or_its_name() {
+    for (picture, plain) in [
+        ("A@{ icon: \"fa:user\" }", "A[\"fa:user\"]"),
+        (
+            "A@{ img: \"x.png\", h: 60, w: 60, constraint: on }",
+            "A[\"x.png\"]",
+        ),
+        (
+            "A@{ icon: \"fa:user\", form: square, pos: t, label: Ann }",
+            "A[Ann]",
+        ),
+        ("A[Old]@{ icon: \"fa:user\" }", "A[\"fa:user\"]"),
+        ("A@{ shape: icon, label: Ann }", "A[Ann]"),
+        ("A@{ shape: note, label: Ann }", "A[Ann]"),
+        ("A@{ shape: state }", "A"),
+        ("A@{ label: \"[a](b) [c]\" }", "A[\"[a](b) [c]\"]"),
+        ("A@{ label: fa:fa-user }", "A[fa:fa-user]"),
+    ] {
+        assert_eq!(drawn(picture), drawn(plain), "{picture}");
+    }
 }

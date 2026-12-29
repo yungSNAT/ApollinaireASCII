@@ -1,0 +1,11 @@
+classDiagram-v2
+    class Port {
+        +open()
+    }
+    Port ()-- Plug
+    Port "1" --() "1..*" Socket : fits
+    Plug --() Socket
+    Port ()--() Plug : both
+    link Port "https://example.com" "tip"
+    click Port href "https://example.com"
+    callback Port "open" "tip"

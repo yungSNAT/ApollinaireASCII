@@ -1,0 +1,19 @@
+stateDiagram-v2 %% the header
+    hide empty description
+    scale 350 width
+    %% a comment
+    state Big
+    {
+        X --> Y # a comment
+    }
+    state One { P --> Q }
+    state Two { state Three { R } }
+    state Big { Z }
+    note "no state" as N1
+    click X "https://example.com" "tip"
+    classDef hot fill:#f00
+    class X hot
+    X:::hot : waits # 3 %% kept
+    state "Shown name" as Q: and a description
+    Y --> R %% a comment; S --> T
+    note left of P : beside P

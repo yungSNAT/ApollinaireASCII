@@ -2530,10 +2530,10 @@ fn diagram_capabilities_lists_the_dispatched_families_without_reading_input() {
     // renders.
     #[rustfmt::skip]
     const EXPECTED: &[(&str, &[&str], &str)] = &[
-        ("flowchart", &["flowchart", "graph"], "  A --> B"),
+        ("flowchart", &["flowchart", "graph", "flowchart-elk"], "  A --> B"),
         ("sequence", &["sequenceDiagram"], "  A->>B: hi"),
         ("state", &["stateDiagram-v2", "stateDiagram"], "  [*] --> Idle"),
-        ("class", &["classDiagram"], "  Animal <|-- Dog"),
+        ("class", &["classDiagram", "classDiagram-v2"], "  Animal <|-- Dog"),
         ("er", &["erDiagram"], "  USER ||--o{ ORDER : places"),
         ("gantt", &["gantt"], "  section Build\n  Design :a1, 2026-01-05, 3d"),
         ("pie", &["pie"], "  \"Yes\" : 3"),

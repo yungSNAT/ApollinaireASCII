@@ -8,7 +8,7 @@ use crate::Result;
 use crate::diagram::characters::alike;
 use crate::diagram::flowchart::{entries, scalar};
 use crate::diagram::{
-    Accessibility, decode, entity_length, keyword, split_breaks, timeline, visit_line,
+    Accessibility, decode, entity_length, keyword, text_lines, timeline, visit_line,
 };
 use std::{borrow::Cow, collections::HashMap};
 
@@ -175,13 +175,9 @@ fn statements(line: &str) -> Vec<&str> {
     parts
 }
 
-/// `text` decoded, with `separator` for each `<br>` break.
+/// `text` decoded, with `separator` for each break.
 fn broken(number: usize, text: &str, separator: &str) -> Result<String> {
-    let lines: Result<Vec<_>> = split_breaks(number, text)?
-        .into_iter()
-        .map(|line| decode(number, line.trim()))
-        .collect();
-    Ok(lines?.join(separator))
+    Ok(text_lines(number, text)?.join(separator))
 }
 
 /// The text of a participant's `@{ }`: its alias, if it gives one.
@@ -215,7 +211,8 @@ fn strip_dot<'a>(text: &'a str, without: Option<&'a str>) -> (&'a str, bool) {
 
 impl Reader {
     pub(super) fn line(&mut self, number: usize, line: &str) -> Result<()> {
-        if line.trim_start().starts_with("%%") {
+        let text = line.trim_start();
+        if text.starts_with("%%") || text.starts_with('#') {
             return Ok(());
         }
         match if line.contains('\t') {
@@ -265,7 +262,7 @@ impl Reader {
             && !matches!(word.as_str(), "participant" | "actor" | "create" | "end")
         {
             return Err(format!(
-                "Line {number}: only participants go in a box; put end before {word}"
+                "Line {number}: only participants go in a box; put end before '{statement}'"
             ));
         }
         match word.as_str() {
