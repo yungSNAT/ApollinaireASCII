@@ -40,6 +40,7 @@ fn markdown_strings_lose_the_marks_round_bold_and_italic_words() {
             "\u{441}\u{43b}\u{43e}_a_\u{442}\u{43e} *\u{3b1}*",
             "sloato alpha",
         ),
+        ("<a\nhref='x'>", "<a<br>href='x'>"),
         // A list keeps a mark before each item.
         (" - *a*\n -  b", "* a<br>- b"),
         (
@@ -94,7 +95,6 @@ fn markdown_strings_that_mermaid_draws_as_more_than_text_are_refused() {
         "x</i>",
         "<SUB >x",
         "<img src='x'/>",
-        "<a\nhref='x'>",
         "a \\#35;",
         "a \\&lt;",
     ] {

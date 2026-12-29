@@ -1206,7 +1206,7 @@ fn markdown(start: Spot, text: &str) -> Result<String> {
     let tag = |(at, _): (usize, &str)| {
         let text = &text[at + 1..];
         let tag = text
-            .find(['<', '>'])
+            .find(['<', '>', '\n'])
             .filter(|end| text[*end..].starts_with('>'));
         let tag = text[..tag.unwrap_or(0)].trim_start_matches('/');
         let name = tag.split(|c: char| c.is_whitespace() || c == '/').next();
