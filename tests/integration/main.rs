@@ -28,6 +28,7 @@ mod generator;
 mod layers;
 mod lettering;
 mod mermaid_architecture;
+mod mermaid_axis_labels;
 mod mermaid_block;
 mod mermaid_block_routes;
 mod mermaid_characters;

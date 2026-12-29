@@ -1,5 +1,5 @@
 Tea                                               
-^ Visible                                         
+^ Visibility                                      
 +------------------------------------------------+
 |         :              :                       |
 |     A   :              :                       |
@@ -15,7 +15,8 @@ Tea
 |         :              :                       |
 |         :              :                       |
 +------------------------------------------------+
-  New | Known | Common ->                         
+  New      Known          Common                  
+Evolution ->                                      
 A: Tea (0.90, 0.10)                               
 B: Water (0.30, 0.70)                             
 Dependencies:                                     

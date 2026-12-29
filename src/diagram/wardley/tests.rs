@@ -35,7 +35,7 @@ pipeline Missing {
         "Tea's Shop %% 100%"
     );
     assert!(!text.contains("inline note") && !text.contains("strip comment"));
-    assert!(text.contains("Unmodelled | Divergent | Convergent | Modelled ->"));
+    assert!(text.contains("  Unmodelled  Divergent   Convergent  Modelled"));
     assert!(text.contains("A: Customer [anchor] (0.95, 0.65)"));
     assert!(text.contains("D: Electric Kettle (0.45, 0.55)"));
     assert!(text.contains("Pipeline B: 0.15 to 0.65"));
@@ -81,7 +81,7 @@ fn apostrophes_do_not_hide_coordinates_or_comments() {
     .text();
     assert!(text.starts_with("Bob's shop"));
     assert!(!text.contains("internal draft"));
-    assert!(text.contains("A -> B | C | D | E"));
+    assert!(text.contains("  A -> B      C           D           E"));
     assert!(text.contains("Bob's shop -> API (data %% visible)"));
 }
 
@@ -224,7 +224,7 @@ fn short_moves_keep_the_origin_and_need_a_distinct_target_cell() {
     assert!(wide.text().lines().nth(2).unwrap().starts_with("|A>"));
     let narrow = mermaid_with_max_width(src, 10).unwrap();
     let text = narrow.text();
-    let row = text.lines().nth(2).unwrap();
+    let row = text.lines().nth(3).unwrap();
     assert!(row.starts_with("|A") && !row.contains('>'));
 }
 
@@ -233,7 +233,9 @@ fn supports_wardley_alias_default_stages_max_width_and_overflow_markers() {
     let frame =
         wardley("wardley\n  component Zero [0.0, 0.0]\n  component One [1.0, 1.0]").unwrap();
     let text = frame.text();
-    assert!(text.contains("Genesis | Custom | Product | Commodity ->"));
+    let stages = "  Genesis     Custom      Product     Commodity";
+    assert!(text.lines().any(|line| line.trim_end() == stages), "{text}");
+    assert!(text.contains("^ Visibility") && text.contains("Evolution ->"));
     assert!(!text.contains("Dependencies:"));
 
     let narrow =

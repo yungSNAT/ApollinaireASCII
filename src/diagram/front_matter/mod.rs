@@ -19,7 +19,7 @@ use std::borrow::Cow;
 
 const MAX_MAPPING_DEPTH: usize = 16;
 
-const NOT_READ: &str = "front matter is read only as block key: value lines";
+pub(super) const NOT_READ: &str = "front matter is read only as block key: value lines";
 const OWN_LINE: &str = "mainBranchName is read only on its own line under config: and gitGraph:";
 const PLAIN_BRANCH: &str = "mainBranchName is read only as a plain or quoted name on its line";
 const BAD_TITLE: &str = "title in front matter must be 1 line of text with an ASCII form";
@@ -382,17 +382,19 @@ impl<'a> FrontState<'a> {
                 return Err(format!("Line {number}: {PLAIN_BRANCH}"));
             }
         }
+        let mut path = self.keys.clone();
+        path.push(key);
         match value {
-            None => self.start_flow_or_block(number, depth, key, rest),
+            None => {
+                setting(number, &path, rest)?;
+                self.start_flow_or_block(number, depth, key, rest)
+            }
             Some(None) => {
+                setting(number, &path, rest)?;
                 self.opens = Some(key);
                 Ok(())
             }
-            Some(Some(text)) => {
-                let mut path = self.keys.clone();
-                path.push(key);
-                setting(number, &path, text)
-            }
+            Some(Some(text)) => setting(number, &path, text),
         }
     }
 
