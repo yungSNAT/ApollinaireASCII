@@ -8,8 +8,8 @@
 //! border, which meet at a port: a place on the border kept for that link.
 
 use super::rank::{Level, reverse_back_edges, side};
-use super::{BoxNode, Edge, Flow, Graph, Groups, draw_level};
-use crate::{Frame, Result};
+use super::{BoxNode, Edge, Flow, Graph, Groups, LayoutResult, draw_level};
+use crate::Frame;
 use std::collections::HashMap;
 
 /// Layouts tried for a chart with links across frames. Each after the first orders every frame's
@@ -86,7 +86,7 @@ pub(super) fn layout_groups(
     groups: &Groups,
     gap: Option<i32>,
     pack: bool,
-) -> Result<Frame> {
+) -> LayoutResult<Frame> {
     let mut home = vec![None; graph.nodes.len()];
     for (&group, item) in groups {
         for &member in &item.members {
@@ -126,7 +126,7 @@ pub(super) fn layout_groups(
         }
         nest.origins = origins;
     }
-    let (_, frame) = best.ok_or("no layout was drawn")?;
+    let (_, frame) = best.ok_or("no layout was drawn".to_owned())?;
     Ok(frame)
 }
 
@@ -169,7 +169,7 @@ impl Nest<'_> {
         ports: &[Port],
         least: (i32, i32),
         origins: &mut HashMap<(usize, usize), i32>,
-    ) -> Result<(Drawn, usize)> {
+    ) -> LayoutResult<(Drawn, usize)> {
         let nodes = self.nodes(level);
         let place: HashMap<usize, usize> = nodes.iter().copied().zip(0..).collect();
         let mut ids = self.links.get(&level).cloned().unwrap_or_default();
@@ -320,7 +320,7 @@ impl Nest<'_> {
         flow: Flow,
         mut met: Vec<Port>,
         origins: &mut HashMap<(usize, usize), i32>,
-    ) -> Result<(Drawn, usize)> {
+    ) -> LayoutResult<(Drawn, usize)> {
         for &id in self.inward.get(&node).into_iter().flatten() {
             let link = &self.graph.links[id];
             let enters = link.from == node;

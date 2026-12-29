@@ -4,8 +4,8 @@
 //! Cycle breaking, longest-path ranking, crossing minimisation and coordinate placement.
 
 use super::group::Border;
-use super::{BoxNode, Edge, EndMark, Graph, Hop, Kind, Slot};
-use crate::{MAX_HEIGHT, MAX_WIDTH, Result};
+use super::{BoxNode, Edge, EndMark, Graph, Hop, Kind, LayoutError, LayoutResult, Slot};
+use crate::{MAX_HEIGHT, MAX_WIDTH};
 use std::collections::{HashMap, VecDeque};
 
 /// Barycentre sweeps, alternately down and up the ranks.
@@ -49,13 +49,16 @@ fn port_side(item: &BoxNode, across: bool, ports: usize) -> i32 {
     )
 }
 
-fn too_big(kind: &str, needed: i32, columns: bool) -> String {
+fn too_big(kind: &str, needed: i32, columns: bool) -> LayoutError {
     let (unit, limit) = if columns {
         ("columns", MAX_WIDTH)
     } else {
         ("rows", MAX_HEIGHT)
     };
-    format!("The {kind} needs at least {needed} {unit}; the limit is {limit}")
+    LayoutError {
+        message: format!("The {kind} needs at least {needed} {unit}; the limit is {limit}"),
+        too_tall: !columns,
+    }
 }
 
 /// The room a link's text takes across the flow and along it.
@@ -133,7 +136,7 @@ pub(super) fn assign_ranks(
     rank_limit: i32,
     line_limit: i32,
     gap: i32,
-) -> Result<Ranked> {
+) -> LayoutResult<Ranked> {
     let (graph, reversed) = (level.graph, &level.reversed[..]);
     let across = graph.flow.across();
     let nodes = graph.nodes.len();
@@ -225,7 +228,7 @@ pub(super) fn assign_ranks(
     Ok(Ranked { rank, ranks })
 }
 
-fn preflight_bounds(check: &BoundsCheck<'_>) -> Result<()> {
+fn preflight_bounds(check: &BoundsCheck<'_>) -> LayoutResult<()> {
     let across = check.graph.flow.across();
     let mut depth = vec![1i32; check.ranks];
     let mut line = vec![0i32; check.ranks];
