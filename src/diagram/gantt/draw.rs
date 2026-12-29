@@ -178,12 +178,17 @@ pub(super) fn draw(
     let every = tick(|time| time * scale / step > start_label.len() as i64 + 1);
     // Times of day are labelled on the hour, half hour and so on; days, from the first.
     let mut shown = String::new();
-    let mut time = if every < DAY {
+    let origin = if every < DAY {
         (first + every - 1).div_euclid(every) * every
     } else {
         first
     };
-    while column(time) < columns {
+    // Each tick is at least a column after the one before.
+    for tick in 0..columns {
+        let time = origin + tick * every;
+        if column(time) >= columns {
+            break;
+        }
         let (at, text) = (column(time) as usize, label(time)?);
         // A label may run past the bars, but not past the width.
         if label_width + 1 + at + text.len() > width {
@@ -196,7 +201,6 @@ pub(super) fn draw(
             labels.push_str(&text);
             shown = text;
         }
-        time += every;
     }
     let separate_label = labels.trim().is_empty().then(|| {
         rule[0] = b'+';
@@ -243,4 +247,26 @@ pub(super) fn draw(
         ));
     }
     Frame::from_text_padded(&lines.join("\n"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{DAY, HOUR, MINUTE, SECOND, tick};
+
+    #[test]
+    fn ticks_are_round_times() {
+        let mut ticks = vec![tick(|_| true)];
+        for _ in 1..98 {
+            let last = ticks[ticks.len() - 1];
+            ticks.push(tick(|time| time > last));
+        }
+        let mut round = vec![1, 2, 5, 10, 20, 50, 100, 200, 500];
+        round.extend([1, 2, 5, 10, 15, 30].map(|count| count * SECOND));
+        round.extend([1, 2, 5, 10, 15, 30].map(|count| count * MINUTE));
+        round.extend([1, 2, 3, 6, 12, 24, 48].map(|count| count * HOUR));
+        round.extend((1..=52).map(|count| count * 7 * DAY));
+        round.extend([728, 1456, 2912, 5824, 11648, 23296].map(|count| count * DAY));
+        assert_eq!(ticks[..round.len()], round);
+        assert_eq!(tick(|_| false), 364 * 1_048_576 * DAY);
+    }
 }

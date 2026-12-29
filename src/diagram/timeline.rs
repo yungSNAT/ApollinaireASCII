@@ -365,22 +365,18 @@ fn draw(reader: &Reader, max_width: Option<usize>) -> Result<Frame> {
     }
     // As Mermaid draws them: the periods before any section, in order; then each section as
     // written, even one given twice or with none, with every period under a section of its name.
-    let mut entries: Vec<Entry> = Vec::new();
     let unnamed = reader.periods.iter().filter(|p| p.section.is_none());
-    entries.extend(unnamed.map(Entry::Period));
-    for (name, key) in reader.sections.iter().zip(&reader.keys) {
-        entries.push(Entry::Heading(name));
-        entries.extend(
-            reader
-                .periods
-                .iter()
-                .filter(|p| p.section.is_some_and(|s| reader.keys[s] == *key))
-                .map(Entry::Period),
-        );
-        if entries.len() > 2 * MAX_HEIGHT {
-            return Err(too_tall());
-        }
-    }
+    let named = (reader.sections.iter().zip(&reader.keys)).flat_map(|(name, key)| {
+        let within = |p: &&Period| p.section.is_some_and(|s| reader.keys[s] == *key);
+        let periods = reader.periods.iter().filter(within).map(Entry::Period);
+        std::iter::once(Entry::Heading(name)).chain(periods)
+    });
+    // This many are too tall already.
+    let entries: Vec<Entry> = unnamed
+        .map(Entry::Period)
+        .chain(named)
+        .take(MAX_HEIGHT)
+        .collect();
     let indent = |period: &Period| if period.section.is_some() { 2 } else { 0 };
     let width = max_width.unwrap_or(DEFAULT_WIDTH);
     let natural = reader

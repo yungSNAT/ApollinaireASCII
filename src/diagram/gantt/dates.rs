@@ -299,7 +299,7 @@ pub(super) fn format_axis(line: usize, format: &str, at: i64) -> Result<String> 
 
 #[cfg(test)]
 mod tests {
-    use super::{DAY, add_months, days_from_civil};
+    use super::{DAY, add_months, days_from_civil, format_axis, parse_date};
 
     #[test]
     fn adds_calendar_months_holding_the_day_to_the_month_end() {
@@ -308,5 +308,34 @@ mod tests {
         assert_eq!(add_months(at(2026, 1, 31), 1), at(2026, 2, 28));
         assert_eq!(add_months(at(2026, 11, 15), 3), at(2027, 2, 15));
         assert_eq!(add_months(at(1969, 12, 31), 2), at(1970, 2, 28));
+    }
+
+    #[test]
+    fn a_field_takes_as_many_digits_as_its_letters() {
+        let clock = |time: i64| Some(days_from_civil(2026, 12, 15) * DAY + time);
+        for (format, text, at) in [
+            ("D/M/YYYY", "15/12/2026", clock(0)),
+            ("DD/M/YYYY", "5/12/2026", None),
+            ("YYYYMMDD s.S", "20261215 5.7", clock(5700)),
+            ("YYYYMMDD s.S", "20261215 5.72", None),
+            ("YYYYMMDD s.SS", "20261215 5.72", clock(5720)),
+            ("YYYYMMDD s.SSS", "20261215 5.721", clock(5721)),
+        ] {
+            assert_eq!(parse_date(format, text), at, "{format} {text}");
+        }
+    }
+
+    #[test]
+    fn an_axis_writes_weeks_and_halves_of_the_day() {
+        for (day, time, written) in [
+            ((2026, 1, 4), 43_199, "2026 01 01 00 004 7 0 11 AM"),
+            ((2027, 1, 1), 43_200, "2026 53 00 00 001 5 5 12 PM"),
+            ((2024, 12, 31), 300, "2025 01 52 53 366 2 2 12 AM"),
+            ((2026, 3, 11), 46_800, "2026 11 10 10 070 3 3 01 PM"),
+        ] {
+            let at = days_from_civil(day.0, day.1, day.2) * DAY + time * 1000;
+            let axis = format_axis(1, "%G %V %U %W %j %u %w %I %p", at);
+            assert_eq!(axis.as_deref(), Ok(written));
+        }
     }
 }

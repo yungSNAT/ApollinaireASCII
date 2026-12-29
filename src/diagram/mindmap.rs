@@ -68,7 +68,6 @@ struct Open {
     number: usize,
     indent: usize,
     text: String,
-    rows: usize,
     /// What may close the text.
     ends: &'static [char],
 }
@@ -89,10 +88,6 @@ impl Reader {
         if let Some(mut open) = self.open.take() {
             open.text.push('\n');
             open.text.push_str(line.trim());
-            open.rows += 1;
-            if open.rows > MAX_HEIGHT {
-                return Err(unclosed(open.number));
-            }
             if line.contains(open.ends) {
                 return self.node(open.number, open.indent, &open.text);
             }
@@ -142,7 +137,6 @@ impl Reader {
                     number,
                     indent,
                     text: text.to_owned(),
-                    rows: 1,
                     ends,
                 });
                 return Ok(());

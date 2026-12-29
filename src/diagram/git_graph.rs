@@ -280,8 +280,7 @@ impl Reader {
             // A statement may follow on the header's line.
             let Some((upward, after)) = read.filter(|(_, after)| {
                 !["LR", "TB", "BT"].contains(&after.trim())
-                    && (stmt.len() == "gitGraph".len()
-                        || !stmt["gitGraph".len()..].starts_with(|c: char| c.is_alphanumeric()))
+                    && !stmt["gitGraph".len()..].starts_with(|c: char| c.is_alphanumeric())
             }) else {
                 return Err(format!(
                     "Line {number}: a Git graph starts with gitGraph, gitGraph LR:, gitGraph TB: or gitGraph BT:"

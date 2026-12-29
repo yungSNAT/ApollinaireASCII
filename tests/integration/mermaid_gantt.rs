@@ -10,7 +10,7 @@ use apollinaire_ascii::{
 
 #[test]
 fn gantt_fixtures_match_their_golden_drawings() {
-    mermaid_support::golden("gantt", 5, None);
+    mermaid_support::golden("gantt", 9, None);
 }
 
 fn rows(source: &str) -> Vec<String> {
@@ -1170,4 +1170,14 @@ fn directives_before_gantt_and_after_comments_follow_mermaid() {
         gantt("gantt\n  %% note\n  %%{init: {\n  T :2026-01-01, 1d").unwrap_err(),
         "Line 3: Mermaid deletes a directive up to its first }%% or the end of the text, later lines included; end the directive with }%%"
     );
+}
+
+#[test]
+fn gantt_keeps_every_row_within_any_width() {
+    let chart =
+        "gantt\naxisFormat %d %B\nsection One\nA :2026-01-28, 40d\nM :milestone, 2026-03-09, 0d";
+    for width in 3..100 {
+        let drawn = mermaid_with_max_width(chart, width).unwrap();
+        assert!(drawn.width() <= width, "{width}:\n{}", drawn.text());
+    }
 }

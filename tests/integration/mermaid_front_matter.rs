@@ -70,6 +70,10 @@ fn front_matter_is_refused_when_unclosed_titled_or_not_first() {
             "Line 2: front matter is read only as block key: value lines",
         ),
         (
+            "---\ndescription:\u{e9}\n---\npie\n\"a\": 1",
+            "Line 2: front matter is read only as block key: value lines",
+        ),
+        (
             "---\ntitle: \u{4e2d}\n---\npie\n  \"a\" : 1",
             "Line 2: title in front matter must be 1 line of text with an ASCII form",
         ),

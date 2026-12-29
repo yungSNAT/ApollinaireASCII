@@ -1,0 +1,13 @@
+block
+columns 2
+Shop Bank Till
+Post Desk Mill
+Post-- "calls" -->Bank
+Till-- "checks reads" -->Desk
+Bank-- "calls" -->Mill
+Shop-- "stores logs" -->Desk
+Mill-- "checks writes" -->Desk
+Post-- "asks writes" -->Desk
+Till-- "signs" -->Shop
+Desk-- "asks" -->Till
+Desk-- "sends" -->Bank

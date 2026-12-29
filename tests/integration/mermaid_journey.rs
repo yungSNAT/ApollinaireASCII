@@ -231,3 +231,18 @@ fn journey_refuses_too_many_sections_or_rows_with_the_count() {
         "The user journey needs 258 rows; a drawing has at most 256"
     );
 }
+
+#[test]
+fn journey_is_the_same_until_the_width_is_too_narrow_for_it() {
+    let chart = "journey\nMake tea: 5: Me, Cat\nDrink: 3: Me";
+    let full = mermaid(chart).unwrap();
+    let width = full
+        .text()
+        .lines()
+        .map(|line| line.trim_end().len())
+        .max()
+        .unwrap();
+    let within = |width| mermaid_with_max_width(chart, width).unwrap();
+    assert_eq!(within(width).text(), full.text());
+    assert!(within(width - 1).width() < width);
+}

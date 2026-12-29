@@ -1370,29 +1370,20 @@ fn wildcards(inputs: Vec<PathBuf>) -> Result<Vec<PathBuf>> {
 }
 /// Whether all of `name` matches `pattern`, in which `*` is any text and `?` any 1 byte.
 fn matches_wildcards(pattern: &[u8], name: &[u8]) -> bool {
-    let (mut at, mut from) = (0, 0);
-    // Where the last `*` is and how much of the name it has taken.
-    let mut star = None;
-    while from < name.len() {
-        match pattern.get(at) {
-            Some(b'*') => {
-                star = Some((at, from));
-                at += 1;
-            }
-            Some(&glyph) if glyph == b'?' || glyph == name[from] => {
-                at += 1;
-                from += 1;
-            }
-            _ => {
-                let Some((place, taken)) = star else {
-                    return false;
-                };
-                star = Some((place, taken + 1));
-                (at, from) = (place + 1, taken + 1);
-            }
+    // Whether the pattern so far matches the first 0, 1, 2 and so on bytes of the name.
+    let mut ends = vec![false; name.len()];
+    ends.insert(0, true);
+    for &glyph in pattern {
+        if glyph == b'*' {
+            let first = ends.iter().position(|&end| end).unwrap_or(ends.len());
+            ends[first..].fill(true);
+        } else {
+            let fits = name.iter().map(|&byte| glyph == b'?' || glyph == byte);
+            let longer = ends.iter().zip(fits).map(|(&end, fits)| end && fits);
+            ends = std::iter::once(false).chain(longer).collect();
         }
     }
-    pattern[at..].iter().all(|&glyph| glyph == b'*')
+    ends.pop().unwrap_or_default()
 }
 
 /// Convert each input to a new file in `dir`. A failed input is reported and skipped;

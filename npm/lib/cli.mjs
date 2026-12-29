@@ -8,6 +8,10 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 export const MAX_INPUT_BYTES = 16 * 1024 * 1024;
 const MAX_WASM_USIZE = 0xffffffff;
 const READ_CHUNK_BYTES = 64 * 1024;
+const UTF16_MARKS = new Map([
+  ['fffe', 'utf-16le'],
+  ['feff', 'utf-16be'],
+]);
 const MODULE_DIR = path.dirname(fileURLToPath(import.meta.url));
 const PKG_DIR = path.resolve(MODULE_DIR, '..', 'pkg');
 
@@ -197,10 +201,16 @@ export async function readBoundedText(inputPath, stdin, limit = MAX_INPUT_BYTES)
     inputPath === '-'
       ? await readStreamBounded(stdin, limit, 'Standard input')
       : readFileBounded(inputPath, limit);
+  // `>` in Windows PowerShell 5.1 writes UTF-16 with a byte order mark.
+  const utf16 = UTF16_MARKS.get(bytes.toString('hex', 0, 2));
   try {
-    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
+    return new TextDecoder(utf16 ?? 'utf-8', { fatal: true, ignoreBOM: !utf16 }).decode(bytes);
   } catch {
-    throw new Error('Text input must be UTF-8 containing printable ASCII');
+    throw new Error(
+      utf16
+        ? 'The input starts as UTF-16 text but is not valid UTF-16'
+        : 'Text input must be UTF-8 containing printable ASCII',
+    );
   }
 }
 

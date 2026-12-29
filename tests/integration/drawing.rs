@@ -359,6 +359,19 @@ fn tables_size_columns_to_their_widest_cell_and_rule_the_chosen_rows() {
 }
 
 #[test]
+fn tables_fill_every_row_a_drawing_has() {
+    for (rules, most) in [
+        (TableRules::Header, 253),
+        (TableRules::Every, 127),
+        (TableRules::None, 254),
+    ] {
+        table(&"a\n".repeat(most), b'|', rules).unwrap();
+        let error = table(&"a\n".repeat(most + 1), b'|', rules).unwrap_err();
+        assert_eq!(error, "The table is taller than 256 rows");
+    }
+}
+
+#[test]
 fn tables_refuse_blank_text_unprintable_bytes_and_oversized_results() {
     for blank in ["", "\n \n"] {
         assert_eq!(

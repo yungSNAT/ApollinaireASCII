@@ -6,6 +6,7 @@
 
 use std::collections::HashMap;
 
+use super::characters::is_held;
 use super::sequence::{
     Arrow, Diagram, Event, Lane, MAX_EVENTS, MAX_PARTICIPANTS, Place, draw_fitted,
 };
@@ -143,41 +144,33 @@ struct Reader<'a> {
 /// The end of the string that opens at `open`, past its closing quote if it has one on its line.
 fn quoted_end(text: &str, open: usize) -> Option<usize> {
     let bytes = text.as_bytes();
-    let mut at = open + 1;
-    loop {
-        match bytes.get(at)? {
-            b'\\' => at += 2,
-            b'"' if at > open + 1 && bytes.get(at + 1) == Some(&b'"') => at += 2,
+    let mut taken = false;
+    for at in open + 1..bytes.len() {
+        if std::mem::take(&mut taken) {
+            continue;
+        }
+        match bytes[at] {
+            b'\\' => taken = true,
+            b'"' if at > open + 1 && bytes.get(at + 1) == Some(&b'"') => taken = true,
             b'"' => return Some(at + 1),
             b'\n' => return None,
-            _ => at += 1,
+            _ => {}
         }
     }
-}
-
-/// Where to read on from the quote at `open`: past its string, or past it alone when it does not
-/// close. Then every quote before `plain`, the end of its line, is an ordinary character.
-fn past_quote(text: &str, open: usize, plain: &mut usize) -> usize {
-    if open < *plain {
-        return open + 1;
-    }
-    quoted_end(text, open).unwrap_or_else(|| {
-        *plain = text[open..].find('\n').map_or(text.len(), |end| open + end);
-        open + 1
-    })
+    None
 }
 
 /// The text a string stands for.
 fn unescaped(quoted: &str) -> String {
     let mut text = String::new();
-    let mut chars = quoted[1..quoted.len() - 1].chars();
+    let mut chars = quoted[1..].chars();
     while let Some(c) = chars.next() {
         match c {
             '\\' => match chars.next() {
                 Some('n' | 'r' | 't') => text.push(' '),
                 other => text.extend(other),
             },
-            // Another quote follows it.
+            // Another quote follows it, or nothing does at the end.
             '"' => text.extend(chars.next()),
             _ => text.push(c),
         }
@@ -205,76 +198,70 @@ fn headed(kind: &str, text: &str) -> String {
 }
 
 fn is_name(c: char) -> bool {
-    c.is_ascii_alphanumeric() || matches!(c, '_' | '$') || !c.is_ascii()
+    c.is_ascii_alphanumeric() || matches!(c, '_' | '$') || is_held(c)
 }
 
 impl<'a> Reader<'a> {
-    /// The first token at or after `at`.
-    fn token(&self, mut at: usize) -> Token {
+    /// The first token at or after `from`.
+    fn token(&self, from: usize) -> Token {
         let text = self.text;
+        let mut rest = &text[from..];
+        // Only looked for by what reads to it, so that a long line is not read again for each word.
+        let line_length = |rest: &str| rest.find('\n').unwrap_or(rest.len());
         loop {
-            let rest = &text[at..];
-            let word = |part: fn(char) -> bool| {
-                let end = rest[1..].find(|c| !part(c));
-                at + 1 + end.unwrap_or(rest.len() - 1)
-            };
-            // Only looked for by what reads to it, so that a long line is not read again for each word.
-            let line_end = || at + rest.find('\n').unwrap_or(rest.len());
-            let Some(first) = rest.chars().next() else {
-                return Token {
-                    kind: Kind::End,
-                    start: at,
-                    end: at,
-                };
-            };
-            let (kind, end) = match first {
-                ' ' => {
-                    at += 1;
-                    continue;
-                }
-                '%' if rest.starts_with("%%") => {
-                    at = line_end();
-                    continue;
-                }
-                '/' if rest.starts_with("/*") => {
-                    at = rest.find("*/").map_or(text.len(), |end| at + end + 2);
-                    continue;
-                }
-                '\n' | ';' => (Kind::Break, at + 1),
-                '/' if rest.starts_with("//") => (Kind::Comment, line_end()),
-                '"' => match quoted_end(text, at) {
-                    Some(end) => (Kind::Quoted, end),
-                    None => (Kind::Mark(b'"'), at + 1),
-                },
-                '@' if rest[1..].starts_with(|c: char| c.is_ascii_alphabetic() || c == '_') => (
-                    Kind::Annotator,
-                    word(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-')),
-                ),
-                '<' if rest.starts_with("<<") => match rest.find(">>") {
-                    Some(end) if !rest[..end].contains('\n') => (Kind::Stereotype, at + end + 2),
-                    _ => (Kind::Mark(b'<'), at + 1),
-                },
-                '#' => (Kind::Colour, word(|c| c.is_ascii_alphanumeric())),
-                '-' if rest.starts_with("-->") => (Kind::Reply, at + 3),
-                '-' if rest.starts_with("->") => (Kind::Arrow, at + 2),
-                _ if is_name(first) => {
-                    // A `-` before more of a name is part of it.
-                    let mut parts = rest.char_indices();
-                    let end = parts.find(|&(i, c)| {
-                        !(is_name(c) || c == '-' && rest[i + 1..].starts_with(is_name))
-                    });
-                    let end = at + end.map_or(rest.len(), |(i, _)| i);
-                    let digits = text[at..end].bytes().all(|b| b.is_ascii_digit());
-                    (if digits { Kind::Number } else { Kind::Name }, end)
-                }
-                // Every other character is ASCII.
-                _ => (Kind::Mark(first as u8), at + 1),
-            };
+            rest = rest.trim_start_matches(' ');
+            if rest.starts_with("%%") {
+                rest = &rest[line_length(rest)..];
+            } else if rest.starts_with("/*") {
+                rest = rest.split_once("*/").map_or("", |(_, after)| after);
+            } else {
+                break;
+            }
+        }
+        let start = text.len() - rest.len();
+        let Some(first) = rest.chars().next() else {
             return Token {
-                kind,
-                start: at,
-                end,
+                kind: Kind::End,
+                start,
+                end: start,
             };
+        };
+        let word = |part: fn(char) -> bool| rest.len() - rest[1..].trim_start_matches(part).len();
+        let (kind, length) = match first {
+            '\n' | ';' => (Kind::Break, 1),
+            '/' if rest.starts_with("//") => (Kind::Comment, line_length(rest)),
+            '"' => match quoted_end(rest, 0) {
+                Some(end) => (Kind::Quoted, end),
+                None => (Kind::Mark(b'"'), 1),
+            },
+            '@' if rest[1..].starts_with(|c: char| c.is_ascii_alphabetic() || c == '_') => (
+                Kind::Annotator,
+                word(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-')),
+            ),
+            '<' if rest.starts_with("<<") => match rest.find(">>") {
+                Some(end) if !rest[..end].contains('\n') => (Kind::Stereotype, end + 2),
+                _ => (Kind::Mark(b'<'), 1),
+            },
+            '#' => (Kind::Colour, word(|c| c.is_ascii_alphanumeric())),
+            '-' if rest.starts_with("-->") => (Kind::Reply, 3),
+            '-' if rest.starts_with("->") => (Kind::Arrow, 2),
+            _ if is_name(first) => {
+                // A `-` before more of a name is part of it.
+                let mut parts = rest.char_indices();
+                let end = parts.find(|&(i, c)| {
+                    !(is_name(c) || c == '-' && rest[i + 1..].starts_with(is_name))
+                });
+                let end = end.map_or(rest.len(), |(i, _)| i);
+                let digits = rest[..end].bytes().all(|b| b.is_ascii_digit());
+                (if digits { Kind::Number } else { Kind::Name }, end)
+            }
+            // Every other character is ASCII.
+            _ => (Kind::Mark(first as u8), 1),
+        };
+        Token {
+            kind,
+            start,
+            end: start + length,
         }
     }
 
@@ -445,30 +432,54 @@ impl<'a> Reader<'a> {
         Ok(id)
     }
 
+    /// The first byte from `start` on that is in no string and that `stop` takes.
+    fn outside_strings(
+        &self,
+        start: usize,
+        mut stop: impl FnMut(usize, u8) -> bool,
+    ) -> Option<usize> {
+        let mut string_end = 0;
+        // After a quote that does not close, the other quotes on its line are ordinary characters.
+        let mut unclosed = false;
+        let mut bytes = self.text.bytes().enumerate().skip(start);
+        let found = bytes.find(|&(at, byte)| {
+            if at < string_end {
+                return false;
+            }
+            match byte {
+                b'\n' => unclosed = false,
+                b'"' => {
+                    string_end = if unclosed {
+                        0
+                    } else {
+                        quoted_end(self.text, at).unwrap_or_default()
+                    };
+                    unclosed = string_end == 0;
+                }
+                _ => {}
+            }
+            stop(at, byte)
+        });
+        found.map(|(at, _)| at)
+    }
+
     /// What is in the brackets that open here, which may run over several lines.
     fn brackets(&mut self) -> Result<Option<&'a str>> {
         let Some(open) = self.eat(Kind::Mark(b'(')) else {
             return Ok(None);
         };
-        let bytes = self.text.as_bytes();
         let mut depth = 1;
-        let mut at = open.end;
-        let mut plain = 0;
-        while depth > 0 {
-            match bytes.get(at) {
-                Some(b'(') => depth += 1,
-                Some(b')') => depth -= 1,
-                Some(b'"') => {
-                    at = past_quote(self.text, at, &mut plain);
-                    continue;
-                }
-                Some(_) => {}
-                None => return Err(self.fault(open.start, "the ( here is not closed")),
+        let close = self.outside_strings(open.end, |_, byte| {
+            match byte {
+                b'(' => depth += 1,
+                b')' => depth -= 1,
+                _ => {}
             }
-            at += 1;
-        }
-        self.at = at;
-        Ok(Some(self.text[open.end..at - 1].trim()))
+            depth == 0
+        });
+        let close = close.ok_or_else(|| self.fault(open.start, "the ( here is not closed"))?;
+        self.at = close + 1;
+        Ok(Some(self.text[open.end..close].trim()))
     }
 
     /// The rest of a message's line. In a block it ends at the `}` that closes the block.
@@ -540,6 +551,7 @@ impl<'a> Reader<'a> {
                 Kind::Mark(b'}') => return Err(self.fault(token.start, "this } closes no block")),
                 _ => self.statement(token, caller, parent, depth)?,
             }
+            debug_assert!(self.at > token.start, "a statement was read");
         }
     }
 
@@ -704,18 +716,11 @@ impl<'a> Reader<'a> {
     fn value(&mut self) -> Result<String> {
         let bytes = self.text.as_bytes();
         let start = self.at;
-        let mut at = start;
-        let mut plain = 0;
-        while let Some(byte) = bytes.get(at) {
-            match byte {
-                b'\n' | b';' | b'}' => break,
-                b'/' if bytes.get(at + 1) == Some(&b'/') => break,
-                b'"' => at = past_quote(self.text, at, &mut plain),
-                _ => at += 1,
-            }
-        }
-        self.at = at;
-        self.shown(&unquoted(self.text[start..at].trim()))
+        let end = self.outside_strings(start, |at, byte| {
+            matches!(byte, b'\n' | b';' | b'}') || bytes[at..].starts_with(b"//")
+        });
+        self.at = end.unwrap_or(bytes.len());
+        self.shown(&unquoted(self.text[start..self.at].trim()))
     }
 
     /// `A->B: text`, `A-->B: text` or `A->B.method()`.
@@ -825,7 +830,7 @@ impl<'a> Reader<'a> {
     /// The word after any line breaks, if it is `word`.
     fn follows(&mut self, word: &str) -> bool {
         let mut token = self.peek();
-        while token.kind == Kind::Break && self.word(token) == "\n" {
+        while self.word(token) == "\n" {
             token = self.token(token.end);
         }
         let found = self.word(token) == word;
@@ -848,10 +853,7 @@ impl<'a> Reader<'a> {
             "frame" | "{" => "section",
             _ => kind,
         };
-        let text = match kind {
-            "try" | "{" => String::new(),
-            _ => self.heading()?,
-        };
+        let text = self.heading()?;
         self.step(Step::Block(Event::Open(headed(drawn, &text))))?;
         self.braces(kind, caller, parent, depth)?;
         while kind == "if" && self.follows("else") {
@@ -923,14 +925,16 @@ impl<'a> Reader<'a> {
         self.groups.push(name);
         loop {
             self.skip();
-            match self.peek().kind {
+            let token = self.peek();
+            match token.kind {
                 Kind::Mark(b'}') => break,
                 Kind::End => return Err(self.fault(open.start, "the group here is not closed")),
-                _ if self.word(self.peek()) == "group" => {
-                    return Err(self.fault(self.peek().start, "a group holds no other group"));
+                _ if self.word(token) == "group" => {
+                    return Err(self.fault(token.start, "a group holds no other group"));
                 }
                 _ => self.declaration(Some(id))?,
             }
+            debug_assert!(self.at > token.start, "a declaration was read");
         }
         self.at = self.peek().end;
         self.comments.clear();

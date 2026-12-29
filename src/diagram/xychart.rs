@@ -140,7 +140,7 @@ fn split_title(number: usize, text: &str) -> Result<(String, &str)> {
         list
     } else if let Some((low, _)) = text.split_once("-->") {
         let low = low.trim_end();
-        low.rfind([' ', '\t']).map_or(0, |space| space + 1)
+        low.rfind([' ', '\t']).unwrap_or(0)
     } else {
         text.len()
     };

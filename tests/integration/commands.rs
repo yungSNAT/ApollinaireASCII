@@ -173,7 +173,14 @@ fn an_animated_png_or_webp_says_that_only_its_first_frame_is_drawn() {
     let notice = "is animated and only its first frame is drawn";
     // 2 frames of 2 by 2 pixels.
     let webp = b"RIFF\x84\0\0\0WEBPVP8X\x0a\0\0\0\x02\0\0\0\x01\0\0\x01\0\0ANIM\x06\0\0\0\0\0\0\0\0\0ANMF*\0\0\0\0\0\0\0\0\0\x01\0\0\x01\0\0d\0\0\x02VP8L\x11\0\0\0/\x01@\0\0\x07\xd0\xff\xfe\xf7\xbf\xff\x81\x88\xe8\x7f\0\0ANMF&\0\0\0\0\0\0\0\0\0\x01\0\0\x01\0\0d\0\0\0VP8L\x0e\0\0\0/\x01@\0\0\x07\x10\x11\xfd\x0fDD\xff\x03";
-    for (bytes, noticed) in [(png(b""), false), (animated, true), (webp.to_vec(), true)] {
+    // 1 picture of 2 by 2 pixels with an alpha channel.
+    let still = b"RIFF\x30\0\0\0WEBPVP8X\x0a\0\0\0\x10\0\0\0\x01\0\0\x01\0\0VP8L\x11\0\0\0/\x01@\0\0\x07\xd0\xff\xfe\xf7\xbf\xff\x81\x88\xe8\x7f\0\0";
+    for (bytes, noticed) in [
+        (png(b""), false),
+        (still.to_vec(), false),
+        (animated, true),
+        (webp.to_vec(), true),
+    ] {
         let run = cli_stdin(&["image", "-", "--width", "1"], &bytes);
         let said = String::from_utf8(run.stderr).unwrap();
         assert!(run.status.success(), "{said}");
@@ -317,6 +324,7 @@ fn a_default_sky_suits_its_size() {
     );
     assert_eq!(SkyOptions::sized(6, 4).moons, 1);
     assert_eq!(SkyOptions::sized(5, 4).moons, 0);
+    assert_eq!(SkyOptions::sized(5, 100).stars, 18);
     assert_eq!(SkyOptions::sized(6, 3).moons, 0);
     for width in (1..=80).step_by(3) {
         for height in 1..=24 {

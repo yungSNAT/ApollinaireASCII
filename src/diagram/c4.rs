@@ -241,16 +241,14 @@ fn is_style_call(lower: &str) -> bool {
 /// The name and arguments of a call, and what is after it.
 fn parse_call(stmt: &str) -> Option<(&str, &str, &str)> {
     let (name, rest) = stmt.split_once('(')?;
-    let (mut quoted, mut escaped, mut depth) = (false, false, 0);
+    let (mut quoted, mut depth) = (false, 0);
     let end = rest.find(|c| {
         match c {
-            _ if escaped => {}
             '"' => quoted = !quoted,
             '(' if !quoted => depth += 1,
             ')' if !quoted => depth -= 1,
             _ => {}
         }
-        escaped = c == '\\' && quoted && !escaped;
         depth < 0
     });
     // An argument whose quotes do not close is refused as it is read.

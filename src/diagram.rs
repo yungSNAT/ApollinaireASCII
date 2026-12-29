@@ -345,36 +345,39 @@ fn without_marks(text: &str) -> String {
     let mut chars: Vec<Option<char>> = text.chars().map(Some).collect();
     // The runs of `*` and of `_` that may open emphasis: where each starts and what is left of it.
     let mut open: [Vec<(usize, usize)>; 2] = Default::default();
-    let mut at = 0;
-    while at < chars.len() {
-        let mark = match chars[at] {
-            Some(mark @ ('*' | '_')) => mark,
-            Some('\\') if matches!(chars.get(at + 1), Some(Some(c)) if c.is_ascii_punctuation()) => {
-                chars[at] = None;
-                at += 2;
-                continue;
+    let mut read = 0;
+    for start in 0..chars.len() {
+        if start < read {
+            continue;
+        }
+        let Some(mark @ ('*' | '_' | '`' | '\\')) = chars[start] else {
+            continue;
+        };
+        if mark == '\\' {
+            let marked = chars.get(start + 1).copied().flatten();
+            if marked.is_some_and(|c| c.is_ascii_punctuation()) {
+                chars[start] = None;
             }
-            Some('`') => {
-                let run = chars[at..].iter().take_while(|&&c| c == Some('`'));
-                let run = run.count();
-                let close = chars[at + run..].iter().position(|&c| c == Some('`'));
-                if let (1, Some(length)) = (run, close) {
-                    chars[at] = None;
-                    at += length + 1;
-                    chars[at] = None;
-                }
-                at += run;
-                continue;
-            }
+            read = start + 2;
+            continue;
+        }
+        let same = chars[start..].iter().take_while(|&&c| c == Some(mark));
+        let mut left = same.count();
+        let end = start + left;
+        read = end;
+        let kind = match mark {
+            '*' => 0,
+            '_' => 1,
             _ => {
-                at += 1;
+                let close = chars[end..].iter().position(|&c| c == Some('`'));
+                if let (1, Some(length)) = (left, close) {
+                    chars[start] = None;
+                    chars[end + length] = None;
+                    read = end + length + 1;
+                }
                 continue;
             }
         };
-        let start = at;
-        while chars.get(at) == Some(&Some(mark)) {
-            at += 1;
-        }
         // Whether white space, or that or punctuation, is beside the run. A mark taken out counts
         // as punctuation.
         let side = |beside: Option<&Option<char>>| match beside {
@@ -382,27 +385,25 @@ fn without_marks(text: &str) -> String {
             Some(None) => (false, true),
             None => (true, true),
         };
-        let (before, after) = (side(chars[..start].last()), side(chars.get(at)));
+        let (before, after) = (side(chars[..start].last()), side(chars.get(end)));
         let opens = !after.0 && (!after.1 || before.1) && (mark == '*' || before.1);
         let closes = !before.0 && (!before.1 || after.1) && (mark == '*' || after.1);
-        let mut left = at - start;
-        let kind = usize::from(mark == '_');
-        while closes && left > 0 {
-            let Some((opened, length)) = open[kind].pop() else {
-                break;
-            };
+        while closes && let Some((opened, length)) = open[kind].pop() {
             let used = left.min(length);
             chars[opened + length - used..opened + length].fill(None);
-            chars[at - left..at - left + used].fill(None);
+            chars[end - left..end - left + used].fill(None);
             left -= used;
             if length > used {
                 open[kind].push((opened, length - used));
             }
             let other = &mut open[1 - kind];
             other.truncate(other.partition_point(|run| run.0 < opened));
+            if left == 0 {
+                break;
+            }
         }
         if opens && left > 0 {
-            open[kind].push((at - left, left));
+            open[kind].push((end - left, left));
         }
     }
     chars.into_iter().flatten().collect()
@@ -1637,12 +1638,12 @@ pub fn table(text: &str, separator: u8, rules: TableRules) -> Result<crate::Fram
             crate::MAX_WIDTH
         ));
     }
-    let inner_rules = match rules {
-        TableRules::Every => rows.len() - 1,
-        TableRules::Header => usize::from(rows.len() > 1),
-        _ => 0,
+    let height = match rules {
+        TableRules::Every => 2 * rows.len() + 1,
+        TableRules::Header => rows.len() + 3,
+        TableRules::None => rows.len() + 2,
     };
-    if rows.len() + inner_rules + 2 > crate::MAX_HEIGHT {
+    if height > crate::MAX_HEIGHT {
         return Err(format!(
             "The table is taller than {} rows",
             crate::MAX_HEIGHT

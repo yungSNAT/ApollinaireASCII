@@ -1,0 +1,12 @@
+block
+columns 3
+Shop Bank Till
+Post
+Post-- "reads" -->Shop
+Bank-- "writes" -->Till
+Shop-- "pays" -->Till
+Shop-- "asks" -->Bank
+Till-- "ships sends" -->Post
+Bank-- "signs checks" -->Post
+Post-- "writes" -->Till
+Till-- "ships writes" -->Bank

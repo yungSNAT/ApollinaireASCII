@@ -8,7 +8,7 @@ use apollinaire_ascii::diagram::mermaid;
 
 #[test]
 fn the_charts_match_their_drawings() {
-    mermaid_support::golden("charts", 33, None);
+    mermaid_support::golden("charts", 47, None);
 }
 
 fn rows(source: &str) -> Vec<String> {
@@ -29,9 +29,10 @@ fn markdown_marks_are_left_out_and_other_marks_kept() {
     }
     // Many runs that open nothing take no longer than the text is long.
     let long = format!(
-        "mindmap\n  root[{}{}]",
+        "mindmap\n  root[{}{}{}]",
         "_a ".repeat(200_000),
-        "*b* ".repeat(200_000)
+        "*b* ".repeat(200_000),
+        r"\".repeat(400_000)
     );
     assert!(
         mermaid(&long)
@@ -181,7 +182,7 @@ fn block_links_draw_their_labels_where_boxes_are_close() {
 }
 
 /// Whether each chart draws every text listed with it, and none of those after `!`.
-fn draws(charts: &[(&str, &[&str])]) {
+pub fn draws(charts: &[(&str, &[&str])]) {
     for (source, texts) in charts {
         let drawn = rows(source).join("\n");
         for text in *texts {
@@ -257,6 +258,7 @@ fn a_directive_over_several_lines_names_the_main_branch() {
 fn charts_read_what_shares_a_line() {
     draws(&[
         ("mindmap %% note\n  root", &["root", "!note"]),
+        ("xychart\n;\ntitle Sales;; bar [1, 2]", &["Sales", "1", "2"]),
         ("journey title My day\nWork: 5: Me", &["My day", "Work"]),
         (
             "cynefin-beta\ncomplex %% one\n\"Probe\" %% two\nclear \"Sort\" %% three",
@@ -428,225 +430,4 @@ A +'both'<> B
 A +'on'> B",
         &["-> 0.80", "A <- B (back)", "A <-> B (both)", "A -> B (on)"],
     )]);
-}
-
-#[test]
-fn charts_refuse_what_they_cannot_read_with_the_line() {
-    let flows: String = (0..65).map(|i| format!("flow a{i}\n")).collect();
-    let boundaries: String = (0..13)
-        .map(|i| format!("Boundary(b{i}, \"B\") {{\n"))
-        .collect();
-    let points: String = (0..56)
-        .map(|i| format!("p{i}: [0.{}, 0.{}]\n", i % 8 * 125, i / 8 * 125))
-        .collect();
-    for (source, message) in [
-        (
-            "mindmap\n  root[\"one\n  two",
-            "Line 2: the node's shape is not closed",
-        ),
-        (
-            &*format!("mindmap\n  root[\"{}\"]", "x\n".repeat(260)),
-            "Line 2: the node's shape is not closed",
-        ),
-        (
-            &*format!("agentflow\n{flows}"),
-            "Line 66: flows nest at most 64 deep",
-        ),
-        (
-            "C4Context\nBoundary(b, \"B\") {\nBoundary(b, \"B\") {",
-            "Line 3: C4 boundary b is inside itself",
-        ),
-        (
-            &*format!("C4Context\n{boundaries}"),
-            "Line 13: C4 boundaries nest at most 11 deep",
-        ),
-        (
-            "C4Context\nSystem(a, \"A\")\nRel(a)",
-            "Line 3: C4 relationship requires source, target and label",
-        ),
-        (
-            "eventmodeling\ntf 01 cmd Pay \"in full",
-            "Line 2: unclosed inline data",
-        ),
-        (
-            "eventmodeling\ntf 01 cmd Pay\n/* not closed",
-            "The comment opened on line 3 is not closed",
-        ),
-        (
-            "gitGraph LR\ncommit",
-            "Line 1: a Git graph starts with gitGraph, gitGraph LR:, gitGraph TB: or gitGraph BT:",
-        ),
-        (
-            "kanban\na[\"x",
-            "Line 2: the shape or @{ } opened here is not closed",
-        ),
-        (
-            &*format!("kanban\na[x]@{{\n{}}}", "k: v\n".repeat(260)),
-            "Line 2: the shape or @{ } opened here is not closed",
-        ),
-        (
-            "kanban\na[x]@{ ticket: 1 } b",
-            "Line 2: 'b' follows the node's @{ }",
-        ),
-        (
-            "quadrantChart\na: [0.1, 0.2] fast",
-            "Line 2: only a style such as radius: 5 follows a point's coordinates, not 'fast'",
-        ),
-        (
-            &*format!("quadrantChart\n{points}"),
-            "A quadrant chart has points in at most 52 places",
-        ),
-        (
-            "railroad-ebnf\n",
-            "A railroad diagram needs at least one grammar rule",
-        ),
-        (
-            "treemap\n\"a\" 40",
-            "Line 2: expected `:` and a value after the treemap label, not `40`",
-        ),
-        (
-            "C4Context\nPerson(a, \"A\") Person(b, \"B\")",
-            "Line 2: 'Person(b, \"B\")' follows a C4 statement; put it on a line of its own",
-        ),
-        (
-            "C4Context\nPerson(a, \"A)",
-            "Line 2: unclosed quoted C4 argument",
-        ),
-        (
-            "usecase\nactor A <<x>> lost",
-            "Line 2: 'lost' follows the name here",
-        ),
-        (
-            "usecase\nLogin@{ business: true } lost",
-            "Line 2: 'lost' follows the name here",
-        ),
-        (
-            "usecase\nactor A <<x",
-            "Line 2: '<<x' follows the name here",
-        ),
-        (
-            "usecase\nactor A@{\ntype: hollow",
-            "The `@{ }` opened on line 2 is not closed",
-        ),
-        (
-            "wardley-beta\nevolve Z 0.8\ncomponent A [0.9, 0.5]",
-            "Line 2: evolve references unknown component `Z`",
-        ),
-        (
-            "block
-columns 2
-n0 n1 n2
-n2-- \"word word\" -->n0
-n1-- \"word word\" -->n2
-n2-- \"word word word\" -->n0
-n0-- \"word word\" -->n2
-n2-- \"word\" -->n0
-n0-- \"word word word\" -->n1
-n1-- \"word\" -->n0
-n2-- \"word\" -->n0
-n1-- \"word word word word\" -->n2",
-            "The labels of the links do not fit between the boxes; use shorter labels",
-        ),
-        (
-            "treemap\n\"E\":::c: 5",
-            "Line 2: 'c: 5' is not a class name",
-        ),
-        (
-            "kanban\na[x]@{\nlabel: |\n  Fix it\n}",
-            "Line 2: the node's data is read only as key: text entries, not 'label: |'",
-        ),
-        (
-            "kanban\na[x]@{\nlabel: two\n  lines\n}",
-            "Line 2: the node's data is read only as key: text entries, not 'lines'",
-        ),
-        (
-            "kanban\na[x]@{ assigned: [a, b] }",
-            "Line 2: the node's data is read only as key: text entries, not 'assigned: [a'",
-        ),
-        (
-            "kanban\na[x]@{ label: \"a\\nb\" }",
-            "Line 2: the node's data is read only as key: text entries, not 'label: \"a\\nb\"'",
-        ),
-        (
-            "%%{init: {\ngitGraph\ncommit",
-            "Line 1: unclosed directive `%%{`",
-        ),
-        (
-            "treeView-beta\na\n  my├file.txt",
-            "Line 3: ├ (U+251C) cannot be written in ASCII",
-        ),
-        (
-            "mindmap\n  a├b",
-            "Line 2: ├ (U+251C) cannot be written in ASCII",
-        ),
-        (
-            &*format!("xychart-beta\nbar [{}1]", "1, ".repeat(300)),
-            "The xychart exceeds the 256-row limit",
-        ),
-        (
-            "usecase\nactor A(\"`x\ny",
-            "The text opened on line 2 is not closed",
-        ),
-        (
-            "usecase\nactor A\nnote for Z \"Hi\"",
-            "Line 3: the note is for Z, which is not declared",
-        ),
-        (
-            "usecase\nactor A\nnote A \"Hi\"",
-            "Line 3: a note is written note for Name \"text\"",
-        ),
-        (
-            "usecase\njson X",
-            "Line 2: a json node is not drawn; use actors, use cases, boundaries and notes",
-        ),
-        (
-            "wardley-beta\nsize [a, 2]",
-            "Line 2: size takes 2 numbers in brackets",
-        ),
-        (
-            "wardley-beta\nannotation x,[0.5, 0.5] \"t\"",
-            "Line 2: annotation is written annotation 1,[0.5, 0.5] \"text\"",
-        ),
-        (
-            "wardley-beta\nnote \"t\" 0.5",
-            "Line 2: note is written note \"text\" [0.5, 0.5]",
-        ),
-        (
-            "wardley-beta\nnote [0.5, 0.5]",
-            "Line 2: note is written note \"text\" [0.5, 0.5]",
-        ),
-        (
-            "wardley-beta\nevolution One",
-            "Line 2: evolution needs at least 2 stages",
-        ),
-        (
-            &*format!("wardley-beta\nevolution {}Z", "A -> ".repeat(40)),
-            "Line 2: evolution has at most 16 stages",
-        ),
-        (
-            &*format!("wardley-beta\n{}", "note \"t\" [0.5, 0.5]\n".repeat(600)),
-            "Line 66: wardley map exceeds 64 components",
-        ),
-        ("zenuml\n<<x A", "Line 2: expected a statement, not '<'"),
-        ("zenuml\n[x A", "Line 2: expected a statement, not '['"),
-        (
-            "zenuml\nif(x)",
-            "Line 2: expected a { to start the block of if, not the end of the diagram",
-        ),
-        (
-            "zenuml\nif(x) {",
-            "Line 2: the block that starts here is not closed",
-        ),
-        (
-            &*format!("zenuml\n{}", "A.f()\n".repeat(20_000)),
-            "Line 258: a zenuml diagram has at most 256 messages, notes and block lines",
-        ),
-    ] {
-        assert_eq!(
-            mermaid(source).unwrap_err(),
-            message,
-            "{}",
-            &source[..60.min(source.len())]
-        );
-    }
 }

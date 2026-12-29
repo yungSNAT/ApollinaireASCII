@@ -1,0 +1,15 @@
+block
+columns 2
+Shop Bank Till
+Post Desk Mill
+Yard
+Desk-- "writes" -->Shop
+Yard-- "writes" -->Desk
+Shop-- "pays" -->Post
+Post-- "logs" -->Desk
+Till-- "pays" -->Yard
+Till-- "asks" -->Shop
+Post-- "checks" -->Mill
+Bank-- "loads" -->Desk
+Yard-- "calls logs" -->Till
+Yard-- "loads" -->Post
