@@ -290,11 +290,11 @@ packet-beta
     assert!(st.lines().any(|l| l.starts_with("|||")), "{st}");
     assert_tokens_preserved(&st, &["bit0:A", "bit1:B"]);
 
-    // Field with inner > 0 on row 0 and inner == 0 on row 1 stays in-box, not in Fields:.
+    // A field whose last bit has no room for its number is listed, though its label is drawn.
     let cross = mermaid_with_max_width("packet\n  0: \"Flag\"\n  1-16: \"CrossRow\"", 17).unwrap();
     let ct = cross.text();
     assert!(
-        ct.contains("bit 0: Flag") && !ct.contains("bits 1-16:"),
+        ct.contains("bit 0: Flag") && ct.contains("bits 1-16:"),
         "{ct}"
     );
     assert_tokens_preserved(&ct, &["CrossRow"]);
@@ -430,24 +430,24 @@ fn covers_narrow_wrapping_fallbacks_and_exact_width_boundaries() {
         bug.text()
     );
 
-    // Packet ruler marks and BITS_PER_ROW (`32`) width boundaries.
+    // The bit numbers of a packet at the widths where its rows change.
     let pkt_src = "packet\n  0-15: \"Src\"\n  16-31: \"Dst\"";
     let pkt_full = mermaid_with_max_width(pkt_src, 80).unwrap();
     let full_ruler = pkt_full.text().lines().next().unwrap().to_owned();
     assert!(
-        full_ruler.starts_with('0') && full_ruler.contains("31"),
+        full_ruler.starts_with("+0-") && full_ruler.contains("-31+"),
         "{full_ruler}"
     );
 
     let pkt_32 = mermaid_with_max_width(pkt_src, 32).unwrap();
     let ruler_32 = pkt_32.text().lines().next().unwrap().to_owned();
     assert!(
-        pkt_32.width() <= 32 && ruler_32.contains("30") && !ruler_32.contains("31"),
+        pkt_32.width() <= 32 && ruler_32.contains("30+") && !ruler_32.contains("31"),
         "{ruler_32}"
     );
 
     let pkt_40 = mermaid_with_max_width(pkt_src, 40).unwrap();
     let ruler_40 = pkt_40.text().lines().next().unwrap().to_owned();
     assert_eq!(pkt_40.width(), 33, "{}", pkt_40.text());
-    assert!(ruler_40.contains("31"), "{ruler_40}");
+    assert!(ruler_40.contains("31+"), "{ruler_40}");
 }

@@ -106,7 +106,7 @@ fn charts_keep_marks_inside_names_and_values() {
         ),
         (
             "wardley\nevolution A -> B\ncomponent X [0.5, 0.5]",
-            &["A | B ->"],
+            &["  A                       B"],
         ),
         // Equal stages when 1 end is not given, even the last.
         (

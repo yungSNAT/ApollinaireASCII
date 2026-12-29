@@ -606,6 +606,23 @@ fn build_plot(r: &Reader, inner_w: usize) -> (Vec<Vec<char>>, Vec<String>) {
     (grid, legend)
 }
 
+/// The names of the stages, each under its columns if they all fit there.
+fn stage_names(r: &Reader, inner_w: usize) -> String {
+    let mut line = String::new();
+    let ends = r.dividers().into_iter().chain([1.0]);
+    for (stage, end) in r.stages.iter().zip(ends) {
+        line.push_str("  ");
+        line.push_str(&stage.name);
+        let end = (end * inner_w as f64) as usize;
+        if line.len() > end {
+            let names: Vec<&str> = r.stages.iter().map(|stage| stage.name.as_str()).collect();
+            return format!("  {}", names.join(" | "));
+        }
+        line.extend(std::iter::repeat_n(' ', end - line.len()));
+    }
+    line.trim_end().to_owned()
+}
+
 fn draw(r: &Reader, max_width: Option<usize>) -> Result<Frame> {
     let cap = super::check_min_width(max_width, 3, "wardley map")?;
     let inner_w = PLOT_W.min(cap - 2);
@@ -614,7 +631,7 @@ fn draw(r: &Reader, max_width: Option<usize>) -> Result<Frame> {
     if let Some(title) = &r.title {
         super::push_wrapped(&mut lines, title, cap);
     }
-    super::push_wrapped(&mut lines, "^ Visible", cap);
+    super::push_wrapped(&mut lines, "^ Visibility", cap);
     let border = format!("+{}+", "-".repeat(inner_w));
     lines.push(border.clone());
     for row in grid {
@@ -622,8 +639,8 @@ fn draw(r: &Reader, max_width: Option<usize>) -> Result<Frame> {
         lines.push(format!("|{text}|"));
     }
     lines.push(border);
-    let stages: Vec<&str> = r.stages.iter().map(|stage| stage.name.as_str()).collect();
-    super::push_wrapped(&mut lines, &format!("  {} ->", stages.join(" | ")), cap);
+    super::push_wrapped(&mut lines, &stage_names(r, inner_w), cap);
+    super::push_wrapped(&mut lines, "Evolution ->", cap);
     for entry in legend {
         super::push_wrapped(&mut lines, &entry, cap);
     }

@@ -1,20 +1,25 @@
 // Copyright 2026 Ryan Duguid
 // SPDX-License-Identifier: MIT
 
-//! Mermaid packet diagrams (`packet-beta` / `packet`) drawn as 32-bit ASCII header grids; see
+//! Mermaid packet diagrams (`packet-beta` / `packet`) drawn as ASCII header grids; see
 //! [`packet`].
 
+use super::front_matter::NOT_READ;
 use super::{clean_quoted, split_unquoted, strip_inline_comment};
 use crate::{Frame, MAX_HEIGHT, Result};
+use serde_json::Value;
 
 const BITS_PER_ROW: usize = 32;
 const DEFAULT_WIDTH: usize = 80;
+/// The columns that the bits of a row share, room allowing.
+const PLOT_COLS: usize = 64;
 
 /// Draw a Mermaid packet diagram (`packet-beta` or `packet`) in printable ASCII.
 ///
 /// Fields are given by inclusive bit range (`0-15: "Source Port"`), single bit (`16: "URG"`),
 /// or relative width (`+8: "Flags"`), and laid out across 32-bit rows (or narrower rows when
-/// `--max-width` requires).
+/// `--max-width` requires). The first and last bit of each field are on the line above it. The
+/// settings `bitsPerRow`, `showBits` and `bitOrder` of `packet` are read.
 ///
 /// ```
 /// use apollinaire_ascii::diagram::packet;
@@ -98,7 +103,7 @@ pub(super) fn packet_fitted(source: &str, max_width: Option<usize>) -> Result<Fr
     if fields.is_empty() {
         return Err("A packet diagram needs at least one bit field".into());
     }
-    draw(title.as_deref(), &fields, max_width)
+    draw(title.as_deref(), &fields, &Look::read(source)?, max_width)
 }
 
 struct Field {
@@ -107,125 +112,226 @@ struct Field {
     label: String,
 }
 
-fn build_packet_ruler(bits_per_row: usize, cols_per_bit: usize, row_w: usize) -> String {
-    let mut ruler = vec![' '; row_w];
-    let step = (bits_per_row / 4).max(1);
-    let mut marks = vec![0usize, bits_per_row - 1];
-    let mut m = step;
-    while m < bits_per_row - 1 {
-        marks.push(m);
-        m += step;
-    }
-    marks.sort_unstable();
-    marks.dedup();
-    for mark in marks {
-        let s = mark.to_string();
-        let pos = mark * cols_per_bit;
-        for (i, ch) in s.chars().enumerate() {
-            if pos + i < ruler.len() {
-                ruler[pos + i] = ch;
-            }
-        }
-    }
-    ruler.into_iter().collect::<String>().trim_end().to_owned()
+/// What Mermaid's `packet` settings say of the drawing.
+struct Look {
+    bits_per_row: usize,
+    numbers: bool,
+    descending: bool,
 }
 
-fn draw(title: Option<&str>, fields: &[Field], max_width: Option<usize>) -> Result<Frame> {
+impl Look {
+    /// The settings in the front matter of `source`, and in its directives, which come after.
+    fn read(source: &str) -> Result<Self> {
+        let mut look = Self {
+            bits_per_row: BITS_PER_ROW,
+            numbers: true,
+            descending: false,
+        };
+        // Only the front matter: the chart is read already.
+        let front = super::mermaid_lines_with(
+            source,
+            |number, path, text| {
+                let unread = match path {
+                    ["config", "packet"] => text.starts_with('{') && !text.starts_with("{}"),
+                    ["config", "packet", "bitsPerRow" | "showBits" | "bitOrder"] => {
+                        text.is_empty() || text.starts_with(['#', '{', '[', '|', '>'])
+                    }
+                    _ => false,
+                };
+                if unread {
+                    return Err(format!("Line {number}: {NOT_READ}"));
+                }
+                if let ["config", "packet", key] = path {
+                    match text {
+                        "false" | "False" | "FALSE" | "0" => look.set(key, &false.into()),
+                        _ => look.set(key, &text.into()),
+                    }
+                }
+                Ok(())
+            },
+            |_, _| Err(String::new()),
+        );
+        if let Err(error) = front
+            && !error.is_empty()
+        {
+            return Err(error);
+        }
+        for directive in source.split("%%{").skip(1) {
+            let text = directive.split("}%%").next().unwrap_or_default();
+            for key in ["bitsPerRow", "showBits", "bitOrder"] {
+                if let Some(value) = super::git_graph::directive_value(text, "packet", key) {
+                    look.set(key, &value);
+                }
+            }
+        }
+        Ok(look)
+    }
+
+    /// As Mermaid does, a row length that is not a whole number above 0 is 32, and numbers are
+    /// hidden by what JavaScript takes as false.
+    fn set(&mut self, key: &str, value: &Value) {
+        match key {
+            "bitsPerRow" => {
+                let text = value.as_str().and_then(|text| text.trim().parse().ok());
+                self.bits_per_row = value
+                    .as_f64()
+                    .or(text)
+                    .filter(|bits| *bits >= 1.0 && bits.fract() == 0.0)
+                    .map_or(BITS_PER_ROW, |bits| bits as usize);
+            }
+            "showBits" => self.numbers = *value != false && *value != 0.0 && *value != "",
+            "bitOrder" => self.descending = value == "descending",
+            _ => {}
+        }
+    }
+
+    /// The pieces of the fields in a row, whose bits are `bit_cols` columns each.
+    fn pieces(&self, fields: &[Field], row: usize, bits: usize, bit_cols: usize) -> Vec<Piece> {
+        let first = row * bits;
+        let last = first + bits - 1;
+        // Each field starts where the one before it ends.
+        let from = fields.partition_point(|field| field.end < first);
+        let in_row = fields[from..]
+            .iter()
+            .take_while(|field| field.start <= last);
+        let pieces = in_row.enumerate().map(|(at, field)| {
+            let (start, end) = (field.start.max(first), field.end.min(last));
+            let (left, right) = (start - first, end - first + 1);
+            let (left, right, outer) = if self.descending {
+                (bits - right, bits - left, [end, start])
+            } else {
+                (left, right, [start, end])
+            };
+            Piece {
+                field: from + at,
+                left: left * bit_cols,
+                right: right * bit_cols,
+                bits: outer,
+            }
+        });
+        pieces.collect()
+    }
+}
+
+/// The part of a field that is in 1 row: the columns of its sides and the bits next to them.
+struct Piece {
+    field: usize,
+    left: usize,
+    right: usize,
+    bits: [usize; 2],
+}
+
+fn draw(
+    title: Option<&str>,
+    fields: &[Field],
+    look: &Look,
+    max_width: Option<usize>,
+) -> Result<Frame> {
     let cap = super::check_min_width(max_width, 5, "packet diagram")?;
-    let limit = max_width.map_or(DEFAULT_WIDTH, |_| cap);
-    let (bits_per_row, cols_per_bit) = if BITS_PER_ROW * 2 < limit {
-        (BITS_PER_ROW, 2)
-    } else if BITS_PER_ROW < limit {
-        (BITS_PER_ROW, 1)
-    } else {
-        (limit - 1, 1)
-    };
-    let row_w = bits_per_row * cols_per_bit + 1;
-    let total_rows = (fields.iter().map(|f| f.end).max().unwrap_or(0) / bits_per_row) + 1;
+    let wide = look.bits_per_row.min(cap - 1) + 1;
+    let limit = max_width.map_or(DEFAULT_WIDTH.max(wide), |_| cap);
+    let row_bits = look.bits_per_row.min(limit - 1);
+    let bit_cols = ((limit - 1).min(PLOT_COLS) / row_bits).max(1);
+    let width = row_bits * bit_cols + 1;
+    let last = fields.iter().map(|field| field.end).max().unwrap_or(0);
     let mut lines: Vec<String> = Vec::new();
     if let Some(t) = title {
         super::push_wrapped(&mut lines, t, limit);
     }
-    lines.push(build_packet_ruler(bits_per_row, cols_per_bit, row_w));
-    let hrule = format!("+{}+", "-".repeat(row_w - 2));
-    let mut flags = vec![(false, false); fields.len()];
-    for r in (0..total_rows).take(MAX_HEIGHT) {
-        lines.push(hrule.clone());
-        let spec = RowSpec {
-            row_start: r * bits_per_row,
-            bits_per_row,
-            cols_per_bit,
-            row_w,
-        };
-        push_packet_row(&mut lines, fields, spec, &mut flags);
+    // Whether each field has a part without its numbers, and 1 with its label unbroken.
+    let mut shown = vec![(false, false); fields.len()];
+    let mut above: Vec<Piece> = Vec::new();
+    for row in (0..=last / row_bits).take(MAX_HEIGHT) {
+        let pieces = look.pieces(fields, row, row_bits, bit_cols);
+        let mut rule = rule(width, above.iter().chain(&pieces));
+        if look.numbers {
+            for piece in &pieces {
+                shown[piece.field].0 |= !write_bits(&mut rule, piece);
+            }
+        }
+        lines.push(rule.into_iter().collect());
+        push_labels(&mut lines, fields, &pieces, width, &mut shown)?;
+        above = pieces;
     }
-    lines.push(hrule);
-    let legend_fields: Vec<&Field> = fields
-        .iter()
-        .zip(&flags)
-        .filter(|&(_, &(in_box, want_legend))| want_legend && !in_box)
-        .map(|(f, _)| f)
+    lines.push(rule(width, above.iter()).into_iter().collect());
+    let listed: Vec<&Field> = (fields.iter().zip(&shown))
+        .filter(|&(_, &(unnumbered, whole))| unnumbered || !whole)
+        .map(|(field, _)| field)
         .collect();
-    push_packet_legend(&mut lines, &legend_fields, limit);
+    push_packet_legend(&mut lines, &listed, limit);
     super::lines_to_frame(lines, max_width, "packet diagram")
 }
 
-#[derive(Clone, Copy)]
-struct RowSpec {
-    row_start: usize,
-    bits_per_row: usize,
-    cols_per_bit: usize,
-    row_w: usize,
+/// A line across the drawing with a + at each side of the pieces it touches.
+fn rule<'a>(width: usize, pieces: impl Iterator<Item = &'a Piece>) -> Vec<char> {
+    let mut line = vec!['-'; width];
+    line[0] = '+';
+    line[width - 1] = '+';
+    for piece in pieces {
+        line[piece.left] = '+';
+        line[piece.right] = '+';
+    }
+    line
 }
 
-fn push_packet_row(
-    lines: &mut Vec<String>,
-    fields: &[Field],
-    spec: RowSpec,
-    flags: &mut [(bool, bool)],
-) {
-    let row_end = spec.row_start + spec.bits_per_row - 1;
-    let mut active: Vec<(usize, usize, Vec<String>)> = Vec::new();
-    for (idx, f) in fields.iter().enumerate() {
-        if f.end < spec.row_start || f.start > row_end {
-            continue;
-        }
-        let left = (f.start.max(spec.row_start) - spec.row_start) * spec.cols_per_bit;
-        let right = (f.end.min(row_end) - spec.row_start + 1) * spec.cols_per_bit;
-        let inner = right.saturating_sub(left + 1);
-        if inner > 0 {
-            flags[idx].0 = true;
-            active.push((left, right, super::graph::wrap_lines(&f.label, inner)));
-        } else {
-            flags[idx].1 = true;
-            active.push((left, right, Vec::new()));
+/// Writes the numbers of a piece's outer bits on the rule above it, if they fit.
+fn write_bits(rule: &mut [char], piece: &Piece) -> bool {
+    let inner = &mut rule[piece.left + 1..piece.right];
+    let [lead, trail] = piece.bits.map(|bit| bit.to_string());
+    let text = if lead == trail {
+        lead
+    } else {
+        let gap = inner.len().saturating_sub(lead.len() + trail.len()).max(1);
+        format!("{lead}{}{trail}", "-".repeat(gap))
+    };
+    let Some(spare) = inner.len().checked_sub(text.len()) else {
+        return false;
+    };
+    for (cell, ch) in inner[spare / 2..].iter_mut().zip(text.chars()) {
+        if ch != '-' {
+            *cell = ch;
         }
     }
-    let row_h = active
-        .iter()
-        .map(|(_, _, w)| w.len())
-        .max()
-        .unwrap_or(1)
-        .max(1);
-    for line_idx in 0..row_h {
-        let mut cells = vec![' '; spec.row_w];
+    true
+}
+
+/// The lines between 2 rules: each piece's label, wrapped and centred.
+fn push_labels(
+    lines: &mut Vec<String>,
+    fields: &[Field],
+    pieces: &[Piece],
+    width: usize,
+    shown: &mut [(bool, bool)],
+) -> Result<()> {
+    let mut labels = Vec::with_capacity(pieces.len());
+    for piece in pieces {
+        let inner = piece.right - piece.left - 1;
+        let label = &fields[piece.field].label;
+        shown[piece.field].1 |= label.split(' ').all(|word| word.len() <= inner);
+        labels.push(if inner > 0 {
+            super::graph::wrap_lines_checked(label, inner, "packet diagram")?
+        } else {
+            Vec::new()
+        });
+    }
+    let height = labels.iter().map(Vec::len).max().unwrap_or(0).max(1);
+    for at in 0..height {
+        let mut cells = vec![' '; width];
         cells[0] = '|';
-        cells[spec.row_w - 1] = '|';
-        for (left, right, wrapped) in &active {
-            cells[*left] = '|';
-            cells[*right] = '|';
-            if let Some(text) = wrapped.get(line_idx) {
-                let pad = right
-                    .saturating_sub(left + 1)
-                    .saturating_sub(text.chars().count())
-                    / 2;
-                for (i, ch) in text.chars().enumerate() {
-                    cells[left + 1 + pad + i] = ch;
+        cells[width - 1] = '|';
+        for (piece, label) in pieces.iter().zip(&labels) {
+            cells[piece.left] = '|';
+            cells[piece.right] = '|';
+            if let Some(text) = label.get(at) {
+                let pad = (piece.right - piece.left - 1 - text.len()) / 2;
+                for (cell, ch) in cells[piece.left + 1 + pad..].iter_mut().zip(text.chars()) {
+                    *cell = ch;
                 }
             }
         }
         lines.push(cells.into_iter().collect());
     }
+    Ok(())
 }
 
 fn push_packet_legend(lines: &mut Vec<String>, legend_fields: &[&Field], limit: usize) {
