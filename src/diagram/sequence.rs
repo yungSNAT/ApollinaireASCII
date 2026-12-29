@@ -280,7 +280,7 @@ pub(super) fn draw_fitted(diagram: &Diagram, max_width: Option<usize>) -> Result
                 best = Some(frame);
                 lo = mid + 1;
             }
-            Err(err) if err.too_tall => lo = mid + 1,
+            Err(err) if err.too_tall => lo = mid.saturating_add(1),
             _ => {
                 if mid == 1 {
                     break;
