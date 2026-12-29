@@ -177,11 +177,8 @@ fn block_refuses_invalid_syntax_entities_and_limits() {
             .unwrap_err()
             .contains("double-quoted")
     );
-    assert!(
-        block("block-beta\n  a[\"`md`\"]")
-            .unwrap_err()
-            .contains("Markdown strings")
-    );
+    let marked = block("block-beta\n  a[\"`**md** x`\"]").unwrap().text();
+    assert!(marked.contains("| md x |"), "{marked}");
     assert!(
         block("block-beta\n  a[\"unterm")
             .unwrap_err()

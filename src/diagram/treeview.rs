@@ -4,6 +4,8 @@
 //! Mermaid tree view diagrams (`treeView-beta` / `treeView`) drawn with ASCII branch connectors;
 //! see [`tree_view`].
 
+use std::borrow::Cow;
+
 use super::decode;
 use crate::{Frame, Result};
 
@@ -25,21 +27,98 @@ pub fn tree_view(source: &str) -> Result<Frame> {
     super::with_front_title(source, tree_view_fitted)
 }
 
+/// `source` with the lines of a tree view that are drawn with box characters, as `tree` prints
+/// them, indented instead. As in Mermaid, the column of a branch gives its depth.
+pub(super) fn unboxed(source: &str) -> Cow<'_, str> {
+    const DASHES: [char; 2] = ['\u{2500}', '\u{2501}'];
+    const UPRIGHTS: [char; 2] = ['\u{2502}', '\u{2503}'];
+    const BRANCHES: [char; 4] = ['\u{251c}', '\u{2514}', '\u{2523}', '\u{2517}'];
+    if !source.contains(BRANCHES) {
+        return Cow::Borrowed(source);
+    }
+    // The header is the first line after any front matter, code fence and comments.
+    let mut front = false;
+    let header = source.split_inclusive('\n').position(|line| {
+        let line = line.trim();
+        front ^= line == "---";
+        !(front
+            || line.is_empty()
+            || ["---", "%%", "```"]
+                .iter()
+                .any(|mark| line.starts_with(mark)))
+    });
+    let mut lines = source.split_inclusive('\n');
+    let heading: String = lines.by_ref().take(header.unwrap_or(0) + 1).collect();
+    let last = heading.lines().last().unwrap_or_default().trim();
+    if !matches!(last, "treeView" | "treeView-beta") {
+        return Cow::Borrowed(source);
+    }
+    // Only blanks and uprights stand before a branch; anywhere else it is part of a name.
+    let branch = |line: &str| {
+        let at = line.find(BRANCHES)?;
+        let before = |c: char| c.is_whitespace() || UPRIGHTS.contains(&c);
+        line[..at].chars().all(before).then_some(at)
+    };
+    let column = |line: &str| {
+        Some(
+            line[..branch(line)?]
+                .chars()
+                .map(|c| if c == '\t' { 4 } else { 1 })
+                .sum::<usize>(),
+        )
+    };
+    let body: Vec<&str> = lines.collect();
+    let width = body
+        .iter()
+        .filter_map(|line| column(line))
+        .find(|&at| at > 0);
+    let width = width.unwrap_or(4);
+    let mut out = heading;
+    for line in body {
+        let name = branch(line).map(|at| {
+            line[at..]
+                .trim_start_matches(BRANCHES)
+                .trim_start_matches(DASHES)
+        });
+        match (column(line), name) {
+            (Some(at), Some(name)) if !name.trim().is_empty() => {
+                out.push_str(&"    ".repeat((at + width / 2) / width + 1));
+                out.push_str(name.trim_start_matches([' ', '\t', '\u{a0}']));
+            }
+            // A line of uprights alone spaces the tree out.
+            (None, _)
+                if line.contains(UPRIGHTS) && line.replace(UPRIGHTS, "").trim().is_empty() =>
+            {
+                out.push('\n');
+            }
+            _ => out.push_str(line),
+        }
+    }
+    Cow::Owned(out)
+}
+
 pub(super) fn tree_view_fitted(source: &str, max_width: Option<usize>) -> Result<Frame> {
     let mut tree = super::IndentTree::<TreeNode>::default();
+    let (mut title, mut started) = (None, false);
     super::parse_kind_lines(
         source,
         "treeView diagram",
         &["treeView-beta", "treeView"],
         true,
         |number, indent, trimmed| {
-            let unquoted = trimmed
-                .strip_prefix('"')
-                .and_then(|s| s.strip_suffix('"'))
-                .unwrap_or(trimmed);
-            let label = decode(number, unquoted.trim())?;
+            if let (false, Some(text)) = (started, trimmed.strip_prefix("title ")) {
+                title = Some(decode(number, text.trim())?);
+                return Ok(());
+            }
+            started = true;
+            let (name, description) = annotated(number, trimmed)?;
+            let mut label = decode(number, name.trim())?;
             if label.is_empty() {
                 return Err(format!("Line {number}: empty treeView label"));
+            }
+            if !description.is_empty() {
+                label.push_str("  ");
+                label.push_str(&decode(number, description)?);
             }
             tree.push(
                 indent,
@@ -58,7 +137,55 @@ pub(super) fn tree_view_fitted(source: &str, max_width: Option<usize>) -> Result
     if tree.roots.is_empty() {
         return Err("A treeView diagram needs at least one item".into());
     }
-    draw(&tree.roots, max_width)
+    super::prepend_title(
+        draw(&tree.roots, max_width)?,
+        title.as_deref(),
+        max_width,
+        "treeView",
+    )
+}
+
+/// A node's name and the description after its `##`. A `:::class` and an `icon()` set only how it
+/// looks.
+fn annotated(number: usize, text: &str) -> Result<(&str, &str)> {
+    let quote = text.chars().next().filter(|c| matches!(c, '"' | '\''));
+    let quoted = quote.and_then(|quote| text[1..].split_once(quote));
+    let (name, mut rest) = quoted.unwrap_or_else(|| {
+        let marked = |&(at, _): &(usize, char)| {
+            let after = text[at..].trim_start();
+            [":::", "icon(", "##"]
+                .iter()
+                .any(|mark| after.starts_with(mark))
+        };
+        // The first of each run of blanks, so that a long run is read once.
+        let mut blank = false;
+        let mut blanks = text.char_indices().filter(|(_, c)| {
+            let first = !blank && c.is_whitespace();
+            blank = c.is_whitespace();
+            first
+        });
+        text.split_at(blanks.find(marked).map_or(text.len(), |(at, _)| at))
+    });
+    loop {
+        rest = rest.trim_start();
+        if let Some(description) = rest.strip_prefix("##") {
+            return Ok((name, description.trim()));
+        }
+        if rest.is_empty() || rest.starts_with("%%") {
+            return Ok((name, ""));
+        }
+        let after = if let Some(class) = rest.strip_prefix(":::") {
+            let class = class.trim_start();
+            let word = |c: char| c.is_ascii_alphanumeric() || "_-".contains(c);
+            Some(class.trim_start_matches(word)).filter(|after| after.len() < class.len())
+        } else {
+            let icon = rest
+                .strip_prefix("icon(")
+                .and_then(|icon| icon.split_once(')'));
+            icon.map(|(_, after)| after)
+        };
+        rest = after.ok_or_else(|| format!("Line {number}: '{rest}' follows the node's name"))?;
+    }
 }
 
 struct TreeNode {

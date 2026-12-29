@@ -266,6 +266,29 @@ impl Default for SkyOptions {
     }
 }
 
+impl SkyOptions {
+    /// The default counts, or fewer for a sky smaller than 72 by 24 characters, so that they fit.
+    pub fn sized(width: usize, height: usize) -> Self {
+        let most = Self::default();
+        let moons = usize::from(width >= 6 && height >= 4);
+        // A moon and the blank characters round it fill 8 by 6.
+        let area = width.saturating_mul(height).saturating_sub(moons * 48);
+        let full = 72 * 24 - 48;
+        // None of a shape the sky is too narrow or too low for.
+        let count = |most: usize, shape: &[&str]| {
+            let fits = width >= shape[0].len() && height >= shape.len();
+            usize::from(fits) * ((most.saturating_mul(area) + full / 2) / full).min(most)
+        };
+        Self {
+            stars: count(most.stars, &["."]),
+            big_stars: count(most.big_stars, BIG_STAR),
+            moons,
+            asteroids: count(most.asteroids, ASTEROID),
+            ..most
+        }
+    }
+}
+
 const FULL: &[&str] = &[" .--. ", "/    \\", "\\    /", " '--' "];
 const WAXING: &[&str] = &["  .-. ", "   ) \\", "   ) /", "  '-' "];
 const WANING: &[&str] = &[" .-.  ", "/ (   ", "\\ (   ", " '-'  "];

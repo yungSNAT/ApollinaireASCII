@@ -65,7 +65,10 @@ fn days_in_month(year: i64, month: i64) -> i64 {
 }
 
 /// The fields of a `dateFormat`, longest first where one starts another.
-const FIELDS: [&str; 8] = ["YYYY", "YY", "MM", "DD", "HH", "mm", "SSS", "ss"];
+const FIELDS: [&str; 17] = [
+    "YYYY", "MMMM", "MMM", "SSS", "YY", "MM", "DD", "HH", "mm", "ss", "SS", "M", "D", "H", "m",
+    "s", "S",
+];
 
 /// Whether a `dateFormat` names a date, not only a time or a count since 1970. `None` when it
 /// names neither, has a field twice or one this does not read, or has a day or month with no year, which
@@ -74,18 +77,18 @@ pub(super) fn names_date(format: &str) -> Option<bool> {
     if let "X" | "x" = format {
         return Some(false);
     }
-    let has = |field| format.contains(field);
     let rest = (FIELDS.iter()).fold(format.to_owned(), |rest, field| rest.replacen(field, "", 1));
     let unread = |c: char| c == '[' || c.is_ascii_alphabetic() && c != 'T';
-    if rest == format || rest.contains(unread) || (has("DD") && !has("MM")) {
+    let [year, month, day] = ["YY", "M", "D"].map(|field| format.contains(field));
+    if rest == format || rest.contains(unread) || (day && !month) {
         return None;
     }
-    (has("YY") || !has("MM")).then(|| has("YY"))
+    (year || !month).then_some(year)
 }
 
 /// Read `text` as a date in a `dateFormat`, as milliseconds since 1970: a count of seconds (`X`)
-/// or milliseconds (`x`), or `YYYY`, `YY`, `MM`, `DD`, `HH`, `mm`, `ss`, `SSS` and literal
-/// characters. A day or month left out is the first, and a time alone is on 1 January 1970.
+/// or milliseconds (`x`), or fields such as `YYYY`, `MMM`, `DD`, `H` and `SSS` and literal
+/// characters. A field of 1 letter takes 1 or 2 digits. A day or month left out is the first, and a time alone is on 1 January 1970.
 pub(super) fn parse_date(format: &str, text: &str) -> Option<i64> {
     if let "X" | "x" = format {
         let unit = if format == "X" { SECOND } else { 1 };
@@ -103,31 +106,54 @@ pub(super) fn parse_date(format: &str, text: &str) -> Option<i64> {
             f = &f[1..];
             continue;
         };
-        let digits = t.get(..token.len())?;
-        if !digits.bytes().all(|b| b.is_ascii_digit()) {
+        f = &f[token.len()..];
+        if token.starts_with("MMM") {
+            // A month's name, whole or its first 3 letters.
+            let named = |name: &str| {
+                let name = if token == "MMM" { &name[..3] } else { name };
+                let head = t.get(..name.len())?;
+                head.eq_ignore_ascii_case(name).then_some(name.len())
+            };
+            let found = (1..)
+                .zip(MONTHS)
+                .find_map(|(at, name)| Some((at, named(name)?)));
+            let (at, length) = found?;
+            month = at;
+            t = &t[length..];
+            continue;
+        }
+        let digits = t.bytes().take_while(u8::is_ascii_digit).count();
+        let (least, most) = match token {
+            "S" => (1, 1),
+            _ if token.len() == 1 => (1, 2),
+            _ => (token.len(), token.len()),
+        };
+        if digits < least {
             return None;
         }
+        let (digits, after) = t.split_at(digits.min(most));
+        t = after;
         let value: i64 = digits.parse().ok()?;
         let (unit, most) = match token {
-            "HH" => (HOUR, 23),
-            "mm" => (MINUTE, 59),
-            "ss" => (SECOND, 59),
+            "HH" | "H" => (HOUR, 23),
+            "mm" | "m" => (MINUTE, 59),
+            "ss" | "s" => (SECOND, 59),
             "SSS" => (1, 999),
+            "SS" => (10, 99),
+            "S" => (100, 9),
             _ => (0, 9999),
         };
         match token {
             "YYYY" => year = value,
             // As Mermaid's date library reads 2 digits.
             "YY" => year = value + if value > 68 { 1900 } else { 2000 },
-            "MM" => month = value,
-            "DD" => day = value,
+            "MM" | "M" => month = value,
+            "DD" | "D" => day = value,
             _ => time += value * unit,
         }
         if value > most {
             return None;
         }
-        f = &f[token.len()..];
-        t = &t[token.len()..];
     }
     if !t.is_empty()
         || !(1..=12).contains(&month)
@@ -146,7 +172,8 @@ pub(super) enum Length {
 }
 
 /// A length as Mermaid writes one: a number (`3`, `1.5`) and `ms`, `s`, `m`, `h`, `d`, `w`, `M`
-/// (calendar months) or `y` (12 months). Months and years are whole numbers. A length over 100
+/// (calendar months) or `y` (12 months). As in Mermaid, days are rounded to whole days, and
+/// months and years are cut to whole ones. A length over 100
 /// years is kept just over, so the task is refused for its length.
 pub(super) fn parse_length(text: &str) -> Option<Length> {
     let split = text.find(|c: char| !c.is_ascii_digit() && c != '.')?;
@@ -162,7 +189,6 @@ pub(super) fn parse_length(text: &str) -> Option<Length> {
         "h" => HOUR,
         "d" => DAY,
         "w" => 7 * DAY,
-        "M" | "y" if number.contains('.') => return None,
         "M" | "y" => {
             let per = if unit == "y" { 12 } else { 1 };
             let count = whole.parse::<i64>().unwrap_or(i64::MAX).min(1201);
@@ -172,8 +198,15 @@ pub(super) fn parse_length(text: &str) -> Option<Length> {
     };
     let number: f64 = number.parse().ok()?;
     #[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation)]
-    let length = (number * unit as f64).round().min((MAX_SPAN + DAY) as f64) as i64;
-    Some(Length::Fixed(length))
+    let whole = |number: f64| number.round().min((MAX_SPAN + DAY) as f64) as i64;
+    // A week is 7 days, rounded together.
+    Some(Length::Fixed(if unit >= DAY {
+        whole(number * (unit / DAY) as f64)
+            .saturating_mul(DAY)
+            .min(MAX_SPAN + DAY)
+    } else {
+        whole(number * unit as f64)
+    }))
 }
 
 /// `at` plus `months` calendar months, the day held to the new month's last day as Mermaid's
@@ -190,46 +223,76 @@ pub(super) fn format_axis(line: usize, format: &str, at: i64) -> Result<String> 
     let days = at.div_euclid(DAY);
     let (year, month, day) = civil_from_days(days);
     let time = at.rem_euclid(DAY);
-    let weekday = WEEKDAYS[(days + 4).rem_euclid(7) as usize];
-    let (month_name, weekday_name) = (MONTHS[month as usize - 1], weekday);
+    // Days since Sunday and since Monday, and since 1 January.
+    let [sunday, monday] = [4, 3].map(|first| (days + first).rem_euclid(7));
+    let of_year = days - days_from_civil(year, 1, 1);
+    // The Thursday of the ISO week, which is in the week's year.
+    let thursday = days - monday + 3;
+    let iso_year = civil_from_days(thursday).0;
+    let capital = |name: &str| name[..1].to_ascii_uppercase() + &name[1..];
+    let weekday = capital(WEEKDAYS[sunday as usize]);
+    let month_name = MONTHS[month as usize - 1];
+    let (hour, half) = (time / HOUR, if time < 12 * HOUR { "AM" } else { "PM" });
     let mut out = String::new();
-    let mut chars = format.chars();
+    let mut chars = format.chars().peekable();
     while let Some(c) = chars.next() {
         if c != '%' {
             out.push(c);
             continue;
         }
-        let spec = chars.next().unwrap_or(' ');
-        match spec {
-            'Y' => out.push_str(&format!("{year:04}")),
-            'y' => out.push_str(&format!("{:02}", year.rem_euclid(100))),
-            'm' => out.push_str(&format!("{month:02}")),
-            'd' => out.push_str(&format!("{day:02}")),
-            'e' => out.push_str(&format!("{day:>2}")),
-            'H' => out.push_str(&format!("{:02}", time / HOUR)),
-            'M' => out.push_str(&format!("{:02}", time % HOUR / MINUTE)),
-            'S' => out.push_str(&format!("{:02}", time % MINUTE / SECOND)),
-            'b' => out.push_str(&month_name[..3]),
-            'B' => out.push_str(month_name),
-            'a' => {
-                out.push(weekday_name.as_bytes()[0].to_ascii_uppercase() as char);
-                out.push_str(&weekday_name[1..3]);
-            }
-            'A' => {
-                out.push(weekday_name.as_bytes()[0].to_ascii_uppercase() as char);
-                out.push_str(&weekday_name[1..]);
-            }
-            // A quarter, milliseconds, and seconds since 1970.
-            'q' => out.push_str(&((month + 2) / 3).to_string()),
-            'L' => out.push_str(&format!("{:03}", time % SECOND)),
-            's' => out.push_str(&at.div_euclid(SECOND).to_string()),
-            '%' => out.push('%'),
+        let pad = chars.next_if(|c| matches!(c, '-' | '_' | '0'));
+        // As in Mermaid, a % at the end writes nothing.
+        let Some(field) = chars.next() else {
+            break;
+        };
+        let (value, width) = match field {
+            'Y' => (year, 4),
+            'y' => (year.rem_euclid(100), 2),
+            'G' => (iso_year, 4),
+            'g' => (iso_year.rem_euclid(100), 2),
+            'm' => (month, 2),
+            'd' | 'e' => (day, 2),
+            'j' => (of_year + 1, 3),
+            'U' => ((of_year + 7 - sunday) / 7, 2),
+            'W' => ((of_year + 7 - monday) / 7, 2),
+            'V' => ((thursday - days_from_civil(iso_year, 1, 1)) / 7 + 1, 2),
+            'u' => (monday + 1, 1),
+            'w' => (sunday, 1),
+            'q' => ((month + 2) / 3, 1),
+            'H' => (hour, 2),
+            'I' => ((hour + 11) % 12 + 1, 2),
+            'M' => (time / MINUTE % 60, 2),
+            'S' => (time / SECOND % 60, 2),
+            'L' => (time % SECOND, 3),
+            'f' => (time % SECOND * 1000, 6),
+            's' => (at.div_euclid(SECOND), 1),
+            'Q' => (at, 1),
             _ => {
-                return Err(format!(
-                    "Line {line}: axisFormat uses %Y, %y, %m, %d, %e, %H, %M, %S, %L, %s, %b, %B, %a, %A, %q and %%, not %{spec}"
-                ));
+                match field {
+                    'b' => out.push_str(&month_name[..3]),
+                    'B' => out.push_str(month_name),
+                    'a' => out.push_str(&weekday[..3]),
+                    'A' => out.push_str(&weekday),
+                    'p' => out.push_str(half),
+                    'c' => out.push_str(&format_axis(line, "%x, %X", at)?),
+                    'x' => out.push_str(&format_axis(line, "%-m/%-d/%Y", at)?),
+                    'X' => out.push_str(&format_axis(line, "%-I:%M:%S %p", at)?),
+                    '%' => out.push('%'),
+                    _ => {
+                        return Err(format!(
+                            "Line {line}: axisFormat %{field} is not drawn; %Y, %m, %d, %b, %a, %H and %M are common ones"
+                        ));
+                    }
+                }
+                continue;
             }
-        }
+        };
+        out.push_str(&match pad {
+            Some('-') => value.to_string(),
+            Some('_') => format!("{value:width$}"),
+            None if field == 'e' => format!("{value:width$}"),
+            _ => format!("{value:0width$}"),
+        });
     }
     Ok(out)
 }

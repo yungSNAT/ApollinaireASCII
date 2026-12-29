@@ -259,6 +259,8 @@ fn parse_with_ids(source: &str) -> Result<(BlockDoc, HashMap<String, usize>)> {
     let mut header_line: Option<usize> = None;
     let mut scanner = MermaidScanner::default();
     let mut builder = Builder::new();
+    // The line that opens a quoted label which runs on, and the statement so far.
+    let mut open: Option<(usize, String)> = None;
 
     mermaid_lines(source, |number, raw| {
         let Some(line) = scanner.next_line(number, raw, header_line.is_some())? else {
@@ -283,9 +285,25 @@ fn parse_with_ids(source: &str) -> Result<(BlockDoc, HashMap<String, usize>)> {
             return parse_line_statements(number, rest, &mut builder);
         }
 
-        parse_line_statements(number, line, &mut builder)
+        let quote = line.matches('"').count() % 2 == 1;
+        if let Some((_, text)) = &mut open {
+            text.push_str("<br>");
+            text.push_str(line.trim());
+        } else if quote {
+            open = Some((number, line.to_owned()));
+            return Ok(());
+        } else {
+            return parse_line_statements(number, line, &mut builder);
+        }
+        match open.take_if(|_| quote) {
+            Some((first, text)) => parse_line_statements(first, &text, &mut builder),
+            None => Ok(()),
+        }
     })?;
     scanner.finish()?;
+    if let Some((number, text)) = open {
+        parse_line_statements(number, &text, &mut builder)?;
+    }
 
     let first_line = header_line.ok_or("A block diagram is empty")?;
     if builder.stack.len() > 1 {

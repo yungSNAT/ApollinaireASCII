@@ -6,6 +6,35 @@
 use super::*;
 use crate::diagram::graph::wrap_lines;
 
+/// How wide a short chart's bars may grow in all, and for each unit of time.
+const WIDE: i64 = 60;
+const MAX_SCALE: i64 = 10;
+/// How many times 52 weeks are doubled to be longer than every date Mermaid holds.
+const LONGEST: u32 = 20;
+
+/// The shortest time between ticks that is wide enough: a round part of a second, minute, hour
+/// or day, or a whole number of days or weeks.
+fn tick(wide: impl Fn(i64) -> bool) -> i64 {
+    let parts = [1, 10, 100]
+        .into_iter()
+        .flat_map(|unit| [unit, 2 * unit, 5 * unit]);
+    let clock = [SECOND, MINUTE]
+        .into_iter()
+        .flat_map(|unit| [1, 2, 5, 10, 15, 30].map(|count| count * unit));
+    let hours = [1, 2, 3, 6, 12].map(|count| count * HOUR);
+    let days = [DAY, 2 * DAY].into_iter();
+    let weeks = (1..52).map(|count| count * 7 * DAY);
+    // The last is longer than any chart.
+    let years = (0..LONGEST).map(|double| (364 * DAY) << double);
+    let mut times = (parts.chain(clock).chain(hours))
+        .chain(days)
+        .chain(weeks)
+        .chain(years);
+    times
+        .find(|time| wide(*time))
+        .unwrap_or((364 * DAY) << LONGEST)
+}
+
 /// Draw each task's bar from its start to its drawn end; `times` holds each task's start, end and
 /// drawn end.
 pub(super) fn draw(
@@ -43,18 +72,24 @@ pub(super) fn draw(
         .unwrap_or(1);
     let units = (span + base - 1) / base;
     let step = base * ((units + room - 1) / room).max(1);
-    // A milestone at the last moment gets a column of its own, room allowing.
-    let milestone_end = reader
+    // A short chart has several columns for each unit.
+    let scale = (room.min(WIDE) / units.max(1)).clamp(1, MAX_SCALE);
+    let column = |at: i64| (at - first) * scale / step;
+    let after = |at: i64| ((at - first) * scale + step - 1) / step;
+    // A milestone or marker at the last moment gets a column of its own, room allowing.
+    let point = |task: &Task, start: i64, end: i64| {
+        let middle = if task.tags.vert { 0 } else { (end - start) / 2 };
+        column(start + middle)
+    };
+    let last_point = reader
         .tasks
         .iter()
         .zip(times)
-        .filter(|(task, _)| task.tags.milestone)
-        .map(|(_, &(start, end, _))| (start + (end - start) / 2 - first) / step + 1)
+        .filter(|(task, _)| task.tags.milestone || task.tags.vert)
+        .map(|(task, &(start, end, _))| point(task, start, end) + 1)
         .max()
         .unwrap_or(0);
-    let columns = ((span + step - 1) / step)
-        .max(milestone_end.min(room))
-        .max(1);
+    let columns = after(last).max(last_point.min(room)).max(1);
 
     let mut lines: Vec<String> = Vec::new();
     if let Some(title) = &reader.title {
@@ -64,6 +99,8 @@ pub(super) fn draw(
     let mut used = Tags::default();
     let mut plain = false;
     let mut section = None;
+    // The columns of the markers, and the lines that hold bars.
+    let (mut markers, mut rows) = (Vec::new(), Vec::new());
     for (task, &(start, end, drawn)) in reader.tasks.iter().zip(times) {
         if task.section != section {
             section = task.section;
@@ -78,9 +115,12 @@ pub(super) fn draw(
         };
         let mut bar = vec![b' '; columns as usize];
         let tags = task.tags;
-        if tags.milestone {
-            let column = ((start + (end - start) / 2 - first) / step).min(columns - 1);
-            bar[column as usize] = b'*';
+        if tags.milestone || tags.vert {
+            let at = point(task, start, end).min(columns - 1) as usize;
+            bar[at] = if tags.vert { b'|' } else { b'*' };
+            if tags.vert {
+                markers.push(at);
+            }
         } else {
             let mark = if tags.done {
                 b'#'
@@ -91,21 +131,24 @@ pub(super) fn draw(
             } else {
                 b'='
             };
-            let from = ((start - first) / step).min(columns - 1);
-            let to = ((drawn - first + step - 1) / step).clamp(from + 1, columns);
+            let from = column(start).min(columns - 1);
+            let to = after(drawn).clamp(from + 1, columns);
             bar[from as usize..to as usize].fill(mark);
         }
-        used.milestone |= tags.milestone;
-        used.done |= !tags.milestone && tags.done;
-        used.crit |= !tags.milestone && !tags.done && tags.crit;
-        used.active |= !tags.milestone && !tags.done && !tags.crit && tags.active;
-        plain |= !(tags.milestone || tags.done || tags.crit || tags.active);
+        let bar_drawn = !(tags.milestone || tags.vert);
+        used.vert |= tags.vert;
+        used.milestone |= tags.milestone && !tags.vert;
+        used.done |= bar_drawn && tags.done;
+        used.crit |= bar_drawn && !tags.done && tags.crit;
+        used.active |= bar_drawn && !tags.done && !tags.crit && tags.active;
+        plain |= bar_drawn && !(tags.done || tags.crit || tags.active);
         for (row, label) in wrap_lines(&task.name, label_width - pad)
             .into_iter()
             .enumerate()
         {
             let mut line = format!("{:pad$}{label:<w$}", "", w = label_width - pad);
             if row == 0 {
+                rows.push(lines.len());
                 line.push(' ');
                 line.push_str(std::str::from_utf8(&bar).unwrap_or_default());
             }
@@ -113,30 +156,52 @@ pub(super) fn draw(
         }
     }
 
+    // A marker runs down the chart behind the bars.
+    markers.sort_unstable();
+    markers.dedup();
+    for row in rows {
+        let line = std::mem::take(&mut lines[row]);
+        let mut cells = line.into_bytes();
+        for at in &markers {
+            let cell = &mut cells[label_width + 1 + at];
+            if *cell == b' ' {
+                *cell = b'|';
+            }
+        }
+        lines[row] = String::from_utf8(cells).unwrap_or_default();
+    }
     // The axis: a rule with + at each labelled tick, then the labels, none overlapping.
     let mut rule = vec![b'-'; columns as usize];
     let mut labels = String::new();
-    let mut separate_label = None;
-    let mut column = 0;
-    while column < columns {
-        let label = format_axis(
-            reader.axis_format.0,
-            &reader.axis_format.1,
-            first + column * step,
-        )?;
+    let label = |at: i64| format_axis(reader.axis_format.0, &reader.axis_format.1, at);
+    let start_label = label(first)?;
+    let every = tick(|time| time * scale / step > start_label.len() as i64 + 1);
+    // Times of day are labelled on the hour, half hour and so on; days, from the first.
+    let mut shown = String::new();
+    let mut time = if every < DAY {
+        (first + every - 1).div_euclid(every) * every
+    } else {
+        first
+    };
+    while column(time) < columns {
+        let (at, text) = (column(time) as usize, label(time)?);
         // A label may run past the bars, but not past the width.
-        if label_width + 1 + column as usize + label.len() > width {
-            if column == 0 {
-                rule[0] = b'+';
-                separate_label = Some(label);
-            }
+        if label_width + 1 + at + text.len() > width {
             break;
         }
-        rule[column as usize] = b'+';
-        labels.push_str(&format!("{:1$}", "", column as usize - labels.len()));
-        labels.push_str(&label);
-        column += label.len() as i64 + 2;
+        // A format without the smaller parts of the time gives several ticks 1 label.
+        if text != shown && (labels.is_empty() || at > labels.len() + 1) {
+            rule[at] = b'+';
+            labels.push_str(&format!("{:1$}", "", at - labels.len()));
+            labels.push_str(&text);
+            shown = text;
+        }
+        time += every;
     }
+    let separate_label = labels.trim().is_empty().then(|| {
+        rule[0] = b'+';
+        start_label
+    });
     let margin = " ".repeat(label_width + 1);
     lines.push(format!(
         "{margin}{}",
@@ -165,6 +230,7 @@ pub(super) fn draw(
         (used.active, "> active"),
         (used.crit, "! critical"),
         (used.milestone, "* milestone"),
+        (used.vert, "| marker"),
     ]
     .into_iter()
     .filter_map(|(on, text)| on.then_some(text))

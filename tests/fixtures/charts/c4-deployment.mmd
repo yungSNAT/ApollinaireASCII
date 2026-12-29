@@ -1,0 +1,7 @@
+C4Deployment
+  Deployment_Node(dc, "Data centre", "Sydney", "The main site") {
+    Node_L(rack, "Rack 1") {
+      Container(api, "API", "Rust")
+    }
+    Node_R(spare, "Rack 2", "Cold")
+  }

@@ -3,12 +3,13 @@
 
 //! Line scanner, directive/comment stripping, cursor and entity decoding shared by grid diagrams.
 
-use super::super::{case_sensitive_accessibility, characters::ends_in_word, decode, decode_span};
+use super::super::{
+    case_sensitive_accessibility, characters::ends_in_word, decode, decode_span, split_breaks,
+};
 use crate::Result;
 
 #[derive(Default)]
 pub(in super::super) struct MermaidScanner {
-    directive_line: Option<usize>,
     acc_descr_line: Option<usize>,
 }
 
@@ -26,25 +27,6 @@ impl MermaidScanner {
                 self.acc_descr_line = None;
             }
             return Ok(None);
-        }
-        loop {
-            if self.directive_line.is_some() {
-                if let Some(end) = line.find("}%%") {
-                    line = line[end + 3..].trim();
-                    self.directive_line = None;
-                    continue;
-                }
-                return Ok(None);
-            }
-            if line.starts_with("%%{") {
-                if let Some(end) = line[3..].find("}%%") {
-                    line = line[end + 6..].trim();
-                    continue;
-                }
-                self.directive_line = Some(number);
-                return Ok(None);
-            }
-            break;
         }
         if line.is_empty() {
             return Ok(None);
@@ -69,9 +51,6 @@ impl MermaidScanner {
     }
 
     pub(in super::super) fn finish(&self) -> Result<()> {
-        if let Some(open) = self.directive_line {
-            return Err(format!("Line {open}: unclosed directive `%%{{`"));
-        }
         if let Some(open) = self.acc_descr_line {
             return Err(format!("Line {open}: unclosed `accDescr {{` block"));
         }
@@ -83,8 +62,16 @@ pub(in super::super) fn decode_text(number: usize, raw: &str) -> Result<String> 
     decode_text_span(number, raw, raw)
 }
 
+/// The text of `raw`, with each line break as a new line.
 pub(in super::super) fn decode_text_span(number: usize, raw: &str, source: &str) -> Result<String> {
-    let text = decode_span(number, raw, source)?;
+    let mut lines = Vec::new();
+    for line in split_breaks(number, raw)? {
+        lines.push(decode_span(number, line, source)?);
+    }
+    if lines.len() > 1 {
+        lines.iter_mut().for_each(|line| *line = line.trim().into());
+    }
+    let text = lines.join("\n");
     if text.contains('\t') {
         return Err(format!("Line {number}: text holds a tab"));
     }

@@ -15,6 +15,7 @@ use flow::{
 use scan::{
     block_scalar, key_value, plain_line, plain_more, rewritten, scalar, text_typed, yaml_printable,
 };
+use std::borrow::Cow;
 
 const MAX_MAPPING_DEPTH: usize = 16;
 
@@ -23,6 +24,21 @@ const OWN_LINE: &str = "mainBranchName is read only on its own line under config
 const PLAIN_BRANCH: &str = "mainBranchName is read only as a plain or quoted name on its line";
 const BAD_TITLE: &str = "title in front matter must be 1 line of text with an ASCII form";
 const REPEAT_KEY: &str = "a key repeated in front matter is not YAML";
+
+/// The key and text of a YAML entry with both on 1 line, or `None` when it holds anything but plain
+/// or quoted text, or a `\` escape. Quotes inside the outer ones are text, as in a tag.
+pub(super) fn entry(line: &str) -> Option<(&str, Cow<'_, str>)> {
+    let (key, rest) = key_value(line)?;
+    let text = match scalar(rest) {
+        Some(text) => text.unwrap_or_default(),
+        None => rest.strip_prefix('"')?.strip_suffix('"')?,
+    };
+    Some(match rest.chars().next() {
+        Some('\'') => (key, text.replace("''", "'").into()),
+        Some('"') if text.contains('\\') => return None,
+        _ => (key, text.into()),
+    })
+}
 
 /// The indent of a line that opens front matter (`---` after spaces or tabs, then only
 /// whitespace), or `None`.

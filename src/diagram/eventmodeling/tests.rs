@@ -99,7 +99,8 @@ fn handles_reset_frames_self_ref_unresolved_data_and_max_width() {
     let explicit = eventmodeling("eventmodeling\n  tf 01 ui A\n  rf 02 cmd B ->> 01").unwrap();
     assert_ne!(connected.text(), reset.text());
     assert_eq!(explicit.text(), connected.text());
-    assert_eq!(self_ref.text(), reset.text());
+    let looped = self_ref.text();
+    assert!(looped.ends_with("|          B           |\n++---------------------+\n | ^                    \n +-+                    "));
 
     let src = "\
 eventmodeling
@@ -135,7 +136,6 @@ fn rejects_invalid_eventmodeling_inputs_and_limits() {
         "eventmodeling\n  tf 01 ui A { id: 1 }}",
         "eventmodeling\n  tf 01 ui A { id: 1 } ->> 99",
         "eventmodeling\n  tf 01 ui A\n  data D { id: 1 } { x: 2 }",
-        "eventmodeling\n  tf 01 ui A [[Ref]] { id: 1 }",
         "eventmodeling\n  tf 01 ui A\n  data B C { x: 1 }",
         "eventmodeling\n  tf 01 ui A\n  data B { x: 1 }}",
         "eventmodeling\n  tf 01 ui A\n  data B {\n  x: 1 }}",

@@ -1,0 +1,11 @@
+usecase
+  direction LR
+  actor Buyer("The buyer")
+  "Reset password" --> Done
+  note for Reset_password "Sends a mail"
+  systemBoundary Shop["Online shop"]
+    Pay("Pay now")
+    Pay ..> : include Check
+  end
+  Buyer --> Pay : with a card
+  Staff --|> Buyer

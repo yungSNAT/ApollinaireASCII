@@ -5,7 +5,7 @@
 //! boxes with nested `flow` containers, `connector` nodes, `@{ ... }` metadata and sequence,
 //! reference (`-.-`) and failure (`--x`) arrows; see [`agentflow`].
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use super::graph::{BoxNode, Flow, Graph, MAX_NODES, direction_statement, layout_fitted};
 use super::lane_syntax::{
@@ -14,6 +14,9 @@ use super::lane_syntax::{
 };
 use super::{clean_quoted, split_unquoted};
 use crate::{Frame, Result};
+
+/// How deep flows nest.
+const MAX_NESTING: usize = 64;
 
 /// Draw a Mermaid Agentflow diagram (`agentflow` or `agentflow-beta`) in printable ASCII.
 ///
@@ -42,16 +45,22 @@ pub(super) fn agentflow_fitted(source: &str, max_width: Option<usize>) -> Result
         |number, stmt| reader.statement(number, stmt),
     )?;
     if reader.meta_depth > 0 {
-        return Err("Unclosed `@{ ... }` metadata block in agentflow diagram".into());
+        return Err(format!(
+            "The `@{{ ... }}` opened on line {} is not closed",
+            reader.meta_line
+        ));
     }
-    if !reader.containers.is_empty() {
-        return Err("Unclosed `flow` or `global` block in agentflow diagram".into());
+    if let Some((line, _)) = reader.containers.last() {
+        return Err(format!(
+            "The `flow` or `global` block opened on line {line} is not closed"
+        ));
     }
     if reader.nodes.is_empty() {
         return Err("An agentflow diagram needs at least one node".into());
     }
+    reader.collapse();
     for (node, meta) in reader.nodes.iter_mut().zip(reader.meta) {
-        node.sections.push(meta.into_header(&reader.flow_labels));
+        node.sections.push(meta.into_header(&reader.flows));
     }
     let graph = Graph {
         kind: "agentflow diagram",
@@ -66,6 +75,22 @@ pub(super) fn agentflow_fitted(source: &str, max_width: Option<usize>) -> Result
 enum Container {
     Global,
     Flow(String),
+}
+
+/// A flow's label and the flow it is in.
+struct FlowBlock {
+    label: String,
+    parent: Option<String>,
+}
+
+/// The flow `id` and those it is in, from the innermost.
+fn enclosing<'a>(
+    flows: &'a HashMap<String, FlowBlock>,
+    id: &'a str,
+) -> impl Iterator<Item = (&'a str, &'a FlowBlock)> {
+    let find = |id: &'a str| flows.get(id).map(|flow| (id, flow));
+    std::iter::successors(find(id), move |(_, flow)| find(flow.parent.as_deref()?))
+        .take(MAX_NESTING)
 }
 
 struct NodeMeta {
@@ -101,14 +126,18 @@ impl NodeMeta {
         }
     }
 
-    fn into_header(self, flow_labels: &HashMap<String, String>) -> Vec<String> {
+    fn into_header(self, flows: &HashMap<String, FlowBlock>) -> Vec<String> {
         let mut header = Vec::new();
         if let Some(shape) = &self.shape {
             header.push(format!("<<{shape}>>"));
         }
         header.extend(self.label);
         if let Some(Container::Flow(id)) = self.container {
-            header.push(format!("[{}]", flow_labels[&id]));
+            let mut labels: Vec<&str> = enclosing(flows, &id)
+                .map(|(_, flow)| flow.label.as_str())
+                .collect();
+            labels.reverse();
+            header.push(format!("[{}]", labels.join(" / ")));
         }
         if self.collapsed {
             header.push("[collapsed]".to_string());
@@ -124,11 +153,15 @@ struct Reader {
     meta: Vec<NodeMeta>,
     nodes: Vec<BoxNode>,
     links: Links,
-    containers: Vec<Container>,
-    flow_labels: HashMap<String, String>,
+    /// The blocks open here, each with its line.
+    containers: Vec<(usize, Container)>,
+    flows: HashMap<String, FlowBlock>,
+    /// The flows that hold something.
+    filled: HashSet<String>,
     last_id: Option<String>,
     meta_buf: String,
     meta_depth: usize,
+    meta_line: usize,
 }
 
 fn meta_value<'a>(body: &'a str, key: &str) -> Option<&'a str> {
@@ -179,6 +212,7 @@ impl Reader {
                 self.dispatch_stmt(number, head.trim())?;
                 self.meta_buf = tail.to_string();
                 self.meta_depth = depth;
+                self.meta_line = number;
                 return Ok(());
             }
         }
@@ -187,14 +221,20 @@ impl Reader {
 
     fn dispatch_stmt(&mut self, number: usize, stmt: &str) -> Result<()> {
         if stmt == "end" {
-            return self
+            let (_, block) = self
                 .containers
                 .pop()
-                .map(|_| ())
-                .ok_or_else(|| format!("Line {number}: `end` closes no flow or global block"));
+                .ok_or_else(|| format!("Line {number}: `end` closes no flow or global block"))?;
+            // A flow that holds nothing is a box of its own.
+            if let Container::Flow(id) = block
+                && !self.filled.contains(&id)
+            {
+                self.ensure_node(number, &id, None, Some("flow"), false)?;
+            }
+            return Ok(());
         }
         if stmt == "global" {
-            self.containers.push(Container::Global);
+            self.containers.push((number, Container::Global));
             return Ok(());
         }
         let first = stmt.split_whitespace().next().unwrap_or("");
@@ -240,17 +280,24 @@ impl Reader {
         let label = label_lines.map_or_else(|| id.clone(), |v| v.join(" / "));
         super::graph::check_boundary(number, &id)?;
         super::graph::check_boundary(number, &label)?;
+        let outer = self.containers.last().map(|(_, block)| block.clone());
+        let outer = outer.unwrap_or(Container::Global);
         if let Some(&idx) = self.ids.get(&id) {
             let meta = &mut self.meta[idx];
-            meta.update(
-                Some(&Container::Global),
-                Some(vec![label.clone()]),
-                Some("flow"),
-                true,
-            );
+            meta.update(Some(&outer), Some(vec![label.clone()]), Some("flow"), true);
         }
-        self.flow_labels.insert(id.clone(), label);
-        self.containers.push(Container::Flow(id.clone()));
+        let parent = match outer {
+            Container::Flow(parent) => Some(parent),
+            Container::Global => None,
+        };
+        self.filled.extend(parent.clone());
+        if self.containers.len() == MAX_NESTING {
+            return Err(format!(
+                "Line {number}: flows nest at most {MAX_NESTING} deep"
+            ));
+        }
+        self.flows.insert(id.clone(), FlowBlock { label, parent });
+        self.containers.push((number, Container::Flow(id.clone())));
         self.last_id = Some(id.clone());
         if let Some(body) = inline_meta {
             self.apply_meta(number, &id, body)?;
@@ -284,18 +331,19 @@ impl Reader {
         standalone: bool,
     ) -> Result<usize> {
         if let Some(lines) = &label_lines
-            && let Some(label) = self.flow_labels.get_mut(id)
+            && let Some(flow) = self.flows.get_mut(id)
         {
-            *label = lines.join(" / ");
-            super::graph::check_boundary(number, label)?;
+            flow.label = lines.join(" / ");
+            super::graph::check_boundary(number, &flow.label)?;
+        }
+        let within = self.containers.last().map(|(_, block)| block.clone());
+        if let Some(Container::Flow(flow)) = &within
+            && flow != id
+        {
+            self.filled.insert(flow.clone());
         }
         if let Some(&idx) = self.ids.get(id) {
-            self.meta[idx].update(
-                self.containers.last(),
-                label_lines,
-                forced_shape,
-                standalone,
-            );
+            self.meta[idx].update(within.as_ref(), label_lines, forced_shape, standalone);
             return Ok(idx);
         }
         self.add_node(number, id, label_lines, forced_shape)
@@ -313,16 +361,19 @@ impl Reader {
                 "Line {number}: an agentflow diagram has at most {MAX_NODES} nodes"
             ));
         }
-        let (shape, default_label, container) = match self.flow_labels.get(id) {
-            Some(lbl) => (
+        let (shape, default_label, container) = match self.flows.get(id) {
+            Some(flow) => (
                 Some("flow".to_string()),
-                vec![lbl.clone()],
-                Some(Container::Global),
+                vec![flow.label.clone()],
+                Some(match &flow.parent {
+                    Some(parent) => Container::Flow(parent.clone()),
+                    None => Container::Global,
+                }),
             ),
             None => (
                 forced_shape.map(str::to_string),
                 vec![id.to_string()],
-                self.containers.last().cloned(),
+                self.containers.last().map(|(_, block)| block.clone()),
             ),
         };
         let meta = NodeMeta {
@@ -362,6 +413,44 @@ impl Reader {
             self.meta[idx].collapsed = true;
         }
         Ok(())
+    }
+
+    /// Draw each collapsed flow as its box alone, with the links to and from what it holds.
+    fn collapse(&mut self) {
+        let collapsed = |id: &str| {
+            let at = self.ids.get(id).copied();
+            at.filter(|&at| self.meta[at].collapsed)
+        };
+        // Each node's box: its own, or that of the outermost collapsed flow it is in.
+        let boxes: Vec<usize> = (0..self.nodes.len())
+            .map(|at| match &self.meta[at].container {
+                Some(Container::Flow(id)) => enclosing(&self.flows, id)
+                    .filter_map(|(id, _)| collapsed(id))
+                    .last()
+                    .unwrap_or(at),
+                _ => at,
+            })
+            .collect();
+        let mut kept = 0;
+        let places: Vec<usize> = (boxes.iter().enumerate())
+            .map(|(at, own)| {
+                kept += usize::from(at == *own);
+                kept.saturating_sub(1)
+            })
+            .collect();
+        let mut at = 0..;
+        self.nodes
+            .retain(|_| at.next().is_some_and(|at| boxes[at] == at));
+        let mut at = 0..;
+        self.meta
+            .retain(|_| at.next().is_some_and(|at| boxes[at] == at));
+        self.links.edges.retain_mut(|link| {
+            let hidden = (boxes[link.from], boxes[link.to]) != (link.from, link.to);
+            (link.from, link.to) = (boxes[link.from], boxes[link.to]);
+            let inside = hidden && link.from == link.to;
+            (link.from, link.to) = (places[link.from], places[link.to]);
+            !inside
+        });
     }
 
     fn add_hops(&mut self, number: usize, hops: Vec<ParsedLink>) -> Result<()> {

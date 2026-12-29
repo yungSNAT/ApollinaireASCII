@@ -4,7 +4,7 @@
 //! Mermaid Cynefin framework diagrams (`cynefin-beta` / `cynefin`) drawn as a 5-domain ASCII
 //! sense-making matrix; see [`cynefin`].
 
-use super::{check_min_width, clean_quoted, graph::wrap_lines, push_wrapped};
+use super::{check_min_width, clean_quoted, graph::wrap_lines, push_wrapped, strip_inline_comment};
 use crate::{Frame, Result};
 
 const MAX_ITEMS: usize = 64;
@@ -13,7 +13,7 @@ const MAX_TRANSITIONS: usize = 64;
 /// Draw a Mermaid Cynefin framework diagram (`cynefin-beta` or `cynefin`) in printable ASCII.
 ///
 /// Renders the 4 main quadrants (`COMPLEX` top-left, `COMPLICATED` top-right, `CHAOTIC`
-/// bottom-left, `CLEAR` bottom-right), an optional central `CONFUSION` box and cross-domain
+/// bottom-left, `CLEAR` bottom-right), the central `CONFUSION` box and cross-domain
 /// transitions (`from --> to : "label"`).
 ///
 /// ```
@@ -110,13 +110,22 @@ impl Reader {
             self.title = Some(text);
             return Ok(());
         }
-        if let Some(domain) = Domain::parse(stmt) {
+        let stmt = strip_inline_comment(stmt);
+        let word = stmt
+            .split([' ', '\t', '"', '\''])
+            .next()
+            .unwrap_or_default();
+        let mut rest = stmt[word.len()..].trim_start();
+        if let Some(domain) = Domain::parse(word)
+            && (rest.is_empty() || rest.starts_with(['"', '\'']))
+        {
             self.has_domain = true;
             self.current = Some(domain);
-            return Ok(());
+        } else {
+            rest = stmt;
         }
-        if !stmt.starts_with(['"', '\''])
-            && let Some((lhs, rhs)) = stmt.split_once("-->")
+        if !rest.starts_with(['"', '\''])
+            && let Some((lhs, rhs)) = rest.split_once("-->")
         {
             return self.add_transition(number, lhs.trim(), rhs.trim());
         }
@@ -125,7 +134,21 @@ impl Reader {
                 "Line {number}: `{stmt}` appears before any cynefin domain"
             ));
         };
-        let label = clean_quoted(number, stmt)?;
+        while !rest.is_empty() {
+            let quoted = |quote| rest.strip_prefix(quote)?.split_once(quote);
+            let Some((text, after)) = quoted('"').or_else(|| quoted('\'')) else {
+                return Err(format!(
+                    "Line {number}: '{rest}' is neither a domain (complex, complicated, clear, chaotic or confusion) nor an item in quotes"
+                ));
+            };
+            self.item(number, domain, text)?;
+            rest = after.trim_start();
+        }
+        Ok(())
+    }
+
+    fn item(&mut self, number: usize, domain: Domain, text: &str) -> Result<()> {
+        let label = super::decode(number, text.trim())?;
         if label.is_empty() {
             return Err(format!("Line {number}: empty cynefin item"));
         }
@@ -186,11 +209,13 @@ fn push_wrapped_pair(lines: &mut Vec<String>, left: &str, right: &str, col_w: us
 
 fn push_quadrant_pair(
     lines: &mut Vec<String>,
-    left: (&str, &[String]),
-    right: (&str, &[String]),
+    left: ([&str; 3], &[String]),
+    right: ([&str; 3], &[String]),
     col_w: usize,
 ) {
-    push_wrapped_pair(lines, left.0, right.0, col_w);
+    for (left, right) in left.0.iter().zip(right.0) {
+        push_wrapped_pair(lines, left, right, col_w);
+    }
     let rows = left.1.len().max(right.1.len());
     for i in 0..rows {
         let l = left.1.get(i).map(|s| format!("- {s}")).unwrap_or_default();
@@ -216,7 +241,7 @@ fn push_transitions(lines: &mut Vec<String>, transitions: &[Transition], cap: us
 
 fn draw(r: &Reader, max_width: Option<usize>) -> Result<Frame> {
     let cap = check_min_width(max_width, 9, "cynefin diagram")?;
-    let mut need = 11usize; // "COMPLICATED"
+    let mut need = "Sense -> Categorise -> Respond".len();
     for list in &r.items {
         for item in list {
             need = need.max(item.chars().count() + 2);
@@ -234,28 +259,43 @@ fn draw(r: &Reader, max_width: Option<usize>) -> Result<Frame> {
     lines.push(rule.clone());
     push_quadrant_pair(
         &mut lines,
-        ("COMPLEX", &r.items[Domain::Complex.index()]),
-        ("COMPLICATED", &r.items[Domain::Complicated.index()]),
+        (
+            ["COMPLEX", "Probe -> Sense -> Respond", "Emergent Practices"],
+            &r.items[Domain::Complex.index()],
+        ),
+        (
+            [
+                "COMPLICATED",
+                "Sense -> Analyse -> Respond",
+                "Good Practices",
+            ],
+            &r.items[Domain::Complicated.index()],
+        ),
         col_w,
     );
     lines.push(rule.clone());
+    let full_w = col_w * 2 + 3;
     let confusion = &r.items[Domain::Confusion.index()];
-    if !confusion.is_empty() {
-        let full_w = col_w * 2 + 3;
-        for part in wrap_lines("CONFUSION", full_w) {
+    let items = confusion.iter().map(|item| format!("- {item}"));
+    for text in ["CONFUSION".to_owned(), "Disorder".to_owned()]
+        .into_iter()
+        .chain(items)
+    {
+        for part in wrap_lines(&text, full_w) {
             lines.push(format!("| {part:<full_w$} |"));
         }
-        for item in confusion {
-            for part in wrap_lines(&format!("- {item}"), full_w) {
-                lines.push(format!("| {part:<full_w$} |"));
-            }
-        }
-        lines.push(rule.clone());
     }
+    lines.push(rule.clone());
     push_quadrant_pair(
         &mut lines,
-        ("CHAOTIC", &r.items[Domain::Chaotic.index()]),
-        ("CLEAR", &r.items[Domain::Clear.index()]),
+        (
+            ["CHAOTIC", "Act -> Sense -> Respond", "Novel Practices"],
+            &r.items[Domain::Chaotic.index()],
+        ),
+        (
+            ["CLEAR", "Sense -> Categorise -> Respond", "Best Practices"],
+            &r.items[Domain::Clear.index()],
+        ),
         col_w,
     );
     lines.push(rule);
@@ -294,17 +334,20 @@ cynefin-beta
         let frame = mermaid(src).unwrap();
         let text = frame.text();
         let lines: Vec<&str> = text.lines().collect();
-        assert_eq!(frame.width(), 55);
+        assert_eq!(frame.width(), 67);
         assert!(lines[0].starts_with("Incident Response"));
-        assert!(lines[2].starts_with("+--------------------------+--------------------------+"));
+        let halves = format!("+{0}+{0}+", "-".repeat(32));
+        assert_eq!(lines[2], halves);
         assert!(lines[3].contains("| COMPLEX") && lines[3].contains("| COMPLICATED"));
+        assert!(lines[4].contains("Probe -> Sense -> Respond"));
+        assert!(lines[5].contains("Emergent Practices") && lines[5].contains("Good Practices"));
         assert!(
-            lines[4].contains("- Investigate root cause") && lines[4].contains("- Expert analysis")
+            lines[6].contains("- Investigate root cause") && lines[6].contains("- Expert analysis")
         );
-        assert!(lines[6].starts_with("| CONFUSION") && lines[6].ends_with('|'));
-        assert!(lines[7].starts_with("| - Unknown failure") && lines[7].ends_with('|'));
-        assert!(lines[9].contains("| CHAOTIC") && lines[9].contains("| CLEAR"));
-        assert!(lines[10].contains("- Page on-call") && lines[10].contains("- Restart service"));
+        assert!(lines[8].starts_with("| CONFUSION") && lines[8].ends_with('|'));
+        assert!(lines[10].starts_with("| - Unknown failure") && lines[10].ends_with('|'));
+        assert!(lines[12].contains("| CHAOTIC") && lines[12].contains("| CLEAR"));
+        assert!(lines[15].contains("- Page on-call") && lines[15].contains("- Restart service"));
         assert!(text.contains("- complex --> complicated: Pattern found"));
         assert!(text.contains("- clear --> chaotic"));
         assert!(text.contains("- chaotic --> confusion"));
@@ -317,10 +360,11 @@ cynefin-beta
     fn renders_empty_framework_quoted_arrow_and_respects_max_width() {
         let empty = cynefin("cynefin\n  complex\n  complicated\n  clear\n  chaotic").unwrap();
         let text = empty.text();
-        assert_eq!(empty.width(), 29);
-        assert!(text.contains("COMPLEX"));
-        assert!(text.contains("CLEAR"));
-        assert!(!text.contains("CONFUSION"));
+        assert_eq!(empty.width(), 67);
+        for practice in ["Emergent", "Good", "Novel", "Best"] {
+            assert!(text.contains(&format!("{practice} Practices")), "{text}");
+        }
+        assert!(text.contains("CONFUSION") && text.contains("Disorder"));
         assert!(!text.contains("Transitions:"));
 
         let quoted_arrow =
@@ -328,8 +372,11 @@ cynefin-beta
         let qa = quoted_arrow.text();
         assert!(qa.contains("- Probe --> Sense"));
         assert!(qa.contains("- Act --> Learn"));
-        assert!(!qa.contains("CONFUSION"));
+        assert!(qa.contains("CONFUSION"));
         assert!(!qa.contains("Transitions:"));
+
+        let same_line = cynefin("cynefin-beta\n  complex \"Probe --> Sense\"\t'Act --> Learn'");
+        assert_eq!(same_line.unwrap().text(), qa);
 
         let tr_only = cynefin("cynefin-beta\n  complex --> clear").unwrap();
         assert!(tr_only.text().contains("- complex --> clear"));
@@ -350,6 +397,8 @@ cynefin-beta
             "cynefin-beta\n  title \"\"",
             "cynefin-beta\n  \"Orphan\"",
             "cynefin-beta\n  complex\n  \"\"",
+            "cynefin-beta\n  complex \"a\" b",
+            "cynefin-beta\n  complex \"a",
             "cynefin-beta\n  bogus --> clear",
             "cynefin-beta\n  complex --> bogus",
         ] {

@@ -219,10 +219,9 @@ fn subgraphs_refuse_what_they_cannot_draw_with_its_line() {
         );
     }
     let wide = format!("graph TD\nsubgraph one [{}]\nA\nend", "x".repeat(520));
-    assert_eq!(
-        flowchart(&wide).unwrap_err(),
-        "The subgraph needs 526 columns by 5 rows; the limit is 512 by 256"
-    );
+    let wrapped = flowchart(&wide).unwrap();
+    assert_eq!((wrapped.width(), wrapped.height()), (512, 6));
+    assert_eq!(wrapped.text().matches('x').count(), 520);
     // The words that need quotes only as whole words, and only where Mermaid takes them.
     for title in [
         "the end user",

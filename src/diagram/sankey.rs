@@ -6,7 +6,7 @@
 
 use std::collections::{BTreeMap, VecDeque};
 
-use super::decode_span;
+use super::{decode_span, number_text};
 use crate::{Frame, Result};
 
 const DEFAULT_WIDTH: usize = 80;
@@ -49,7 +49,9 @@ pub(super) fn sankey_fitted(source: &str, max_width: Option<usize>) -> Result<Fr
             if src == dst {
                 return Err(format!("Line {number}: sankey self-loop on `{src}`"));
             }
-            let value = parse_value(number, raw_val.trim())?;
+            // A comment may follow the value; in a name, `%%` is text.
+            let value = raw_val.split("%%").next().unwrap_or_default().trim();
+            let value = parse_value(number, value)?;
             links.push(Link { src, dst, value });
             Ok(())
         },
@@ -135,17 +137,10 @@ fn parse_value(number: usize, raw: &str) -> Result<f64> {
     let v: f64 = raw
         .parse()
         .map_err(|_| format!("Line {number}: invalid sankey value `{raw}`"))?;
-    if !v.is_finite() || v <= 0.0 {
-        return Err(format!(
-            "Line {number}: sankey value must be a finite positive number"
-        ));
+    if !v.is_finite() || v < 0.0 {
+        return Err(format!("Line {number}: a sankey value must be 0 or more"));
     }
     Ok(v)
-}
-
-fn format_num(v: f64) -> String {
-    let s = format!("{v:.1}");
-    s.strip_suffix(".0").unwrap_or(&s).to_owned()
 }
 
 fn compute_stages<'a>(links: &'a [Link]) -> Result<(Vec<String>, Vec<usize>, Vec<f64>)> {
@@ -239,7 +234,7 @@ fn prepare_sankey_layout<'a>(
         .names
         .iter()
         .zip(&data.totals)
-        .map(|(name, &total)| format!("{name} ({})", format_num(total)))
+        .map(|(name, &total)| format!("{name} ({})", number_text(total)))
         .collect();
     let src_col = links
         .iter()
@@ -249,7 +244,7 @@ fn prepare_sankey_layout<'a>(
         .min(width / 3);
     let val_col = links
         .iter()
-        .map(|l| format_num(l.value).len())
+        .map(|l| number_text(l.value).len())
         .max()
         .unwrap_or(1);
     let bar_w = width
@@ -313,7 +308,7 @@ fn push_sankey_link(lines: &mut Vec<String>, label: &str, link: &Link, fmt: Link
         lines.push(part.clone());
     }
     let last_src = &src_parts[src_parts.len() - 1];
-    let val_str = format_num(link.value);
+    let val_str = number_text(link.value);
     let flow = if fmt.bar_w >= 4 {
         let filled = ((link.value / fmt.max_val) * fmt.bar_w as f64)
             .round()
@@ -434,7 +429,6 @@ Wind,\"Grid, \"\"North\"\"\",40.5
             "sankey\n,B,1",
             "sankey\nA,,1",
             "sankey\nA,A,5",
-            "sankey\nA,B,0",
             "sankey\nA,B,-2",
             "sankey\nA,B,NaN",
             "sankey\nA,B,nope",

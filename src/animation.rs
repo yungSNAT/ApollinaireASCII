@@ -3,7 +3,7 @@
 
 use crate::{Canvas, Frame, MAX_FRAMES, MAX_PROJECT_CELLS, Result, dimensions};
 use serde_json::json;
-use std::f64::consts::TAU;
+use std::f64::consts::{PI, TAU};
 use std::ops::Range;
 
 mod fields;
@@ -295,6 +295,22 @@ impl Default for SceneOptions {
     }
 }
 
+/// Why an animation of `frames` frames is not made.
+pub(crate) fn too_long(frames: usize) -> String {
+    if (1..=MAX_FRAMES).contains(&frames) {
+        "An animation this large has too many characters in all; use fewer frames or a smaller size"
+            .into()
+    } else {
+        format!("An animation has 1 to {MAX_FRAMES} frames")
+    }
+}
+
+/// How long frame `index` lasts, in milliseconds, so that `fps` frames last 1 second exactly.
+pub(crate) fn share(index: usize, fps: u32) -> u32 {
+    let start = |index: usize| index as u64 * 1000 / u64::from(fps);
+    (start(index + 1) - start(index)) as u32
+}
+
 pub fn generate(scene: &str, options: &SceneOptions) -> Result<Animation> {
     let cells = dimensions(options.width, options.height)?;
     if !(1..=60).contains(&options.fps) {
@@ -306,11 +322,11 @@ pub fn generate(scene: &str, options: &SceneOptions) -> Result<Animation> {
             .checked_mul(options.frames)
             .is_none_or(|n| n > MAX_PROJECT_CELLS)
     {
-        return Err("Animation exceeds frame or cell limits".into());
+        return Err(too_long(options.frames));
     }
     let draw: fn(&mut Canvas, &SceneOptions, usize, f64, f64) -> Result<()> = match scene {
         "ghost" => |c, o, _, _, turn| ghost(c, o, turn * TAU),
-        "donut" => |c, o, _, t, _| donut(c, o, t),
+        "donut" => |c, o, _, t, turn| donut(c, o, t, turn),
         "wave" => |c, o, _, _, turn| field(c, o, turn * TAU, false),
         "starfield" => |c, o, _, t, _| stars(c, o, t),
         "rain" => |c, o, index, _, _| rain(c, o, index),
@@ -342,6 +358,12 @@ pub fn generate(scene: &str, options: &SceneOptions) -> Result<Animation> {
     if options.text.len() > 512 {
         return Err("Scene text must be at most 512 characters".into());
     }
+    if scene == "reveal" && options.text.len() > options.width {
+        return Err(format!(
+            "The text is {} columns; make the scene that wide, or use the scroll scene",
+            options.text.len()
+        ));
+    }
     let mut frames = Vec::with_capacity(options.frames);
     for index in 0..options.frames {
         let t = index as f64 / options.fps as f64;
@@ -351,7 +373,7 @@ pub fn generate(scene: &str, options: &SceneOptions) -> Result<Animation> {
         draw(&mut canvas, options, index, t, turn)?;
         frames.push(TimedFrame {
             frame: canvas.finish(),
-            duration_ms: 1000 / options.fps,
+            duration_ms: share(index, options.fps),
         });
     }
     Animation::new(frames, scene != "reveal")
@@ -386,16 +408,24 @@ fn ghost(c: &mut Canvas, o: &SceneOptions, p: f64) -> Result<()> {
     Ok(())
 }
 
-fn donut(c: &mut Canvas, o: &SceneOptions, t: f64) -> Result<()> {
+fn donut(c: &mut Canvas, o: &SceneOptions, t: f64, turn: f64) -> Result<()> {
     let mut depth = vec![f64::NEG_INFINITY; o.width * o.height];
     let ramp = b".,-~:;=!*#$@";
-    let a = t * 0.8;
+    // A donut looks the same turned half way over, so whole half turns join the last frame to the
+    // first, whichever way it then leans: about 0.8 radians a second.
+    let half_turns = (o.frames as f64 / f64::from(o.fps) * 0.8 / PI)
+        .round()
+        .max(1.0);
+    let a = turn * half_turns * PI;
     let b = t * 0.45;
     let scale = (o.width as f64 / 5.2).min(o.height as f64 / 2.6);
-    for ring in 0..96 {
-        for tube in 0..36 {
-            let u = ring as f64 / 96.0 * std::f64::consts::TAU;
-            let v = tube as f64 / 36.0 * std::f64::consts::TAU;
+    // Points close enough together to leave no hole in a large drawing.
+    let rings = ((scale * 12.0) as usize).max(96);
+    let tubes = ((scale * 4.0) as usize).max(36);
+    for ring in 0..rings {
+        for tube in 0..tubes {
+            let u = ring as f64 / rings as f64 * TAU;
+            let v = tube as f64 / tubes as f64 * TAU;
             let radius = 1.0 + 0.4 * v.cos();
             let x = radius * u.cos();
             let y = radius * u.sin();
@@ -415,9 +445,10 @@ fn donut(c: &mut Canvas, o: &SceneOptions, t: f64) -> Result<()> {
                 continue;
             }
             depth[cell] = -distance;
+            let nx = u.cos() * v.cos();
             let ny = u.sin() * v.cos() * a.cos() - v.sin() * a.sin();
             let nz = u.sin() * v.cos() * a.sin() + v.sin() * a.cos();
-            let nx = u.cos() * v.cos() * b.cos() - ny * b.sin();
+            let (nx, ny) = (nx * b.cos() - ny * b.sin(), nx * b.sin() + ny * b.cos());
             let light = (0.35 + 0.65 * (nx * 0.3 + ny * 0.5 - nz * 0.8)).clamp(0.0, 1.0);
             c.set(px, py, ramp[(light * (ramp.len() - 1) as f64) as usize])?;
         }

@@ -164,7 +164,7 @@ pub fn render_markdown(markdown: &str, max_width: Option<usize>) -> Result<Strin
             if is_closing_fence(body, &fence) {
                 if is_mermaid {
                     let frame = super::mermaid_fitted(&buffer, max_width)
-                        .map_err(|err| format!("Line {open_line}: {err}"))?;
+                        .map_err(|err| in_file(&err, open_line))?;
                     let text = frame.text();
                     let fence_len = fence.len.max(max_marker_run(&text, fence.marker) + 1);
                     let marks: String = std::iter::repeat_n(fence.marker, fence_len).collect();
@@ -211,4 +211,24 @@ pub fn render_markdown(markdown: &str, max_width: Option<usize>) -> Result<Strin
         ));
     }
     Ok(output)
+}
+
+/// A chart's error with the lines it names counted from the start of the file, where the chart's
+/// fence is on line `open_line`; an error that starts with no line is the fence's.
+fn in_file(error: &str, open_line: usize) -> String {
+    const OPENED: &str = " opened on line ";
+    let shifted = |text: &str| {
+        let end = text.find(|c: char| !c.is_ascii_digit());
+        let (number, rest) = text.split_at(end.unwrap_or(text.len()));
+        let number: usize = number.parse().ok()?;
+        Some(format!("{}{rest}", open_line + number))
+    };
+    let opened = error
+        .split_once(OPENED)
+        .and_then(|(what, line)| Some(format!("{what}{OPENED}{}", shifted(line)?)));
+    let error = opened.as_deref().unwrap_or(error);
+    match error.strip_prefix("Line ").and_then(shifted) {
+        Some(rest) => format!("Line {rest}"),
+        None => format!("Line {open_line}: {error}"),
+    }
 }

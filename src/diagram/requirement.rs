@@ -10,7 +10,7 @@ use super::graph::{
     BoxNode, Edge, EndMark, Flow, Graph, MAX_LINKS, MAX_NODES, count_entry, direction_statement,
     layout_fitted,
 };
-use super::{clean_quoted, split_statements, timeline};
+use super::{clean_quoted, split_statements, timeline, without_marks};
 use crate::{Frame, MAX_INPUT_BYTES, Result};
 
 const REQ_TYPES: &[(&str, &str)] = &[
@@ -112,7 +112,8 @@ impl Reader {
                 continue;
             }
             if !self.started {
-                if !stmt.eq_ignore_ascii_case("requirementDiagram") {
+                let kind = stmt.split("%%").next().unwrap_or_default().trim();
+                if !kind.eq_ignore_ascii_case("requirementDiagram") {
                     return Err(format!(
                         "Line {number}: a requirement diagram starts with requirementDiagram"
                     ));
@@ -157,7 +158,7 @@ impl Reader {
         }
         if let Some(&id) = self.ids.get(&clean) {
             if let Some(kind) = stereotype {
-                self.nodes[id].sections[0] = vec![format!("<<{kind}>>"), clean];
+                self.nodes[id].sections[0] = vec![format!("<<{kind}>>"), without_marks(&clean)];
             }
             return Ok(id);
         }
@@ -167,10 +168,11 @@ impl Reader {
             ));
         }
         let id = self.nodes.len();
-        self.ids.insert(clean.clone(), id);
+        let name = without_marks(&clean);
+        self.ids.insert(clean, id);
         let header = match stereotype {
-            Some(kind) => vec![format!("<<{kind}>>"), clean],
-            None => vec![clean],
+            Some(kind) => vec![format!("<<{kind}>>"), name],
+            None => vec![name],
         };
         self.nodes.push(BoxNode {
             sections: vec![header],
@@ -203,7 +205,7 @@ impl Reader {
         };
         let val = clean_quoted(number, value)?;
         count_entry(&mut self.entries, number, "a requirement diagram", "fields")?;
-        let row = format!("{canonical}: {val}");
+        let row = format!("{canonical}: {}", without_marks(&val));
         if self.nodes[node_id].sections.len() == 1 {
             self.nodes[node_id].sections.push(vec![row]);
         } else {

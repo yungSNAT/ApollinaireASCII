@@ -1,0 +1,13 @@
+Plan                                             
+                                                 
+Design                                           
+  Sketch   #####                       |         
+  Review          !!!!!!!!!!!!!!!!!!!  |         
+  Sign off                             *         
+Build                                            
+  Code            =========================      
+  Ship                                 |         
+  Test            ============================== 
+           +-------------+-------------+-------- 
+           05 Jan        19 Jan        02 Feb    
+= task  # done  ! critical  * milestone  | marker

@@ -1,0 +1,15 @@
+gantt
+  title Plan
+  dateFormat YYYY-MM-DD
+  axisFormat %d %b
+  tickInterval 1week
+  excludes weekends, 2026-01-26
+  todayMarker off
+  section Design
+    Sketch :done, s1, 2026-01-05, 5d
+    Review :active, crit, s2, after s1, 2w
+    Sign off :milestone, m1, after s2, 0d
+  section Build
+    Code :c1, 2026-01-12, 2026-02-06
+    Ship :vert, v1, 2026-02-02, 1d
+    Test :after s1, until m1

@@ -300,7 +300,7 @@ pub fn render(mesh: &Mesh, options: &ModelOptions) -> Result<Animation> {
             .checked_mul(options.frames)
             .is_none_or(|n| n > MAX_PROJECT_CELLS)
     {
-        return Err("Animation exceeds frame or cell limits".into());
+        return Err(crate::animation::too_long(options.frames));
     }
     if !(1..=60).contains(&options.fps) {
         return Err("FPS must be 1..=60".into());
@@ -421,11 +421,12 @@ pub fn render(mesh: &Mesh, options: &ModelOptions) -> Result<Animation> {
         }
         Ok(TimedFrame {
             frame: Frame::new(width, height, glyphs)?,
-            duration_ms: 1000 / options.fps,
+            // Set once every frame is drawn, by its place.
+            duration_ms: 1,
         })
     };
     #[cfg(not(target_arch = "wasm32"))]
-    let frames: Vec<TimedFrame> = {
+    let mut frames: Vec<TimedFrame> = {
         use rayon::prelude::*;
         let mut frames = Vec::with_capacity(turns.len());
         for batch in turns.chunks(depth_batch_size(cells)) {
@@ -434,7 +435,10 @@ pub fn render(mesh: &Mesh, options: &ModelOptions) -> Result<Animation> {
         frames
     };
     #[cfg(target_arch = "wasm32")]
-    let frames: Vec<TimedFrame> = turns.iter().map(draw).collect::<Result<_>>()?;
+    let mut frames: Vec<TimedFrame> = turns.iter().map(draw).collect::<Result<_>>()?;
+    for (index, frame) in frames.iter_mut().enumerate() {
+        frame.duration_ms = crate::animation::share(index, options.fps);
+    }
     Animation::new(frames, true)
 }
 

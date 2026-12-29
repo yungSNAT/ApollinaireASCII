@@ -133,21 +133,21 @@ enum Generator {
     Sky {
         #[command(flatten)]
         size: Size,
-        /// Single-character stars, 0 to 5000.
-        #[arg(long, default_value_t = 60)]
-        stars: usize,
+        /// Single-character stars, 0 to 5000. Without a count, this and each other suits the size.
+        #[arg(long)]
+        stars: Option<usize>,
         /// 3 by 3 stars with rays, 0 to 200.
-        #[arg(long, default_value_t = 4)]
-        big_stars: usize,
+        #[arg(long)]
+        big_stars: Option<usize>,
         /// 6 by 4 moons, 0 to 20.
-        #[arg(long, default_value_t = 1)]
-        moons: usize,
+        #[arg(long)]
+        moons: Option<usize>,
         /// How the moons are lit.
         #[arg(long, value_enum, default_value_t = Phase::Full)]
         phase: Phase,
         /// 3 by 2 asteroids, 0 to 200.
-        #[arg(long, default_value_t = 2)]
-        asteroids: usize,
+        #[arg(long)]
+        asteroids: Option<usize>,
     },
     /// A repeating pattern; `apollinaire list` names them.
     Pattern {
@@ -291,7 +291,8 @@ enum Command {
     Image {
         /// Image files or `-` for stdin, up to 128 MiB each, or https:// URLs, up to 16 MiB.
         /// Video files (.mp4, .m4v, .mov, .webm, .mkv, .avi, .ogv, .mpg, .mpeg) are decoded by
-        /// an installed ffmpeg. Several inputs need --output-dir.
+        /// an installed ffmpeg. `*` and `?` in a file name match several files. Several inputs
+        /// need --output-dir.
         #[arg(required = true)]
         inputs: Vec<PathBuf>,
         /// Create one new file per input in this directory, named after the input.
@@ -307,7 +308,7 @@ enum Command {
         /// to dense.
         #[arg(long, default_value = "standard")]
         ramp: String,
-        /// Swap light and dense, for light text on a dark background.
+        /// Swap light and dense, for dark text on a light background.
         #[arg(long)]
         invert: bool,
         /// Spread each cell's rounding error to its neighbours (Floyd-Steinberg) for smoother
@@ -457,10 +458,10 @@ enum Command {
         /// Static .txt or .json frame to draw over it.
         overlay: PathBuf,
         /// Column of the overlay's left edge; parts outside the background are clipped.
-        #[arg(long, default_value_t = 0)]
+        #[arg(long, default_value_t = 0, allow_negative_numbers = true)]
         x: i32,
         /// Row of the overlay's top edge; parts outside the background are clipped.
-        #[arg(long, default_value_t = 0)]
+        #[arg(long, default_value_t = 0, allow_negative_numbers = true)]
         y: i32,
         /// Let the background show through the overlay's spaces.
         #[arg(long)]
@@ -474,12 +475,12 @@ enum Command {
         /// clockwise (see `--turns`), or redraw as a calligram, in the letters of `--message`.
         #[arg(value_enum)]
         operation: Transform,
-        /// Crop: zero-based column of the left edge.
-        #[arg(long, default_value_t = 0)]
-        x: usize,
-        /// Crop: zero-based row of the top edge.
-        #[arg(long, default_value_t = 0)]
-        y: usize,
+        /// Crop: zero-based column of the left edge, 0 by default.
+        #[arg(long)]
+        x: Option<usize>,
+        /// Crop: zero-based row of the top edge, 0 by default.
+        #[arg(long)]
+        y: Option<usize>,
         /// Crop: columns to keep; required for crop.
         #[arg(long)]
         width: Option<usize>,
@@ -583,7 +584,11 @@ fn command() -> std::process::ExitCode {
 fn printable(text: &str) -> String {
     text.replace(|c: char| c.is_control() && !matches!(c, '\n' | '\t'), "?")
 }
-fn run(args: Args) -> Result<()> {
+fn run(mut args: Args) -> Result<()> {
+    // As for an input, `-` is no file.
+    args.export
+        .output
+        .take_if(|output| output == Path::new("-"));
     if args.export.format.is_none() {
         check_output_name(args.export.output.as_deref())?;
     }
@@ -674,7 +679,7 @@ fn run(args: Args) -> Result<()> {
                 vertical: layout(vertical),
             };
             Animation::still(lettering::render_with(
-                &text,
+                &text.replace("\r\n", "\n"),
                 &font,
                 custom.as_deref(),
                 &options,
@@ -689,7 +694,7 @@ fn run(args: Args) -> Result<()> {
         } => {
             let cow = art_file
                 .as_ref()
-                .filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("cow")))
+                .filter(|p| has_extension(p, "cow"))
                 .map(|p| read_text(p))
                 .transpose()?;
             let speaker = match (art, art_file) {
@@ -720,12 +725,8 @@ fn run(args: Args) -> Result<()> {
             input,
             separator,
             rules,
-        } => Animation::still(diagram::table(
-            unmarked(&read_text(&input)?),
-            separator,
-            rules,
-        )?),
-        Command::Tree { input } => Animation::still(diagram::tree(unmarked(&read_text(&input)?))?),
+        } => Animation::still(diagram::table(&read_text(&input)?, separator, rules)?),
+        Command::Tree { input } => Animation::still(diagram::tree(&read_text(&input)?)?),
         Command::Diagram {
             capabilities: true, ..
         } => {
@@ -747,7 +748,13 @@ fn run(args: Args) -> Result<()> {
             capabilities: false,
         } => {
             let input = input.expect("clap requires the input without --capabilities");
-            let source = read_text(&input)?;
+            let bytes = read_bounded(&input, MAX_INPUT_BYTES)?;
+            // Markdown keeps its UTF-8 mark.
+            let source = if markdown && bytes.starts_with(&[0xef, 0xbb, 0xbf]) {
+                utf8(bytes)?
+            } else {
+                utf8(unmarked(bytes)?)?
+            };
             match budget {
                 BudgetName::Default => diagram::Budget::DEFAULT,
                 BudgetName::Strict => diagram::Budget::STRICT,
@@ -766,17 +773,16 @@ fn run(args: Args) -> Result<()> {
                     None => emit(content.as_bytes()),
                 };
             }
-            let source = unmarked(&source);
             if best_effort {
-                let rendered = diagram::mermaid_best_effort(source, max_width)?;
+                let rendered = diagram::mermaid_best_effort(&source, max_width)?;
                 for warn in &rendered.warnings {
                     eprintln!("warning: line {}: {}", warn.line, warn.message);
                 }
                 Animation::still(rendered.frame)
             } else {
                 Animation::still(match max_width {
-                    Some(width) => diagram::mermaid_with_max_width(source, width)?,
-                    None => diagram::mermaid(source)?,
+                    Some(width) => diagram::mermaid_with_max_width(&source, width)?,
+                    None => diagram::mermaid(&source)?,
                 })
             }
         }
@@ -800,6 +806,7 @@ fn run(args: Args) -> Result<()> {
             end,
             hwaccel,
         } => {
+            let inputs = wildcards(inputs)?;
             let video = |input: &Path| {
                 ffmpeg::is_video(input) && !input.to_str().is_some_and(fetch::is_url)
             };
@@ -845,6 +852,12 @@ fn run(args: Args) -> Result<()> {
                     None => read_bounded(input, MAX_MEDIA_BYTES)?,
                 };
                 let animation = apollinaire_ascii::decode_media_as(&bytes, &options, glyphs)?;
+                if loses_frames(&bytes) {
+                    eprintln!(
+                        "apollinaire: notice: {} is animated and only its first frame is drawn; convert it to GIF or video to keep the motion",
+                        input.display()
+                    );
+                }
                 if let Some(hint) = blank_on_transparent_hint(&bytes, &animation, &options, glyphs)
                 {
                     eprintln!(
@@ -964,18 +977,21 @@ fn run(args: Args) -> Result<()> {
                 moons,
                 phase,
                 asteroids,
-            } => generator::sky(
-                size.width,
-                size.height,
-                size.seed,
-                &generator::SkyOptions {
-                    stars,
-                    big_stars,
-                    moons,
-                    phase,
-                    asteroids,
-                },
-            )?,
+            } => {
+                let suited = generator::SkyOptions::sized(size.width, size.height);
+                generator::sky(
+                    size.width,
+                    size.height,
+                    size.seed,
+                    &generator::SkyOptions {
+                        stars: stars.unwrap_or(suited.stars),
+                        big_stars: big_stars.unwrap_or(suited.big_stars),
+                        moons: moons.unwrap_or(suited.moons),
+                        phase,
+                        asteroids: asteroids.unwrap_or(suited.asteroids),
+                    },
+                )?
+            }
             Generator::Pattern {
                 name,
                 width,
@@ -1035,6 +1051,11 @@ fn run(args: Args) -> Result<()> {
             if title.is_some() && !matches!(operation, Transform::Border) {
                 return Err("Only the border operation takes --title".into());
             }
+            if (x.or(y).is_some() || width.or(height).is_some())
+                && !matches!(operation, Transform::Crop)
+            {
+                return Err("Only the crop operation takes --x, --y, --width and --height".into());
+            }
             let design = match (design_file, design) {
                 (Some(file), name) => {
                     let designs = boxes::parse(&read_text(&file)?)?;
@@ -1068,8 +1089,8 @@ fn run(args: Args) -> Result<()> {
                         (None, None) => entry.frame.border_with(style.unwrap_or_default())?,
                     },
                     Transform::Crop => entry.frame.crop(
-                        x,
-                        y,
+                        x.unwrap_or(0),
+                        y.unwrap_or(0),
                         width.ok_or("Crop needs --width")?,
                         height.ok_or("Crop needs --height")?,
                     )?,
@@ -1104,7 +1125,7 @@ fn run(args: Args) -> Result<()> {
                 if width.is_some() || height.is_some() {
                     return Err("--width and --height apply only to a new file".into());
                 }
-                if file.extension().is_some_and(|e| e == "json") {
+                if has_extension(&file, "json") {
                     // Saving writes one animation, so a layered, grouped or keyed project would
                     // lose its layers, group or keys.
                     Layered::from_json(&read_text(&file)?)?
@@ -1135,17 +1156,19 @@ fn run(args: Args) -> Result<()> {
         }
         Command::Man => {
             no_export(&args.export, "Man")?;
-            let mut page = Vec::new();
-            clap_mangen::Man::new(Args::command())
-                .render(&mut page)
-                .map_err(|e| format!("Output failed: {e}"))?;
+            let mut command = Args::command();
+            command.build();
+            let page = manual(&command).map_err(|e| format!("Output failed: {e}"))?;
             return emit(&page);
         }
         Command::Check { input } => {
             no_export(&args.export, "Check")?;
-            let bytes = read_bounded(&input, MAX_INPUT_BYTES)?;
-            if ansi_name(&input).is_none() && !is_rexpaint(&input) && !is_json(&input, &bytes) {
-                problems(&input, &bytes)?;
+            let mut bytes = read_bounded(&input, MAX_INPUT_BYTES)?;
+            if ansi_name(&input).is_none() && !is_rexpaint(&input) {
+                bytes = unmarked(bytes)?;
+                if !is_json(&input, &bytes) {
+                    problems(&input, &bytes)?;
+                }
             }
             let project = parse(&input, bytes, false)?;
             let report = format!(
@@ -1163,6 +1186,35 @@ fn run(args: Args) -> Result<()> {
         create_new(path, &content)?;
     } else {
         emit(content.as_bytes())?;
+    }
+    Ok(())
+}
+/// The manual page: the program's own, then a section for each subcommand.
+fn manual(command: &clap::Command) -> io::Result<Vec<u8>> {
+    let mut page = Vec::new();
+    let man = clap_mangen::Man::new(command.clone());
+    man.render_title(&mut page)?;
+    man.render_name_section(&mut page)?;
+    man.render_synopsis_section(&mut page)?;
+    man.render_description_section(&mut page)?;
+    man.render_options_section(&mut page)?;
+    subcommand_sections(command, &mut page)?;
+    Ok(page)
+}
+fn subcommand_sections(command: &clap::Command, page: &mut Vec<u8>) -> io::Result<()> {
+    for command in command.get_subcommands() {
+        if command.get_name() == "help" {
+            continue;
+        }
+        let mut section = Vec::new();
+        let man = clap_mangen::Man::new(command.clone());
+        man.render_synopsis_section(&mut section)?;
+        man.render_description_section(&mut section)?;
+        man.render_options_section(&mut section)?;
+        let name = command.get_bin_name().unwrap_or_default().to_uppercase();
+        let section = String::from_utf8_lossy(&section).replace(".SH ", ".SS ");
+        write!(page, ".SH \"{name}\"\n{section}")?;
+        subcommand_sections(command, page)?;
     }
     Ok(())
 }
@@ -1190,7 +1242,7 @@ fn check_output_name(output: Option<&Path>) -> Result<()> {
         "js" | "jsx" => Err(format!(
             "3 formats write JavaScript, so .{extension} output needs --format react, ink or opentui"
         )),
-        "gif" | "png" | "jpg" | "jpeg" | "webp" | "svg" | "mp4" | "webm" => Err(format!(
+        "gif" | "png" | "jpg" | "jpeg" | "webp" | "svg" | "mp4" | "webm" | "pdf" => Err(format!(
             "Output is text, so it cannot be a .{extension} file; use .txt, .json, .html or .cast"
         )),
         _ => Ok(()),
@@ -1203,7 +1255,7 @@ fn export(project: &Animation, args: &Export, output: Option<&Path>) -> Result<(
         .unwrap_or_else(|| match extension(output).as_str() {
             "txt" => Format::Text,
             "json" => Format::Json,
-            "html" => Format::Html,
+            "html" | "htm" => Format::Html,
             "cast" => Format::Cast,
             "go" => Format::Bubbletea,
             "py" => Format::Python,
@@ -1279,6 +1331,68 @@ fn is_heavy_batch_input(input: &Path) -> bool {
             r.into_decoder().ok()
         })
         .is_none_or(|decoder| decoder.total_bytes() > HEAVY_DECODED_BYTES)
+}
+/// `inputs` with each name holding `*` or `?` replaced by the files it matches, in order, as
+/// Windows shells leave that to the program.
+fn wildcards(inputs: Vec<PathBuf>) -> Result<Vec<PathBuf>> {
+    let mut found = Vec::with_capacity(inputs.len());
+    for input in inputs {
+        let pattern = input
+            .to_str()
+            .filter(|name| !fetch::is_url(name) && !input.exists())
+            .and_then(|_| input.file_name()?.to_str())
+            .filter(|name| name.contains(['*', '?']))
+            .map(str::to_ascii_lowercase);
+        let Some(pattern) = pattern else {
+            found.push(input);
+            continue;
+        };
+        let folder = input
+            .parent()
+            .filter(|folder| !folder.as_os_str().is_empty());
+        let entries = std::fs::read_dir(folder.unwrap_or(Path::new(".")))
+            .map_err(|e| format!("Cannot read {}: {e}", input.display()))?;
+        let mut matched: Vec<PathBuf> = entries
+            .filter_map(|entry| {
+                let entry = entry.ok()?;
+                let name = entry.file_name().to_str()?.to_ascii_lowercase();
+                let wanted = matches_wildcards(pattern.as_bytes(), name.as_bytes());
+                (wanted && entry.path().is_file()).then(|| input.with_file_name(entry.file_name()))
+            })
+            .collect();
+        if matched.is_empty() {
+            return Err(format!("No file matches {}", input.display()));
+        }
+        matched.sort();
+        found.append(&mut matched);
+    }
+    Ok(found)
+}
+/// Whether all of `name` matches `pattern`, in which `*` is any text and `?` any 1 byte.
+fn matches_wildcards(pattern: &[u8], name: &[u8]) -> bool {
+    let (mut at, mut from) = (0, 0);
+    // Where the last `*` is and how much of the name it has taken.
+    let mut star = None;
+    while from < name.len() {
+        match pattern.get(at) {
+            Some(b'*') => {
+                star = Some((at, from));
+                at += 1;
+            }
+            Some(&glyph) if glyph == b'?' || glyph == name[from] => {
+                at += 1;
+                from += 1;
+            }
+            _ => {
+                let Some((place, taken)) = star else {
+                    return false;
+                };
+                star = Some((place, taken + 1));
+                (at, from) = (place + 1, taken + 1);
+            }
+        }
+    }
+    pattern[at..].iter().all(|&glyph| glyph == b'*')
 }
 
 /// Convert each input to a new file in `dir`. A failed input is reported and skipped;
@@ -1392,6 +1506,22 @@ fn output_name(input: &Path) -> String {
         clean
     }
 }
+/// Whether `bytes` are an animated WebP or PNG, of which the decoder reads 1 frame.
+fn loses_frames(bytes: &[u8]) -> bool {
+    if bytes.get(8..16) == Some(b"WEBPVP8X") {
+        return bytes.get(20).is_some_and(|flags| flags & 2 != 0);
+    }
+    // An animated PNG says so in a chunk before its picture.
+    let mut rest = bytes.strip_prefix(b"\x89PNG\r\n\x1a\n").unwrap_or_default();
+    while let Some((&[a, b, c, d, ref kind @ ..], after)) = rest.split_first_chunk::<8>() {
+        if kind == b"acTL" || kind == b"IDAT" {
+            return kind == b"acTL";
+        }
+        let size = u32::from_be_bytes([a, b, c, d]) as usize;
+        rest = after.get(size.saturating_add(4)..).unwrap_or_default();
+    }
+    false
+}
 /// Read a file, or stdin for `-`, refusing more than `limit` bytes. A file whose size is
 /// already over the limit is refused before any of it is read.
 fn blank_on_transparent_hint(
@@ -1485,11 +1615,29 @@ fn read_font(path: &Path, index: Option<usize>) -> Result<String> {
     Ok(font.to_flf())
 }
 fn read_text(path: &Path) -> Result<String> {
-    utf8(read_bounded(path, MAX_INPUT_BYTES)?)
+    utf8(unmarked(read_bounded(path, MAX_INPUT_BYTES)?)?)
 }
-/// `text` without the byte order mark some Windows programs write first.
-fn unmarked(text: &str) -> &str {
-    text.strip_prefix('\u{feff}').unwrap_or(text)
+/// `bytes` as UTF-8 without a byte order mark, if they start with one. `>` in Windows PowerShell
+/// 5.1 writes UTF-16 with a mark.
+fn unmarked(mut bytes: Vec<u8>) -> Result<Vec<u8>> {
+    let unit: fn([u8; 2]) -> u16 = match bytes[..] {
+        [0xef, 0xbb, 0xbf, ..] => {
+            bytes.drain(..3);
+            return Ok(bytes);
+        }
+        [0xff, 0xfe, ..] => u16::from_le_bytes,
+        [0xfe, 0xff, ..] => u16::from_be_bytes,
+        _ => return Ok(bytes),
+    };
+    let units = bytes[2..].chunks(2).map(|pair| match *pair {
+        [a, b] => Some(unit([a, b])),
+        _ => None,
+    });
+    units
+        .collect::<Option<Vec<u16>>>()
+        .and_then(|units| String::from_utf16(&units).ok())
+        .map(String::into_bytes)
+        .ok_or_else(|| "The input starts as UTF-16 text but is not valid UTF-16".into())
 }
 fn utf8(bytes: Vec<u8>) -> Result<String> {
     String::from_utf8(bytes)
@@ -1504,16 +1652,20 @@ fn ansi_name(path: &Path) -> Option<&str> {
         .and_then(|n| n.to_str())
         .filter(|n| ansi::is_ansi_name(n))
 }
+/// Whether the extension of `path` is `wanted`, in capitals or not.
+fn has_extension(path: &Path, wanted: &str) -> bool {
+    path.extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case(wanted))
+}
 /// Whether the input is named as a REXPaint image.
 fn is_rexpaint(path: &Path) -> bool {
-    path.extension()
-        .is_some_and(|e| e.eq_ignore_ascii_case("xp"))
+    has_extension(path, "xp")
 }
 /// Whether input is a JSON project: a .json file, or any but a .txt file that is JSON with an
 /// object first.
 fn is_json(path: &Path, bytes: &[u8]) -> bool {
-    path.extension().is_some_and(|e| e == "json")
-        || (!path.extension().is_some_and(|e| e == "txt")
+    has_extension(path, "json")
+        || (!has_extension(path, "txt")
             && std::str::from_utf8(bytes).is_ok_and(|text| {
                 text.trim_start().starts_with('{')
                     && serde_json::from_str::<serde::de::IgnoredAny>(text).is_ok()
@@ -1526,6 +1678,7 @@ fn parse(path: &Path, bytes: Vec<u8>, pad: bool) -> Result<Animation> {
     if let Some(name) = ansi_name(path) {
         return Ok(Animation::still(ansi::read(name, &bytes)?));
     }
+    let bytes = unmarked(bytes)?;
     let json = is_json(path, &bytes);
     let text = utf8(bytes)?;
     if json {

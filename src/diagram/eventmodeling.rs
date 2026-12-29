@@ -10,7 +10,7 @@ use super::graph::{
     BoxNode, Edge, EndMark, Flow, Graph, MAX_NODES, count_entry, count_link, layout_fitted,
 };
 use super::lane_syntax::find_data_end;
-use super::{characters, clean_quoted, strip_inline_comment};
+use super::{characters, clean_quoted, decode, strip_inline_comment};
 use crate::{Frame, Result};
 
 /// Draw a Mermaid Event Modeling diagram (`eventmodeling`) in printable ASCII.
@@ -30,15 +30,26 @@ pub fn eventmodeling(source: &str) -> Result<Frame> {
 
 pub(super) fn eventmodeling_fitted(source: &str, max_width: Option<usize>) -> Result<Frame> {
     let mut reader = Reader::default();
-    super::parse_kind_lines(
+    super::parse_kind_text(
         source,
         "eventmodeling diagram",
         &["eventmodeling"],
         true,
         |number, _, trimmed| reader.statement(number, trimmed),
     )?;
-    if reader.brace_depth > 0 || reader.pending_data.is_some() {
-        return Err("Unclosed data block in eventmodeling diagram".into());
+    if let Some((line, reset, frame)) = reader.pending_frame.take() {
+        reader.add_frame(line, reset, &frame)?;
+    }
+    if reader.in_comment || reader.brace_depth > 0 || reader.pending_data.is_some() {
+        return Err(format!(
+            "The {} opened on line {} is not closed",
+            if reader.in_comment {
+                "comment"
+            } else {
+                "data block"
+            },
+            reader.opened
+        ));
     }
     if reader.frames.is_empty() {
         return Err("An eventmodeling diagram needs at least one time frame".into());
@@ -66,6 +77,11 @@ struct Reader {
     data_blocks: HashMap<String, Vec<String>>,
     active_data: Option<String>,
     pending_data: Option<String>,
+    /// A frame whose entity is on the next line: its line, whether it resets and its text.
+    pending_frame: Option<(usize, bool, String)>,
+    in_comment: bool,
+    /// Where the comment or data block read last starts.
+    opened: usize,
     brace_depth: usize,
     fields: usize,
 }
@@ -89,13 +105,40 @@ fn peel_token(text: &str) -> (&str, &str) {
     }
 }
 
+/// `text` without the type of the data after it, such as `` `json` ``.
+fn without_type(text: &str) -> &str {
+    let typed = text
+        .trim_end()
+        .strip_suffix('`')
+        .and_then(|text| text.rsplit_once('`'));
+    typed.map_or(text, |(before, _)| before)
+}
+
 fn extract_inline_data(number: usize, tail: &str) -> Result<(String, Option<String>)> {
+    // The data is in braces, or is a string to the last quote of its kind.
+    let open = tail
+        .find(['{', '"', '\''])
+        .filter(|&at| !tail[at..].starts_with('{'));
+    if let Some(at) = open {
+        let quote = &tail[at..=at];
+        let end = tail[at + 1..]
+            .rfind(quote)
+            .ok_or_else(|| format!("Line {number}: unclosed inline data"))?;
+        let text = decode(number, tail[at + 1..][..end].trim())?;
+        let outside = format!(
+            "{} {}",
+            without_type(&tail[..at]).trim(),
+            tail[at + end + 2..].trim()
+        );
+        return Ok((outside, (!text.is_empty()).then_some(text)));
+    }
     let Some((before, rest)) = tail.split_once('{') else {
         return Ok((tail.to_string(), None));
     };
+    let before = without_type(before);
     let end = find_data_end(rest, &mut 1)
         .ok_or_else(|| format!("Line {number}: unclosed inline data"))?;
-    let summary = clean_quoted(number, rest[..end].trim())?;
+    let summary = decode(number, rest[..end].trim())?;
     let outside = format!("{} {}", before.trim(), rest[end + 1..].trim());
     Ok((outside, (!summary.is_empty()).then_some(summary)))
 }
@@ -163,11 +206,33 @@ fn parse_frame_head(
     Ok((id, kind, base_lane, entity_raw, tail))
 }
 
+/// `text` without the `%%` comment after it; data in braces may hold `%%`.
+fn without_note(text: &str) -> &str {
+    let stmt = strip_inline_comment(text);
+    let Some(open) = stmt.find('{') else {
+        return stmt;
+    };
+    match find_data_end(&text[open + 1..], &mut 1) {
+        Some(end) => {
+            let after = &text[open + 1 + end..];
+            &text[..text.len() - after.len() + strip_inline_comment(after).len()]
+        }
+        None => text,
+    }
+}
+
 impl Reader {
     fn statement(&mut self, number: usize, raw: &str) -> Result<()> {
-        let stmt = strip_inline_comment(raw);
         if self.brace_depth > 0 {
-            return self.consume_data_line(number, stmt);
+            return self.consume_data_line(number, raw);
+        }
+        let stmt = self.without_comments(number, without_note(raw));
+        let stmt = stmt.trim();
+        if stmt.is_empty() {
+            return Ok(());
+        }
+        if let Some((line, reset, frame)) = self.pending_frame.take() {
+            return self.add_frame(line, reset, &format!("{frame} {stmt}"));
         }
         if let Some(name) = self.pending_data.take() {
             if !stmt.starts_with('{') {
@@ -177,9 +242,28 @@ impl Reader {
             }
             return self.open_data_block(number, name, stmt);
         }
+        // More of what the frame before it follows.
+        if stmt.starts_with("->>")
+            && let Some(frame) = self.frames.last_mut()
+        {
+            frame.refs.extend(extract_relations(number, stmt)?);
+            return Ok(());
+        }
         let (first, rest) = peel_token(stmt);
         if first == "data" {
             return self.parse_data_header(number, rest);
+        }
+        // Mermaid reads a note and draws nothing of it.
+        if first == "note"
+            && let Some((_, data)) = rest.split_once('{')
+        {
+            self.opened = number;
+            self.brace_depth = 1;
+            return self.consume_data_line(number, data);
+        }
+        // An entity's own statement draws nothing: a frame draws the entity it names.
+        if first == "entity" && !rest.is_empty() && !rest.contains(char::is_whitespace) {
+            return Ok(());
         }
         let reset = match first {
             "tf" | "timeframe" => false,
@@ -190,18 +274,50 @@ impl Reader {
                 ));
             }
         };
+        if rest.split_whitespace().nth(2).is_none() {
+            self.pending_frame = Some((number, reset, rest.to_owned()));
+            return Ok(());
+        }
         self.add_frame(number, reset, rest)
+    }
+
+    /// `text` before any data, without its `//` and `/* */` comments.
+    fn without_comments(&mut self, number: usize, mut text: &str) -> String {
+        let mut kept = String::new();
+        loop {
+            if self.in_comment {
+                let Some((_, after)) = text.split_once("*/") else {
+                    return kept;
+                };
+                self.in_comment = false;
+                text = after;
+            }
+            let stop = text.char_indices().find(|&(at, c)| {
+                matches!(c, '{' | '"' | '\'') || c == '/' && text[at + 1..].starts_with(['/', '*'])
+            });
+            let Some((at, '/')) = stop else {
+                return kept + text;
+            };
+            kept = kept + &text[..at] + " ";
+            if text[at..].starts_with("//") {
+                return kept;
+            }
+            self.in_comment = true;
+            self.opened = number;
+            text = &text[at + 2..];
+        }
     }
 
     fn parse_data_header(&mut self, number: usize, rest: &str) -> Result<()> {
         let (name_raw, brace_part) = match rest.find('{') {
-            Some(pos) => (rest[..pos].trim(), Some(&rest[pos..])),
+            Some(pos) => (&rest[..pos], Some(&rest[pos..])),
             None => (rest, None),
         };
-        let name = name_raw.trim();
+        let name = without_type(name_raw).trim();
         if name.is_empty() || name.contains(char::is_whitespace) {
             return Err(format!("Line {number}: data block requires one name"));
         }
+        self.opened = number;
         match brace_part {
             Some(part) => self.open_data_block(number, name.to_string(), part),
             None => {
@@ -213,7 +329,8 @@ impl Reader {
 
     fn open_data_block(&mut self, number: usize, name: String, part: &str) -> Result<()> {
         self.brace_depth = 1;
-        self.active_data = Some(name);
+        // As in Mermaid, the first data of a name is the one drawn.
+        self.active_data = (!self.data_blocks.contains_key(&name)).then_some(name);
         self.consume_data_line(number, &part[1..])
     }
 
@@ -225,8 +342,7 @@ impl Reader {
             Some(end) => &stmt[..end],
             None => stmt,
         };
-        let trimmed = clean_quoted(number, field.trim().trim_end_matches(',').trim_end())?;
-        self.add_field(number, trimmed)?;
+        self.add_field(number, decode(number, field.trim())?)?;
         if self.brace_depth == 0 {
             self.active_data = None;
         }
@@ -269,11 +385,6 @@ impl Reader {
         let entity = clean_quoted(number, entity_raw)?;
         let (without_inline, inline_data) = extract_inline_data(number, tail)?;
         let (without_ref, data_ref) = extract_data_ref(&without_inline);
-        if inline_data.is_some() && data_ref.is_some() {
-            return Err(format!(
-                "Line {number}: choose inline data or a data reference"
-            ));
-        }
         let refs = extract_relations(number, &without_ref)?;
         let unquoted = entity_raw.trim_matches(['"', '\'']);
         let lane = match characters::syntax(unquoted, &entity).split_once('.') {
@@ -300,17 +411,27 @@ impl Reader {
         let mut links = Vec::new();
         let mut relationships = 0;
         let mut entries = 0;
+        // The last frame before `idx` in another lane, which a frame follows if it names none.
+        let mut earlier = None;
         for (idx, frame) in self.frames.iter().enumerate() {
+            if idx > 0 && self.frames[idx - 1].lane != frame.lane {
+                earlier = Some(idx - 1);
+            }
             nodes.push(build_box(frame, &self.data_blocks, &mut entries)?);
             if !frame.refs.is_empty() {
                 for (line, target_id) in &frame.refs {
                     let &src = self.ids.get(target_id).ok_or_else(|| {
                         format!("Line {line}: relation references unknown frame `{target_id}`")
                     })?;
+                    if src == idx {
+                        count_link(&mut relationships, *line, "an eventmodeling diagram")?;
+                        nodes[idx].add_self_loop("");
+                        continue;
+                    }
                     push_link(*line, &mut relationships, &mut links, src, idx)?;
                 }
-            } else if !frame.reset && idx > 0 {
-                push_link(frame.line, &mut relationships, &mut links, idx - 1, idx)?;
+            } else if let (false, Some(source)) = (frame.reset, earlier) {
+                push_link(frame.line, &mut relationships, &mut links, source, idx)?;
             }
         }
         Ok(Graph {
@@ -332,23 +453,23 @@ fn build_box(
         format!("<<{}>> #{}", frame.kind, frame.id),
         frame.name.clone(),
     ]];
-    if let Some(inline) = &frame.inline_data {
-        sections.push(vec![inline.clone()]);
-    } else if let Some(ref_name) = &frame.data_ref {
-        if let Some(fields) = blocks.get(ref_name) {
-            for _ in fields {
-                count_entry(
-                    entries,
-                    frame.line,
-                    "an eventmodeling diagram",
-                    "referenced fields",
-                )?;
-            }
-            sections.push(fields.clone());
-        } else {
-            let name = characters::name(frame.line, ref_name)?;
-            sections.push(vec![format!("data: {name}")]);
+    // As in Mermaid, data found by its name comes before data in the frame.
+    let named = frame.data_ref.as_ref();
+    if let Some(fields) = named.and_then(|name| blocks.get(name)) {
+        for _ in fields {
+            count_entry(
+                entries,
+                frame.line,
+                "an eventmodeling diagram",
+                "referenced fields",
+            )?;
         }
+        sections.push(fields.clone());
+    } else if let Some(inline) = &frame.inline_data {
+        sections.push(vec![inline.clone()]);
+    } else if let Some(name) = named {
+        let name = characters::name(frame.line, name)?;
+        sections.push(vec![format!("data: {name}")]);
     }
     Ok(BoxNode {
         sections,
@@ -365,9 +486,6 @@ fn push_link(
     to: usize,
 ) -> Result<()> {
     count_link(count, line, "an eventmodeling diagram")?;
-    if from == to {
-        return Ok(());
-    }
     links.push(Edge {
         from,
         to,

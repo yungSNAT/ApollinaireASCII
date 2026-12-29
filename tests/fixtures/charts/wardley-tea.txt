@@ -1,0 +1,34 @@
+Tea shop                                          
+^ Visible                                         
++------------------------------------------------+
+|            :           :           :           |
+|         J  :           :     A     :           |
+|     K      :           :           :           |
+|            :           :    B      :           |
+|            :           :           :           |
+|            :           :           :           |
+|            :           :           :           |
+|            :   F------I-G--->      :  E        |
+|            :           :           :           |
+|            :   H       :           :           |
+|            :           :           :           |
+|            :           :        D  :           |
+|            :           :           :           |
++------------------------------------------------+
+  Genesis | Custom | Product | Commodity ->       
+A: Public [anchor] (0.95, 0.63)                   
+B: Cup of tea (0.79, 0.61)                        
+C: Kettle (inertia) (0.43, 0.35) -> 0.62          
+D: Power (market) (inertia) (0.10, 0.70)          
+E: Water (buy) (0.38, 0.82)                       
+F: Campfire (0.43, 0.35)                          
+G: Electric (0.43, 0.53)                          
+Pipeline C Kettle: F Campfire, G Electric         
+H: note Keep it hot (0.23, 0.33)                  
+I: annotation 1 Standardising power (0.43, 0.49)  
+J: accelerator Rules (0.90, 0.20) ->              
+K: deaccelerator Habit (0.80, 0.10) <-            
+Dependencies:                                     
+  Public -> Cup of tea                            
+  Cup of tea -> Kettle                            
+  Kettle -> Power (limited by)                    

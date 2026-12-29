@@ -170,7 +170,7 @@ fn place_label_scores_placed_label_overlaps_and_fit_width_covers_search_paths() 
     };
     let points = [(0, 2), (11, 2), (11, 5), (0, 5)];
     let inline = place_label(&points, &["tag".into()], &lenv);
-    assert_eq!(inline, Some((4, 5, 3)));
+    assert_eq!(inline, Some(((4, 5, 3), true)));
 
     let empty = fit_width("test", None, 0, |_| {
         Ok(GridScene {
@@ -254,7 +254,7 @@ fn place_label_scores_placed_label_overlaps_and_fit_width_covers_search_paths() 
             .contains("cannot fit within 7 columns")
     );
 
-    // Preserving `TooWide` when `crossing_cost = 4` fails as `TooTall` allows `fit_width` to wrap `zz`.
+    // Links share rows where a row for each does not fit.
     let build_tall_cross = |wrap: Option<usize>| -> Result<GridScene> {
         let zz_lines = wrapped_lines("zz", wrap);
         let (zz_w, zz_h) = leaf_size(&zz_lines)?;
@@ -290,10 +290,6 @@ fn place_label_scores_placed_label_overlaps_and_fit_width_covers_search_paths() 
             ],
         })
     };
-    assert!(matches!(
-        build_tall_cross(None).unwrap().render_within(Some(22)),
-        Err(FitFail::TooWide(_))
-    ));
     let wrapped_cross = fit_width("block diagram", Some(22), 2, build_tall_cross).unwrap();
     assert_eq!((wrapped_cross.width(), wrapped_cross.height()), (22, 256));
     let wct = wrapped_cross.text();

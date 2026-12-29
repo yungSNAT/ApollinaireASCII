@@ -159,6 +159,10 @@ fn render_markdown_replaces_mermaid_blocks_and_preserves_surrounding_text() {
             .starts_with("Line 1: ")
     );
     assert_eq!(
+        render_markdown("Text\n\n```mermaid\nagentflow\nflow f[F]\n```\n", None).unwrap_err(),
+        "Line 3: The `flow` or `global` block opened on line 5 is not closed"
+    );
+    assert_eq!(
         render_markdown("# empty", Some(0)).unwrap_err(),
         "--max-width must be between 1 and 512"
     );

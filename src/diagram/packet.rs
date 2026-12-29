@@ -4,7 +4,7 @@
 //! Mermaid packet diagrams (`packet-beta` / `packet`) drawn as 32-bit ASCII header grids; see
 //! [`packet`].
 
-use super::decode;
+use super::{clean_quoted, split_unquoted, strip_inline_comment};
 use crate::{Frame, MAX_HEIGHT, Result};
 
 const BITS_PER_ROW: usize = 32;
@@ -37,14 +37,15 @@ pub(super) fn packet_fitted(source: &str, max_width: Option<usize>) -> Result<Fr
         &["packet-beta", "packet"],
         false,
         |number, _indent, trimmed| {
+            let trimmed = strip_inline_comment(trimmed);
             if let Some(rest) = trimmed.strip_prefix("title ") {
-                let t = decode(number, rest.trim())?;
+                let t = clean_quoted(number, rest)?;
                 if !t.is_empty() {
                     title = Some(t);
                 }
                 return Ok(());
             }
-            let Some((spec, raw_label)) = trimmed.split_once(':') else {
+            let Some((spec, raw_label)) = split_unquoted(trimmed, ":") else {
                 return Err(format!("Line {number}: expected `<bits>: <label>`"));
             };
             let spec = spec.trim();
@@ -81,10 +82,12 @@ pub(super) fn packet_fitted(source: &str, max_width: Option<usize>) -> Result<Fr
                     .map_err(|_| format!("Line {number}: invalid bit index `{spec}`"))?;
                 (b, b)
             };
-            let label = decode(number, raw_label.trim().trim_matches('"').trim())?;
-            if label.is_empty() {
-                return Err(format!("Line {number}: empty packet field label"));
+            if start != next_bit {
+                return Err(format!(
+                    "Line {number}: this field starts at bit {start}; Mermaid needs it at bit {next_bit}, where the fields above it end"
+                ));
             }
+            let label = clean_quoted(number, &raw_label.replace("\\\"", "#34;"))?;
             next_bit = end
                 .checked_add(1)
                 .ok_or_else(|| format!("Line {number}: bit index overflows"))?;
@@ -303,7 +306,13 @@ packet-beta
         assert!(packet("packet-beta\n  no-colon").is_err());
         assert!(packet("packet-beta\n  +0: \"Zero\"").is_err());
         assert!(packet("packet-beta\n  10-5: \"Backwards\"").is_err());
-        assert!(packet("packet-beta\n  0-7: \"\"").is_err());
+        let blank = packet("packet-beta\n  0-7: \"\"\n  8-15: \"B\"")
+            .unwrap()
+            .text();
+        assert!(
+            blank.contains("|               |       B       |"),
+            "{blank}"
+        );
         assert!(packet("packet-beta\n  accDescr {\n  0-7: \"A\"").is_err());
         assert!(packet("packet-beta\n  18446744073709551615: \"Max\"").is_err());
         assert!(packet("packet-beta\n  1000000000: \"Huge\"").is_err());

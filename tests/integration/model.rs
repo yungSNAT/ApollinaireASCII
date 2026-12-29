@@ -105,7 +105,12 @@ fn stl_and_obj_cubes_read_alike_and_draw_alike() {
     );
     assert_eq!(drawn.frames().len(), 8);
     assert!(drawn.looping());
-    assert!(drawn.frames().iter().all(|f| f.duration_ms == 1000 / 12));
+    assert!(
+        drawn
+            .frames()
+            .iter()
+            .all(|f| matches!(f.duration_ms, 83 | 84))
+    );
     for entry in drawn.frames() {
         let frame = &entry.frame;
         assert_eq!((frame.width(), frame.height()), (40, 20));
@@ -323,15 +328,15 @@ fn malformed_models_are_refused_with_the_reason() {
 fn render_options_and_work_are_bounded() {
     let cube = read("cube.obj", obj().as_bytes()).unwrap();
     let refused = |options: ModelOptions| render(&cube, &options).unwrap_err();
-    assert!(refused(small(0)).contains("frame or cell limits"));
-    assert!(refused(small(601)).contains("frame or cell limits"));
+    assert!(refused(small(0)).contains("1 to 600 frames"));
+    assert!(refused(small(601)).contains("1 to 600 frames"));
     assert!(
         refused(ModelOptions {
             width: 512,
             height: 256,
             ..small(300)
         })
-        .contains("cell limits")
+        .contains("too many characters")
     );
     assert!(refused(ModelOptions { fps: 0, ..small(4) }).contains("FPS"));
     assert!(

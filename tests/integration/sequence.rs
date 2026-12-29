@@ -513,8 +513,8 @@ fn sequence_diagrams_stay_within_the_limits() {
         "The sequence diagram needs 12 columns by 257 rows; the limit is 512 by 256"
     );
     assert_eq!(
-        refused(&format!("sequenceDiagram\nA->>B: {}", "x".repeat(510))),
-        "The sequence diagram needs 518 columns by 8 rows; the limit is 512 by 256"
+        refused(&format!("sequenceDiagram\nA->>B: {}", "x ".repeat(70_000))),
+        "The sequence diagram needs 140007 columns by 8 rows; the limit is 512 by 256"
     );
     assert_eq!(
         refused(&" ".repeat(16 * 1024 * 1024 + 1)),

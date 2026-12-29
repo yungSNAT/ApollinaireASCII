@@ -6,14 +6,14 @@
 
 use super::graph::wrap_lines;
 use super::timeline::accessibility;
-use super::{decode, entity_length, split_statements};
+use super::{after_kind, decode, entity_length, number_text, split_statements};
 use crate::{Frame, MAX_HEIGHT, MAX_INPUT_BYTES, MAX_WIDTH, Result};
 
 /// Each task takes a row, so no more can be drawn.
 const MAX_TASKS: usize = MAX_HEIGHT;
-/// Columns after a task's name: a space, the bar `[#####]`, a space, the score, a space and
-/// the face.
-const SCORE: usize = 13;
+/// Columns after a task's name beside its score: a space, the bar `[#####]`, a space, and after
+/// the score a space and the face.
+const BAR: usize = 12;
 /// Spaces between the face and the actors.
 const GAP: usize = 2;
 
@@ -24,8 +24,8 @@ const GAP: usize = 2;
 /// comments, as is the rest of a line from a `#` that starts no entity code.
 ///
 /// - `title`, `section` and tasks written `Name: score: actor, actor`, where the score is a
-///   whole number from 1 to 5 and the actors are optional.
-/// - A task is drawn under its section with a bar of its score in `#`, the score, a face as
+///   number and the actors are optional.
+/// - A task is drawn under its section with a bar of its score in up to 5 `#`, the score, a face as
 ///   Mermaid draws one (`:)` above 3, `:|` at 3, `:(` below 3) and its actors.
 /// - `accTitle` and `accDescr` are skipped.
 ///
@@ -63,7 +63,7 @@ pub(super) fn journey_fitted(source: &str, max_width: Option<usize>) -> Result<F
 struct Task {
     name: String,
     section: Option<usize>,
-    score: usize,
+    score: f64,
     actors: String,
 }
 
@@ -123,12 +123,13 @@ impl Reader {
                     continue;
                 }
                 if !self.started {
-                    if stmt != "journey" {
-                        return Err(format!(
-                            "Line {number}: a user journey starts with journey on a line of its own"
-                        ));
-                    }
+                    let Some(rest) = after_kind(stmt, "journey") else {
+                        return Err(format!("Line {number}: a user journey starts with journey"));
+                    };
                     self.started = true;
+                    if !rest.is_empty() {
+                        self.statement(number, rest)?;
+                    }
                     continue;
                 }
                 self.statement(number, stmt)?;
@@ -174,9 +175,9 @@ impl Reader {
         if name.is_empty() {
             return Err(format!("Line {number}: a task needs a name before ':'"));
         }
-        let Some(score) = score.parse().ok().filter(|s| (1..=5).contains(s)) else {
+        let Some(score) = score.parse().ok().filter(|score: &f64| score.is_finite()) else {
             return Err(format!(
-                "Line {number}: a task's score is a whole number from 1 to 5, not '{score}'"
+                "Line {number}: a task's score is a number, such as 1 to 5, not '{score}'"
             ));
         };
         if self.tasks.len() == MAX_TASKS {
@@ -209,6 +210,9 @@ fn draw(reader: &Reader, max_width: Option<usize>) -> Result<Frame> {
         .map(|t| indent(t) + t.name.len())
         .max()
         .unwrap_or(0);
+    let scores: Vec<String> = reader.tasks.iter().map(|t| number_text(t.score)).collect();
+    let digits = scores.iter().map(String::len).max().unwrap_or(0);
+    let score_width = BAR + digits;
     let actors = reader
         .tasks
         .iter()
@@ -217,17 +221,17 @@ fn draw(reader: &Reader, max_width: Option<usize>) -> Result<Frame> {
         .unwrap_or(0);
     let gap = if actors > 0 { GAP } else { 0 };
     // A column of at least one for the name and, where any task has actors, for them.
-    let least = SCORE + 1 + if actors > 0 { gap + 1 } else { 0 };
+    let least = score_width + 1 + if actors > 0 { gap + 1 } else { 0 };
     let budget = max_width.unwrap_or(MAX_WIDTH);
     if budget < least {
         return Err(format!(
             "A user journey needs a --max-width of at least {least} columns"
         ));
     }
-    let (label, actors) = if label + SCORE + gap + actors <= budget {
+    let (label, actors) = if label + score_width + gap + actors <= budget {
         (label, actors)
     } else {
-        let room = budget - SCORE - gap;
+        let room = budget - score_width - gap;
         let name = if actors > 0 {
             label.min((room / 2).max(1))
         } else {
@@ -254,7 +258,7 @@ fn draw(reader: &Reader, max_width: Option<usize>) -> Result<Frame> {
     }
     // As Mermaid does, a heading starts where the section's name changes.
     let mut section = None;
-    for task in &reader.tasks {
+    for (task, score) in reader.tasks.iter().zip(&scores) {
         let name = task.section.map(|index| reader.sections[index].as_str());
         // A name only changes to another name: tasks before the first section come first.
         if name != section
@@ -275,18 +279,18 @@ fn draw(reader: &Reader, max_width: Option<usize>) -> Result<Frame> {
             wrap(&task.actors, actors)?
         };
         let face = match task.score {
-            4.. => ":)",
-            3 => ":|",
+            above if above > 3.0 => ":)",
+            3.0 => ":|",
             _ => ":(",
         };
         for row in 0..names.len().max(people.len()) {
             let name = names.get(row).map_or("", String::as_str);
             let mut line = format!("{:pad$}{name:<w$}", "", w = label - pad);
             if row == 0 {
-                let bar = "#".repeat(task.score);
-                line.push_str(&format!(" [{bar:<5}] {} {face}", task.score));
+                let bar = "#".repeat(task.score.round().clamp(0.0, 5.0) as usize);
+                line.push_str(&format!(" [{bar:<5}] {score:<digits$} {face}"));
             } else {
-                line.push_str(&" ".repeat(SCORE));
+                line.push_str(&" ".repeat(score_width));
             }
             if let Some(people) = people.get(row) {
                 line.push_str(&" ".repeat(gap));

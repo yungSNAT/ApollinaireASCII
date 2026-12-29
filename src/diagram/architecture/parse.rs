@@ -355,10 +355,18 @@ fn resolve_endpoint(
     id: &str,
     as_group: bool,
 ) -> Result<Entry> {
-    let Some(&Entry::Node(idx)) = builder.by_id.get(id) else {
-        return Err(format!(
-            "Line {number}: `{id}` must be a declared service or junction"
-        ));
+    let idx = match builder.by_id.get(id) {
+        Some(&Entry::Node(idx)) => idx,
+        Some(Entry::Group(_)) => {
+            return Err(format!(
+                "Line {number}: `{id}` is a group; link it through a service in it, as in `service{{group}}:R --> L:other`"
+            ));
+        }
+        None => {
+            return Err(format!(
+                "Line {number}: `{id}` must be a declared service or junction"
+            ));
+        }
     };
     if as_group {
         let g = builder.nodes[idx].parent.ok_or_else(|| {

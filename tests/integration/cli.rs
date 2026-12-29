@@ -1229,7 +1229,7 @@ fn completions_parse_in_each_shell_and_the_manual_renders() {
     {
         assert!(rendered, "man cannot render the page: {shown}");
         assert!(
-            shown.contains("SUBCOMMANDS") && shown.contains("completions"),
+            shown.contains("APOLLINAIRE COMPLETIONS") && shown.contains("--solution"),
             "{shown}"
         );
     }
@@ -1865,11 +1865,7 @@ fn diagram_lays_out_a_mermaid_flowchart_from_a_file_or_stdin() {
     );
     assert_eq!(
         text(&gantt.stdout),
-        "Build ===       
-      +--       
-      2026-01-01
-= task          
-",
+        "Build ==============================\n      +-------------------+---------\n      2026-01-01          2026-01-03\n= task                              \n",
         "{}",
         text(&gantt.stderr)
     );
@@ -2063,7 +2059,7 @@ fn model_draws_an_obj_or_stl_file_turning() {
     }
     refused(
         &cli(&["model", path, "--frames", "601"]),
-        "Animation exceeds frame or cell limits",
+        "An animation has 1 to 600 frames",
     );
     let gltf = dir.join("cube.gltf");
     std::fs::write(&gltf, "{}").unwrap();
@@ -2565,11 +2561,7 @@ fn diagram_capabilities_lists_the_dispatched_families_without_reading_input() {
         (
             "railroad",
             &[
-                "railroad-beta",
-                "railroad-ebnf-beta",
-                "railroad-abnf-beta",
-                "railroad-peg-beta",
-                "railroad",
+                "railroad-beta", "railroad-ebnf-beta", "railroad-abnf-beta", "railroad-peg-beta", "railroad", "railroad-ebnf", "railroad-abnf", "railroad-peg",
             ],
             "  r = terminal(\"a\") ;",
         ),

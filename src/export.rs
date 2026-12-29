@@ -390,17 +390,23 @@ public static class ApollinaireArt
     )
 }
 
-/// Portable HTML uses a small JS text player because it has no WASM dependency.
+/// Portable HTML uses a small JS text player because it has no WASM dependency. A still has
+/// nothing to play, so its page only shows it.
 pub fn html(project: &Animation) -> String {
     let data = project
         .to_json()
         .replace('&', "\\u0026")
         .replace('<', "\\u003c")
         .replace('>', "\\u003e");
+    let still = project.frames().len() == 1;
     let mut result = String::from(
         r#"<!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>ApollinaireASCII text animation</title><link rel="icon" href="data:,">
+<title>ApollinaireASCII text "#,
+    );
+    result.push_str(if still { "art" } else { "animation" });
+    result.push_str(
+        r#"</title><link rel="icon" href="data:,">
 <style>
 :root{color-scheme:dark}body{margin:24px;background:#000000;color:#E5E4E2;font:16px system-ui}
 button{font:inherit;min-height:44px;padding:8px 16px;background:#66023C;color:#E5E4E2;border:1px solid #E5E4E2;cursor:pointer}
@@ -408,15 +414,30 @@ button:focus-visible,pre:focus-visible{outline:3px solid #FFD32A;outline-offset:
 pre{font:14px/1.2 ui-monospace,Consolas,monospace;white-space:pre;overflow:auto;max-width:100%;user-select:text}
 </style>
 <h1>ApollinaireASCII</h1><p>Selectable ASCII text. Copy it into any monospace editor.</p>
-<button id="play" type="button">Play</button> <button id="step" type="button">Next frame</button>
-<p id="count"></p><pre id="art" tabindex="0" aria-label="ASCII artwork"></pre>
+"#,
+    );
+    if !still {
+        result.push_str(
+            r#"<button id="play" type="button">Play</button> <button id="step" type="button">Next frame</button>
+<p id="count"></p>"#,
+        );
+    }
+    result.push_str(
+        r#"<pre id="art" tabindex="0" aria-label="ASCII artwork"></pre>
 <script type="application/json" id="project">"#,
     );
     result.push_str(&data);
-    result.push_str(r#"</script><script>
+    result.push_str(
+        r#"</script><script>
 'use strict';
-const p=JSON.parse(document.getElementById('project').textContent);
-const art=document.getElementById('art'),play=document.getElementById('play'),count=document.getElementById('count');
+const p=JSON.parse(document.getElementById('project').textContent),art=document.getElementById('art');
+"#,
+    );
+    if still {
+        result.push_str("art.textContent=p.frames[0].text;\n</script></html>");
+        return result;
+    }
+    result.push_str(r#"const play=document.getElementById('play'),count=document.getElementById('count');
 let index=0,playing=false,last=0,elapsed=0,completed=false;
 function show(){art.textContent=p.frames[index].text;count.textContent='Frame '+(index+1)+' of '+p.frames.length;}
 function pause(){playing=false;play.textContent='Play';}

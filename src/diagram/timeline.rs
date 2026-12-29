@@ -4,7 +4,7 @@
 //! Mermaid timelines (`timeline`) drawn as time periods down an axis with their events; see
 //! [`timeline`].
 
-use super::decode;
+use super::decode_name;
 use super::graph::wrap_lines;
 use crate::{Frame, MAX_HEIGHT, MAX_INPUT_BYTES, Result};
 
@@ -62,20 +62,10 @@ pub(super) fn timeline_fitted(source: &str, max_width: Option<usize>) -> Result<
     if reader.periods.is_empty() {
         return Err("A timeline needs at least one time period".into());
     }
-    // Mermaid draws no period written before the first section of a timeline that has some.
-    if !reader.sections.is_empty()
-        && let Some(period) = reader.periods.iter().find(|p| p.section.is_none())
-    {
-        return Err(format!(
-            "Line {}: a time period before the first section is not drawn by Mermaid; put it under a section",
-            period.line
-        ));
-    }
     draw(&reader, max_width)
 }
 
 struct Period {
-    line: usize,
     text: String,
     section: Option<usize>,
     events: Vec<String>,
@@ -131,29 +121,22 @@ fn word_tail(text: &str) -> bool {
         .is_some_and(|b| b.is_ascii_alphanumeric() || *b == b'_')
 }
 
-pub(super) fn header(text: &str) -> bool {
-    let Some(rest) = text.strip_prefix("timeline") else {
-        return false;
-    };
-    if word_tail(rest) {
-        return false;
-    }
+/// What follows `timeline`, or `timeline LR` or `timeline TD`, on its line: Mermaid reads a
+/// statement there too.
+pub(super) fn header(text: &str) -> Option<&str> {
+    let rest = text
+        .strip_prefix("timeline")
+        .filter(|rest| !word_tail(rest))?;
+    let rest = rest.trim_start_matches([' ', '\t', ';']);
+    let directed = ["LR", "TD"].iter().find_map(|direction| {
+        let head = rest.get(..2)?;
+        head.eq_ignore_ascii_case(direction).then_some(&rest[2..])
+    });
+    let rest = directed.filter(|after| !word_tail(after)).unwrap_or(rest);
+    let rest = rest.trim_start_matches([' ', '\t', ';']);
     // The lexer skips a `#` and the rest of the line, as it does a `%%` comment.
-    let ends = |text: &str| text.is_empty() || comment(text) || text.starts_with('#');
-    let tail = rest.trim_start();
-    if ends(tail) {
-        return true;
-    }
-    if tail.len() == rest.len() {
-        return false;
-    }
-    let Some(direction) = tail.get(..2) else {
-        return false;
-    };
-    let after = &tail[2..];
-    (direction.eq_ignore_ascii_case("LR") || direction.eq_ignore_ascii_case("TD"))
-        && !word_tail(after)
-        && ends(after.trim_start())
+    let ends = comment(rest) || rest.starts_with('#');
+    Some(if ends { "" } else { rest })
 }
 
 impl Reader {
@@ -193,16 +176,20 @@ impl Reader {
 
     fn read_stmt(&mut self, number: usize, raw: &str, stmt: &str) -> Result<()> {
         if !self.started {
-            if !header(stmt) {
+            let Some(rest) = header(stmt) else {
                 return Err(format!(
                     "Line {number}: a timeline starts with timeline, timeline LR or timeline TD"
                 ));
-            }
+            };
             self.started = true;
-            return Ok(());
+            return if rest.is_empty() {
+                Ok(())
+            } else {
+                self.read_stmt(number, rest, rest)
+            };
         }
         if let Some(rest) = keyword(stmt, "title") {
-            self.title = Some(decode(number, rest.trim())?);
+            self.title = Some(decode_name(number, rest.trim())?);
             return Ok(());
         }
         if let Some(rest) = keyword(stmt, "section") {
@@ -216,7 +203,7 @@ impl Reader {
                     "Line {number}: a timeline has at most {MAX_HEIGHT} sections"
                 ));
             }
-            self.sections.push(decode(number, rest.trim())?);
+            self.sections.push(decode_name(number, rest.trim())?);
             // Mermaid keeps the text after `section` and one space, comment included.
             self.keys
                 .push(keyword(raw, "section").map_or(rest, |r| &r[1..]).to_owned());
@@ -267,7 +254,7 @@ impl Reader {
                     "Line {number}: a time period has at most {MAX_HEIGHT} events"
                 ));
             }
-            events.push(decode(number, event)?);
+            events.push(decode_name(number, event)?);
             rest = &after[close..];
         }
         let period = period.trim();
@@ -295,8 +282,7 @@ impl Reader {
             ));
         }
         self.periods.push(Period {
-            line: number,
-            text: decode(number, text)?,
+            text: decode_name(number, text)?,
             section: self.sections.len().checked_sub(1),
             events: events.to_vec(),
         });
@@ -377,24 +363,22 @@ fn draw(reader: &Reader, max_width: Option<usize>) -> Result<Frame> {
             AXIS + 2
         ));
     }
-    // As Mermaid draws them: with no sections, every period in order; else each section as
+    // As Mermaid draws them: the periods before any section, in order; then each section as
     // written, even one given twice or with none, with every period under a section of its name.
     let mut entries: Vec<Entry> = Vec::new();
-    if reader.sections.is_empty() {
-        entries.extend(reader.periods.iter().map(Entry::Period));
-    } else {
-        for (name, key) in reader.sections.iter().zip(&reader.keys) {
-            entries.push(Entry::Heading(name));
-            entries.extend(
-                reader
-                    .periods
-                    .iter()
-                    .filter(|p| p.section.is_some_and(|s| reader.keys[s] == *key))
-                    .map(Entry::Period),
-            );
-            if entries.len() > 2 * MAX_HEIGHT {
-                return Err(too_tall());
-            }
+    let unnamed = reader.periods.iter().filter(|p| p.section.is_none());
+    entries.extend(unnamed.map(Entry::Period));
+    for (name, key) in reader.sections.iter().zip(&reader.keys) {
+        entries.push(Entry::Heading(name));
+        entries.extend(
+            reader
+                .periods
+                .iter()
+                .filter(|p| p.section.is_some_and(|s| reader.keys[s] == *key))
+                .map(Entry::Period),
+        );
+        if entries.len() > 2 * MAX_HEIGHT {
+            return Err(too_tall());
         }
     }
     let indent = |period: &Period| if period.section.is_some() { 2 } else { 0 };

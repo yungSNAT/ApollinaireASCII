@@ -1,0 +1,10 @@
+architecture-beta
+  group api(cloud)[API &amp; more]
+  group inner(server)["In side"] in api
+  service db(database)[Data base] in inner
+  service disk(disk)[Storage] in api
+  service web(internet)[Web]
+  junction mid in api
+  db:R -[reads]- L:disk
+  web:R --> L:db{group}
+  disk:B <--> T:mid

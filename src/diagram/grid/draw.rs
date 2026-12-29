@@ -7,6 +7,7 @@ use super::{BoxItem, CellGrid, EndMark, Rect, Stroke};
 use crate::{Canvas, Result};
 use std::cmp::Reverse;
 
+/// Cells of boxes, of other labels, of other links and of its own link that a label covers.
 type LabelScore = (usize, usize, usize, usize);
 type SegCand = (usize, (i32, i32), (i32, i32));
 
@@ -76,24 +77,26 @@ fn label_score(cand: Rect, inline_row: Option<i32>, env: &LabelEnv<'_>) -> Label
     }
     let mut label_hits = 0usize;
     for r in env.placed {
-        if cand.x <= r.right()
-            && r.x <= cand.right()
+        // A column keeps 2 labels in 1 row apart.
+        if cand.x - 1 <= r.right()
+            && r.x - 1 <= cand.right()
             && cand.y <= r.bottom()
             && r.y <= cand.bottom()
         {
-            let ox = (r.right().min(cand.right()) - r.x.max(cand.x) + 1) as usize;
+            let ox = (r.right().min(cand.right() + 1) - r.x.max(cand.x - 1) + 1) as usize;
             let oy = (r.bottom().min(cand.bottom()) - r.y.max(cand.y) + 1) as usize;
             label_hits += ox * oy;
         }
     }
-    (box_hits, wire_hits, label_hits, inline_hits)
+    (box_hits, label_hits, wire_hits, inline_hits)
 }
 
+/// Where a label goes, and whether it is clear of every box and label there.
 pub(super) fn place_label(
     points: &[(i32, i32)],
     label: &[String],
     env: &LabelEnv<'_>,
-) -> Option<(i32, i32, usize)> {
+) -> Option<((i32, i32, usize), bool)> {
     if label.is_empty() || points.is_empty() {
         return None;
     }
@@ -150,13 +153,33 @@ pub(super) fn place_label(
             if best.is_none_or(|(prev, _)| score < prev) {
                 best = Some((score, (cx, cy)));
                 if score == (0, 0, 0, 0) {
-                    return Some((cx, cy, label_w));
+                    return Some(((cx, cy, label_w), true));
                 }
             }
         }
     }
-    let (_, (bx, by)) = best?;
-    Some((bx, by, label_w))
+    let clear = |score: LabelScore| (score.0, score.1) == (0, 0);
+    if best.is_some_and(|(score, _)| !clear(score)) {
+        // Beside the middle of no part of the link: try along each part.
+        let along = segs.iter().flat_map(|&(_, a, b)| {
+            let (x, y) = (a.0.min(b.0), a.1.min(b.1));
+            (0..=a.0.abs_diff(b.0) as i32)
+                .flat_map(move |at| [(x + at, y - lh), (x + at, y + 1)])
+                .filter(move |_| a.1 == b.1)
+                .chain(
+                    (0..=a.1.abs_diff(b.1) as i32)
+                        .flat_map(move |at| [(x + 2, y + at), (x - lw - 1, y + at)])
+                        .filter(move |_| a.0 == b.0),
+                )
+        });
+        let scored = along.map(|(x, y)| {
+            let cand = Rect { x, y, w: lw, h: lh };
+            (label_score(cand, None, env), (x, y))
+        });
+        best = scored.chain(best).min_by_key(|(score, _)| *score);
+    }
+    let (score, (bx, by)) = best?;
+    Some(((bx, by, label_w), clear(score)))
 }
 
 pub(super) fn draw_box(canvas: &mut Canvas, item: &BoxItem, ox: i32, oy: i32) -> Result<()> {

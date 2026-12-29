@@ -1,0 +1,3 @@
+railroad-beta
+  list = sequence(terminal("["), optional(nonterminal("item")), zeroOrMore(terminal(",")), special("end"));
+  item = choice(terminal("a"), oneOrMore(nonterminal("b")));

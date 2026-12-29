@@ -7,9 +7,13 @@
 use std::collections::HashMap;
 
 use super::graph::{
-    BoxNode, Edge, EndMark, Flow, Graph, MAX_NODES, count_entry, count_link, layout_fitted,
+    BoxNode, Edge, EndMark, Flow, Graph, Group, Groups, MAX_DEPTH, MAX_NODES, count_entry,
+    count_link, direction_statement, layout_grouped,
 };
-use super::{clean_quoted_span, parse_title, prepend_title, strip_inline_comment};
+use super::{
+    clean_quoted_span, decode_span, parse_title, prepend_title, split_breaks, strip_inline_comment,
+    unquoted,
+};
 use crate::{Frame, Result};
 
 const HEADERS: &[&str] = &[
@@ -43,15 +47,16 @@ const ELEMENTS: &[(&str, &str)] = &[
     ("componentqueue_ext", "ComponentQueue Ext"),
 ];
 
-const BOUNDARIES: &[&str] = &[
-    "boundary",
-    "enterprise_boundary",
-    "system_boundary",
-    "container_boundary",
-    "deployment_node",
-    "node",
-    "node_l",
-    "node_r",
+/// The calls that open a frame, and the type Mermaid writes for one that names none.
+const BOUNDARIES: &[(&str, &str)] = &[
+    ("boundary", "system"),
+    ("enterprise_boundary", "ENTERPRISE"),
+    ("system_boundary", "SYSTEM"),
+    ("container_boundary", "CONTAINER"),
+    ("deployment_node", "node"),
+    ("node", "node"),
+    ("node_l", "node"),
+    ("node_r", "node"),
 ];
 
 /// Draw a Mermaid C4 diagram (`C4Context`, `C4Container`, `C4Component`, `C4Dynamic` or
@@ -76,31 +81,48 @@ pub(super) fn c4_fitted(source: &str, max_width: Option<usize>) -> Result<Frame>
     super::parse_kind_lines(source, "C4 diagram", HEADERS, true, |number, _, trimmed| {
         reader.statement(number, trimmed)
     })?;
-    if !reader.boundaries.is_empty() {
-        return Err("Unclosed C4 boundary block".into());
+    if let Some((_, line)) = reader.open.last() {
+        return Err(format!(
+            "The C4 boundary opened on line {line} is not closed"
+        ));
     }
     if reader.nodes.is_empty() {
         return Err("A C4 diagram needs at least one element".into());
     }
-    let graph = Graph {
-        kind: "C4 diagram",
-        flow: Flow::Down,
-        nodes: reader.nodes,
-        links: reader.links,
-    };
-    let frame = layout_fitted(&graph, max_width)?;
-    prepend_title(frame, reader.title.as_deref(), max_width, "C4 diagram")
+    let title = reader.title.take();
+    let dynamic =
+        super::content_lines(source).any(|(_, line)| line.trim_start().starts_with("C4Dynamic"));
+    let (graph, groups) = reader.finish(dynamic)?;
+    let frame = layout_grouped(&graph, &groups, max_width)?;
+    prepend_title(frame, title.as_deref(), max_width, "C4 diagram")
 }
 
 #[derive(Default)]
 struct Reader {
     title: Option<String>,
-    ids: HashMap<String, usize>,
+    flow: Option<Flow>,
     nodes: Vec<BoxNode>,
-    links: Vec<Edge>,
-    relationships: usize,
-    boundaries: Vec<String>,
+    /// The node of each element and of each boundary, by alias.
+    elements: HashMap<String, usize>,
+    boundaries: HashMap<String, usize>,
+    /// The boundary each node is directly inside.
+    homes: Vec<Option<usize>>,
+    /// The boundaries not closed yet, and the line of each.
+    open: Vec<(usize, usize)>,
+    /// A boundary whose `{` may be on the next line, and its line.
+    waiting: Option<(usize, usize)>,
+    flows: HashMap<usize, Flow>,
+    relations: Vec<Relation>,
+    links: usize,
     entries: usize,
+}
+
+struct Relation {
+    line: usize,
+    from: String,
+    to: String,
+    text: Vec<String>,
+    both: bool,
 }
 
 // One alias, one label and at most a diagram's worth of detail fields.
@@ -147,15 +169,58 @@ fn split_args(number: usize, raw: &str) -> Result<Vec<(String, &str)>> {
     Ok(args)
 }
 
-fn positional_args(number: usize, raw: &str) -> Result<Vec<String>> {
-    let mut out = Vec::new();
-    for (part, span) in split_args(number, raw)? {
-        if part.starts_with('$') {
-            continue;
-        }
-        out.push(clean_quoted_span(number, &part, span)?);
+/// The arguments of a call: those written in order, and those written `$name=value`.
+struct Args<'a> {
+    number: usize,
+    placed: Vec<(String, &'a str)>,
+    named: Vec<(String, &'a str)>,
+}
+
+impl<'a> Args<'a> {
+    fn read(number: usize, raw: &'a str) -> Result<Self> {
+        let (named, placed) = split_args(number, raw)?
+            .into_iter()
+            .partition(|(text, _)| text.starts_with('$'));
+        Ok(Self {
+            number,
+            placed,
+            named,
+        })
     }
-    Ok(out)
+
+    /// The argument called `name`, or the one in place `at`, and the source it is from.
+    fn get(&self, at: usize, name: &str) -> Option<(&str, &'a str)> {
+        let named = self.named.iter().rev().find_map(|(text, source)| {
+            let (key, value) = text[1..].split_once('=')?;
+            (key.trim() == name).then_some((value, *source))
+        });
+        named.or_else(|| {
+            let (text, source) = self.placed.get(at)?;
+            Some((text, *source))
+        })
+    }
+
+    fn alias(&self, at: usize, name: &str) -> Result<Option<String>> {
+        let Some((text, source)) = self.get(at, name) else {
+            return Ok(None);
+        };
+        clean_quoted_span(self.number, text, source).map(Some)
+    }
+
+    /// The lines of an argument, none when it is blank or not given.
+    fn lines(&self, at: usize, name: &str) -> Result<Vec<String>> {
+        let Some((text, source)) = self.get(at, name) else {
+            return Ok(Vec::new());
+        };
+        let text = unquoted(text);
+        if text.trim().is_empty() {
+            return Ok(Vec::new());
+        }
+        split_breaks(self.number, text)?
+            .into_iter()
+            .map(|line| decode_span(self.number, line.trim(), source))
+            .collect()
+    }
 }
 
 fn element_kind(lower: &str) -> Option<&'static str> {
@@ -173,27 +238,49 @@ fn is_style_call(lower: &str) -> bool {
     )
 }
 
-fn parse_call(stmt: &str) -> Option<(&str, &str, bool)> {
-    let opens = stmt.ends_with('{');
-    let body = stmt.strip_suffix('{').unwrap_or(stmt).trim();
-    let (name, rest) = body.split_once('(')?;
-    let args = rest.strip_suffix(')')?;
-    Some((name.trim(), args, opens))
+/// The name and arguments of a call, and what is after it.
+fn parse_call(stmt: &str) -> Option<(&str, &str, &str)> {
+    let (name, rest) = stmt.split_once('(')?;
+    let (mut quoted, mut escaped, mut depth) = (false, false, 0);
+    let end = rest.find(|c| {
+        match c {
+            _ if escaped => {}
+            '"' => quoted = !quoted,
+            '(' if !quoted => depth += 1,
+            ')' if !quoted => depth -= 1,
+            _ => {}
+        }
+        escaped = c == '\\' && quoted && !escaped;
+        depth < 0
+    });
+    // An argument whose quotes do not close is refused as it is read.
+    let (args, after) = rest.split_at(end.or_else(|| rest.rfind(')'))?);
+    Some((name.trim(), args, after[1..].trim()))
 }
 
-fn format_rel_label(base: &str, tech: Option<&String>) -> String {
-    match tech.filter(|s| !s.is_empty()) {
-        Some(t) => format!("{base} [{t}]"),
-        None => base.to_string(),
+/// `lines` with `[kind]` after the last, as Mermaid writes a type or a technology.
+fn with_kind(mut lines: Vec<String>, kind: &str) -> Vec<String> {
+    match lines.last_mut() {
+        _ if kind.is_empty() => {}
+        Some(last) => last.push_str(&format!(" [{kind}]")),
+        None => lines.push(format!("[{kind}]")),
     }
+    lines
 }
 
 impl Reader {
     fn statement(&mut self, number: usize, raw: &str) -> Result<()> {
         let stmt = strip_inline_comment(raw);
+        let waiting = self.waiting.take();
+        if stmt == "{"
+            && let Some(boundary) = waiting
+        {
+            self.open.push(boundary);
+            return Ok(());
+        }
         if stmt == "}" {
             return self
-                .boundaries
+                .open
                 .pop()
                 .map(|_| ())
                 .ok_or_else(|| format!("Line {number}: `}}` closes no C4 boundary"));
@@ -202,13 +289,28 @@ impl Reader {
             self.title = Some(parse_title(number, "C4", rest)?);
             return Ok(());
         }
-        let Some((name, args_raw, opens)) = parse_call(stmt) else {
+        if stmt.split_whitespace().next() == Some("direction") {
+            let flow = direction_statement(number, stmt)?;
+            match self.open.last() {
+                Some((boundary, _)) => _ = self.flows.insert(*boundary, flow),
+                None => self.flow = Some(flow),
+            }
+            return Ok(());
+        }
+        let Some((name, args, after)) = parse_call(stmt) else {
             return Err(format!(
                 "Line {number}: `{stmt}` is not a C4 statement this reads"
             ));
         };
+        let opens = after == "{";
+        if !opens && !after.is_empty() {
+            return Err(format!(
+                "Line {number}: '{after}' follows a C4 statement; put it on a line of its own"
+            ));
+        }
         let lower = name.to_ascii_lowercase();
-        if opens && !BOUNDARIES.contains(&lower.as_str()) {
+        let boundary = BOUNDARIES.iter().find(|known| known.0 == lower);
+        if opens && boundary.is_none() {
             return Err(format!(
                 "Line {number}: only a C4 boundary can open a block"
             ));
@@ -216,33 +318,23 @@ impl Reader {
         if is_style_call(&lower) {
             return Ok(());
         }
-        let args = positional_args(number, args_raw)?;
-        if BOUNDARIES.contains(&lower.as_str()) {
-            return self.add_boundary(number, &args, opens);
+        let args = Args::read(number, args)?;
+        if let Some((call, kind)) = boundary {
+            return self.add_boundary(&args, call, kind, opens);
         }
         if let Some(kind) = element_kind(&lower) {
-            return self.add_element(number, kind, &args);
+            return self.add_element(kind, &args);
         }
-        if let Some(rel) = rel_direction(&lower) {
-            return self.add_relation(number, rel, &args);
+        if let Some(kind) = rel_direction(&lower) {
+            return self.add_relation(kind, &args);
         }
         Err(format!("Line {number}: unknown C4 statement `{name}`"))
     }
 
-    fn ensure_node(
-        &mut self,
-        number: usize,
-        alias: &str,
-        header: Vec<String>,
-        upgrade: bool,
-    ) -> Result<usize> {
-        if alias.is_empty() {
-            return Err(format!("Line {number}: C4 element alias cannot be empty"));
-        }
-        if let Some(&id) = self.ids.get(alias) {
-            if upgrade {
-                self.nodes[id].sections[0] = header;
-            }
+    /// Draw node `known`, or a new one, as `node` inside the innermost open boundary.
+    fn place(&mut self, number: usize, known: Option<usize>, node: BoxNode) -> Result<usize> {
+        if let Some(id) = known {
+            self.nodes[id] = node;
             return Ok(id);
         }
         if self.nodes.len() == MAX_NODES {
@@ -250,97 +342,178 @@ impl Reader {
                 "Line {number}: a C4 diagram has at most {MAX_NODES} elements"
             ));
         }
-        let id = self.nodes.len();
-        self.ids.insert(alias.to_string(), id);
-        self.nodes.push(BoxNode {
-            sections: vec![header],
-            self_loop: None,
-            body: Vec::new(),
-        });
-        Ok(id)
+        self.nodes.push(node);
+        self.homes.push(self.open.last().map(|open| open.0));
+        Ok(self.nodes.len() - 1)
     }
 
-    fn add_boundary(&mut self, number: usize, args: &[String], opens: bool) -> Result<()> {
-        if args.len() < 2 {
+    fn add_boundary(&mut self, args: &Args, call: &str, kind: &str, opens: bool) -> Result<()> {
+        let number = args.number;
+        let (Some(alias), Some(_)) = (args.alias(0, "alias")?, args.get(1, "label")) else {
             return Err(format!(
                 "Line {number}: C4 boundary requires alias and label"
             ));
+        };
+        check_alias(number, &alias)?;
+        let node = call.contains("node");
+        let mut given = Vec::new();
+        if node || call == "boundary" {
+            given = args.lines(2, "type")?;
         }
-        super::graph::check_boundary(number, &args[1])?;
-        self.ensure_node(
-            number,
-            &args[0],
-            vec!["<<Boundary>>".into(), args[1].clone()],
-            true,
-        )?;
+        let given = given.join(" ");
+        let kind = if given.is_empty() { kind } else { &given };
+        let mut title = with_kind(args.lines(1, "label")?, kind);
+        if node {
+            title.extend(args.lines(3, "descr")?);
+        }
+        let known = self.boundaries.get(&alias).copied();
+        if self.open.iter().any(|open| Some(open.0) == known) {
+            return Err(format!(
+                "Line {number}: C4 boundary {alias} is inside itself"
+            ));
+        }
+        let id = self.place(number, known, BoxNode::new(title))?;
+        let depth = std::iter::successors(self.homes[id], |home| self.homes[*home]).count();
+        if depth == MAX_DEPTH {
+            return Err(format!(
+                "Line {number}: C4 boundaries nest at most {MAX_DEPTH} deep"
+            ));
+        }
+        self.boundaries.insert(alias, id);
         if opens {
-            self.boundaries.push(args[1].clone());
+            self.open.push((id, number));
+        } else {
+            self.waiting = Some((id, number));
         }
         Ok(())
     }
 
-    fn add_element(&mut self, number: usize, kind: &str, args: &[String]) -> Result<()> {
-        if args.len() < 2 {
+    fn add_element(&mut self, kind: &str, args: &Args) -> Result<()> {
+        let number = args.number;
+        let (Some(alias), Some(_)) = (args.alias(0, "alias")?, args.get(1, "label")) else {
             return Err(format!("Line {number}: C4 {kind} requires alias and label"));
+        };
+        check_alias(number, &alias)?;
+        let mut header = vec![format!("<<{kind}>>")];
+        header.extend(args.lines(1, "label")?);
+        let mut details = Vec::new();
+        let mut at = 2;
+        if kind.starts_with("Co") {
+            details = args.lines(2, "techn")?;
+            at = 3;
         }
-        let mut header = vec![format!("<<{kind}>>"), args[1].clone()];
-        if let Some(scope) = self.boundaries.last() {
-            header.push(format!("[{scope}]"));
+        details.extend(args.lines(at, "descr")?);
+        for _ in &details {
+            count_entry(&mut self.entries, number, "a C4 diagram", "detail lines")?;
         }
-        let id = self.ensure_node(number, &args[0], header, true)?;
-        let details: Vec<String> = args
-            .iter()
-            .skip(2)
-            .filter(|s| !s.is_empty())
-            .cloned()
-            .collect();
+        let mut node = BoxNode::new(header);
         if !details.is_empty() {
-            for _ in &details {
-                count_entry(&mut self.entries, number, "a C4 diagram", "detail lines")?;
-            }
-            self.nodes[id].sections.push(details);
+            node.sections.push(details);
         }
+        let known = self.elements.get(&alias).copied();
+        let id = self.place(number, known, node)?;
+        self.homes[id] = self.open.last().map(|open| open.0);
+        self.elements.insert(alias, id);
         Ok(())
     }
 
-    fn add_relation(&mut self, number: usize, kind: RelKind, args: &[String]) -> Result<()> {
-        let offset = usize::from(kind == RelKind::Indexed);
-        if args.len() < offset + 3 {
+    fn add_relation(&mut self, kind: RelKind, args: &Args) -> Result<()> {
+        let number = args.number;
+        let at = usize::from(kind == RelKind::Indexed);
+        if at == 1 && args.placed.first().is_none_or(|index| index.0.is_empty()) {
+            return Err(format!("Line {number}: RelIndex requires an index"));
+        }
+        let ends = (args.alias(at, "from")?, args.alias(at + 1, "to")?);
+        let (Some(from), Some(to), Some(_)) = (ends.0, ends.1, args.get(at + 2, "label")) else {
             return Err(format!(
                 "Line {number}: C4 relationship requires source, target and label"
             ));
-        }
-        count_link(&mut self.relationships, number, "a C4 diagram")?;
-        let mut label = format_rel_label(&args[offset + 2], args.get(offset + 3));
-        if kind == RelKind::Indexed {
-            if args[0].is_empty() {
-                return Err(format!("Line {number}: RelIndex requires an index"));
-            }
-            label = format!("{}. {label}", args[0]);
-        }
-        let (a, b) = if kind == RelKind::Back {
-            (args[offset + 1].as_str(), args[offset].as_str())
-        } else {
-            (args[offset].as_str(), args[offset + 1].as_str())
         };
-        let from = self.ensure_node(number, a, vec![a.to_string()], false)?;
-        let to = self.ensure_node(number, b, vec![b.to_string()], false)?;
-        if from == to {
-            self.nodes[from].add_self_loop(&label);
-            return Ok(());
-        }
-        self.links.push(Edge {
+        check_alias(number, &from)?;
+        check_alias(number, &to)?;
+        count_link(&mut self.links, number, "a C4 diagram")?;
+        let techn = args.lines(at + 3, "techn")?.join(" ");
+        let mut text = with_kind(args.lines(at + 2, "label")?, &techn);
+        text.extend(args.lines(at + 4, "descr")?);
+        let (from, to) = if kind == RelKind::Back {
+            (to, from)
+        } else {
+            (from, to)
+        };
+        self.relations.push(Relation {
+            line: number,
             from,
             to,
-            text: (!label.is_empty()).then_some(label).into_iter().collect(),
-            head: Some(EndMark::Arrow),
-            tail: (kind == RelKind::Bi).then_some(EndMark::Arrow),
-            dotted: false,
-            length: 1,
-            hidden: false,
+            text,
+            both: kind == RelKind::Bi,
         });
         Ok(())
     }
+
+    /// The node a relation names: an element, else a boundary, else a box for an alias that no
+    /// line declares.
+    fn end(&mut self, line: usize, alias: String) -> Result<usize> {
+        let known = self.elements.get(&alias).or(self.boundaries.get(&alias));
+        if let Some(id) = known {
+            return Ok(*id);
+        }
+        let id = self.place(line, None, BoxNode::new(vec![alias.clone()]))?;
+        self.elements.insert(alias, id);
+        Ok(id)
+    }
+
+    /// The chart to draw. The relations of a `dynamic` one are numbered in order.
+    fn finish(mut self, dynamic: bool) -> Result<(Graph, Groups)> {
+        let mut links = Vec::new();
+        for (at, relation) in std::mem::take(&mut self.relations).into_iter().enumerate() {
+            let from = self.end(relation.line, relation.from)?;
+            let to = self.end(relation.line, relation.to)?;
+            let mut text = relation.text;
+            if dynamic {
+                match text.first_mut() {
+                    Some(first) => first.insert_str(0, &format!("{}: ", at + 1)),
+                    None => text.push(format!("{}:", at + 1)),
+                }
+            }
+            if from == to {
+                self.nodes[from].add_self_loop(&text.join(" "));
+                continue;
+            }
+            links.push(Edge {
+                from,
+                to,
+                text,
+                head: Some(EndMark::Arrow),
+                tail: relation.both.then_some(EndMark::Arrow),
+                dotted: false,
+                length: 1,
+                hidden: false,
+            });
+        }
+        let mut groups = Groups::new();
+        for (node, home) in self.homes.iter().enumerate() {
+            let Some(home) = home else { continue };
+            let group = groups.entry(*home).or_insert_with(|| Group {
+                flow: self.flows.get(home).copied(),
+                members: Vec::new(),
+            });
+            group.members.push(node);
+        }
+        let graph = Graph {
+            kind: "C4 diagram",
+            flow: self.flow.unwrap_or(Flow::Down),
+            nodes: self.nodes,
+            links,
+        };
+        Ok((graph, groups))
+    }
+}
+
+fn check_alias(number: usize, alias: &str) -> Result<()> {
+    if alias.is_empty() {
+        return Err(format!("Line {number}: C4 element alias cannot be empty"));
+    }
+    Ok(())
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -396,8 +569,8 @@ C4Context
         assert!(text.contains("Uses online, mobile banking"));
         assert!(!text.contains("trailing comment"));
         assert!(!text.contains("$sprite") && !text.contains("browser"));
-        assert!(text.contains("[Bank]"));
-        assert!(text.contains("Core portal"));
+        assert!(text.contains("+- Bank [ENTERPRISE] -"));
+        assert!(!text.contains("Core portal"));
         assert!(text.contains("<<SystemDb Ext>>") && text.contains("Core\\DB"));
         assert!(text.contains("Signs in [HTTPS]"));
         assert!(text.contains("Syncs") && text.contains('^'));
@@ -423,7 +596,7 @@ C4Dynamic
 ";
         let dyn_frame = c4(dyn_src).unwrap();
         let dyn_text = dyn_frame.text();
-        assert!(dyn_text.contains("1. Calls [JSON]"));
+        assert!(dyn_text.contains("1: Calls [JSON]"));
         assert!(!dyn_text.contains("api [Calls]") && !dyn_text.contains("| 1 |"));
 
         let back = c4("C4Context\n  Person(a, \"Alpha\")\n  System(b, \"Beta\")\n  Rel_Back(a, b, \"Notifies\")")
@@ -449,18 +622,20 @@ C4Deployment
 
     #[test]
     fn only_bidirectional_relations_have_two_arrowheads() {
-        let mut reader = Reader::default();
-        reader.statement(2, r#"BiRel(a, b, "exchange")"#).unwrap();
-        reader.statement(3, r#"Rel(a, b, "request")"#).unwrap();
-        assert!(matches!(reader.links[0].tail, Some(EndMark::Arrow)));
-        assert!(reader.links[1].tail.is_none());
+        let heads = |relation: &str| {
+            let source = format!("C4Context\nSystem(a, A)\nSystem(b, B)\n{relation}(a, b, x)");
+            let text = c4(&source).unwrap().text();
+            (text.matches('v').count(), text.matches('^').count())
+        };
+        assert_eq!(heads("BiRel"), (1, 1));
+        assert_eq!(heads("Rel"), (1, 0));
     }
 
     #[test]
     fn bounds_empty_fields_during_scanning() {
         let fields = ",".repeat(super::super::graph::MAX_COMPARTMENT_ENTRIES);
         let full = format!("C4Context\nSystem(s,S{fields}last)");
-        assert!(c4(&full).unwrap().text().contains("last"));
+        assert!(c4(&full).is_ok());
         let extra = format!("C4Context\nSystem(s,S{fields},last)");
         assert!(c4(&extra).unwrap_err().contains("too many C4 arguments"));
     }
@@ -491,7 +666,10 @@ C4Deployment
         let name = "x".repeat(crate::MAX_WIDTH);
         assert!(super::super::graph::check_boundary(1, &name).is_ok());
         let src = format!("C4Context\nBoundary(a, \"{name}x\") {{\nPerson(b, Bob)\n}}");
-        assert!(c4(&src).unwrap_err().contains("boundary label"));
+        assert_eq!(
+            c4(&src).unwrap().text().matches('x').count(),
+            crate::MAX_WIDTH + 1
+        );
     }
 
     #[test]
@@ -528,7 +706,10 @@ C4Deployment
             links.push_str("  Rel(a, b, \"x\")\n");
         }
         assert!(c4(&links).unwrap_err().contains("links"));
-        let loops = format!("C4Context\n{}", "Rel(a, a, \"\")\n".repeat(MAX_LINKS));
+        let loops = format!(
+            "C4Context\nSystem(a, A)\nSystem(b, B)\n{}",
+            "Rel(a, a, \"\")\n".repeat(MAX_LINKS)
+        );
         assert!(c4(&loops).is_ok());
         assert!(
             c4(&format!("{loops}Rel(a, b, X)"))
@@ -539,7 +720,7 @@ C4Deployment
         let mut details = String::from("C4Context\n");
         for i in 0..=512 {
             details.push_str(&format!(
-                "  System(s{i}, \"S{i}\", \"d1\", \"d2\", \"d3\", \"d4\", \"d5\", \"d6\", \"d7\", \"d8\")\n"
+                "  System(s{i}, \"S{i}\", \"1<br>2<br>3<br>4<br>5<br>6<br>7<br>8\")\n"
             ));
         }
         assert!(c4(&details).unwrap_err().contains("detail lines"));

@@ -1,0 +1,22 @@
+Where work belongs                                                 
+                                                                   
++--------------------------------+--------------------------------+
+| COMPLEX                        | COMPLICATED                    |
+| Probe -> Sense -> Respond      | Sense -> Analyse -> Respond    |
+| Emergent Practices             | Good Practices                 |
+| - Try, sense, respond          | - Ask an expert                |
++--------------------------------+--------------------------------+
+| CONFUSION                                                       |
+| Disorder                                                        |
+| - Not sure                                                      |
++--------------------------------+--------------------------------+
+| CHAOTIC                        | CLEAR                          |
+| Act -> Sense -> Respond        | Sense -> Categorise -> Respond |
+| Novel Practices                | Best Practices                 |
+| - Act first                    | - Follow the list              |
+|                                | - Tick it off                  |
++--------------------------------+--------------------------------+
+                                                                   
+Transitions:                                                       
+- complex --> complicated: Learned                                 
+- clear --> chaotic                                                

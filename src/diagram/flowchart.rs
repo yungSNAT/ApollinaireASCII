@@ -99,10 +99,16 @@ pub fn flowchart(source: &str) -> Result<Frame> {
 }
 
 pub(super) fn flowchart_fitted(source: &str, max_width: Option<usize>) -> Result<Frame> {
+    fitted(source, max_width, "flowchart")
+}
+
+/// Draw a flowchart, or a swimlane diagram, which is one whose subgraphs are its lanes.
+pub(super) fn fitted(source: &str, max_width: Option<usize>, kind: &'static str) -> Result<Frame> {
     if source.len() > MAX_INPUT_BYTES {
-        return Err("The flowchart exceeds the 16 MiB input limit".into());
+        return Err(format!("The {kind} exceeds the 16 MiB input limit"));
     }
-    let (graph, groups) = parse(source)?;
+    let (mut graph, groups) = parse(source)?;
+    graph.kind = kind;
     layout_grouped(&graph, &groups, max_width)
 }
 
@@ -323,7 +329,7 @@ struct Open {
 
 fn parse(source: &str) -> Result<(Graph, Groups)> {
     let mut reader = Reader::default();
-    let mut lines = super::statement_lines(source, &mut |_, _, _| Ok(()))?;
+    let mut lines = super::statement_lines(source)?;
     while let Some(line) = lines.next() {
         let (number, text) = line?;
         reader.statement(number, text, &mut lines)?;
@@ -398,9 +404,16 @@ impl Reader {
 
 /// The direction in a header line such as `flowchart LR`.
 fn direction(number: usize, header: &str) -> Result<Flow> {
+    const HEADERS: [&str; 5] = [
+        "flowchart",
+        "graph",
+        "flowchart-elk",
+        "swimlane",
+        "swimlane-beta",
+    ];
     match header.split_whitespace().take(3).collect::<Vec<_>>()[..] {
-        ["flowchart" | "graph" | "flowchart-elk"] => Ok(Flow::Down),
-        ["flowchart" | "graph" | "flowchart-elk", dir] => parse_direction(number, dir),
+        [kind] if HEADERS.contains(&kind) => Ok(Flow::Down),
+        [kind, dir] if HEADERS.contains(&kind) => parse_direction(number, dir),
         _ => Err(format!(
             "Line {number}: a flowchart starts with flowchart or graph and a direction"
         )),

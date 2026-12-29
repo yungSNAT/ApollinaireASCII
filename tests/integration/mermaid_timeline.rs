@@ -39,11 +39,7 @@ fn input_headers_comments_and_literal_break_prefixes() {
         timeline("%% header missing").unwrap_err(),
         "A timeline starts with timeline"
     );
-    assert!(
-        timeline("timeline}%%")
-            .unwrap_err()
-            .contains("starts with timeline")
-    );
+    assert_eq!(rows("timeline}%%"), ["}%% o"]);
     assert_eq!(
         rows("timeline\na%% ignored\n# ignored\nP : <x> and <brx>"),
         ["P o-- <x> and <brx>"]
@@ -255,10 +251,6 @@ fn timeline_refuses_what_it_cannot_draw_with_the_line() {
             "A timeline needs at least one time period",
         ),
         (
-            "timeline RL",
-            "Line 1: a timeline starts with timeline, timeline LR or timeline TD",
-        ),
-        (
             "timeline\n: orphan",
             "Line 2: an event needs a time period before it",
         ),
@@ -285,10 +277,6 @@ fn timeline_refuses_what_it_cannot_draw_with_the_line() {
         (
             "timeline\n2002 : x\naccDescr {\n2003 : y",
             "The accDescr block opened on line 3 is not closed",
-        ),
-        (
-            "timeline\n2001 : x\nsection A\n2002 : y",
-            "Line 2: a time period before the first section is not drawn by Mermaid; put it under a section",
         ),
         // Mermaid finds a timeline by its lower-case name.
         (
@@ -346,9 +334,6 @@ fn timeline_comment_tokens_after_headers_and_periods_match_the_mermaid_lexer() {
         assert_eq!(mermaid(&source).unwrap().text().trim_end(), "P o");
     }
     assert!(timeline("timelinezz%% text").is_err());
-    assert!(timeline("timeline-x").is_err());
-    assert!(timeline("timeline a").is_err());
-    assert!(timeline("timeline LRx%% text").is_err());
     assert_eq!(rows("timeline\nP : yes :%%z"), ["P o-- yes :%%z"]);
 }
 
@@ -364,5 +349,15 @@ fn timeline_header_takes_a_hash_comment_as_the_mermaid_lexer_does() {
         assert_eq!(rows(&source), ["P o-- e"], "{header}");
         assert_eq!(mermaid(&source).unwrap().text().trim_end(), "P o-- e");
     }
-    assert!(timeline("timeline LRx # note").is_err());
+    // Anything else after the header is a statement.
+    for (header, row) in [
+        ("timeline RL", "RL o"),
+        ("timeline a", "a o"),
+        ("timeline-x", "-x o"),
+        ("timeline LR a : b", "a o-- b"),
+        ("timeline LRx%% text", "LRx%% text o"),
+        ("timeline LRx # note", "LRx o"),
+    ] {
+        assert_eq!(rows(header), [row], "{header}");
+    }
 }

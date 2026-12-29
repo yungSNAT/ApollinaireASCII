@@ -1,7 +1,7 @@
-Fixed dates  ===                   
-Working days    =====              
-Until fixed     ==============     
-Late start                 =       
-             +-------+-------+     
-             21 Dec  29 Dec   6 Jan
-= task                             
+Fixed dates  =========                                          
+Working days          ===============                           
+Until fixed           ==========================================
+Late start                                             ===      
+             +--------------------+--------------------+--------
+             21 Dec               28 Dec                4 Jan   
+= task                                                          

@@ -4,8 +4,10 @@
 //! Mermaid Kanban boards (`kanban`) drawn as side-by-side (or wrapped) ASCII columns; see
 //! [`kanban`].
 
-use super::decode;
+use super::flowchart::entries;
+use super::front_matter::entry;
 use super::graph::wrap_lines;
+use super::mindmap::{CLOSES, OPENS, label};
 use crate::{Frame, Result};
 
 const DEFAULT_WIDTH: usize = 80;
@@ -30,89 +32,218 @@ pub fn kanban(source: &str) -> Result<Frame> {
 }
 
 pub(super) fn kanban_fitted(source: &str, max_width: Option<usize>) -> Result<Frame> {
-    let mut col_indent: Option<usize> = None;
-    let mut columns: Vec<Column> = Vec::new();
+    let mut reader = Reader::default();
     super::parse_kind_lines(
         source,
         "kanban diagram",
         &["kanban"],
         true,
-        |number, indent, trimmed| {
-            let label = parse_node_label(number, trimmed)?;
-            if label.is_empty() {
-                return Err(format!("Line {number}: empty kanban entry"));
-            }
-            if col_indent.is_none_or(|base| indent <= base) {
-                col_indent = Some(indent);
-                columns.push(Column {
-                    title: label,
-                    cards: Vec::new(),
-                });
-            } else if let Some(col) = columns.last_mut() {
-                col.cards.push(label);
-            }
-            Ok(())
-        },
+        |number, indent, line| reader.line(number, indent, line),
     )?;
-    if columns.is_empty() {
+    if let Some(open) = reader.open {
+        return Err(unclosed(open.number));
+    }
+    if reader.columns.is_empty() {
         return Err("A kanban diagram needs at least one column".into());
     }
-    draw(&columns, max_width)
+    draw(&reader.columns, max_width)
 }
 
 struct Column {
-    title: String,
-    cards: Vec<String>,
+    title: Vec<String>,
+    cards: Vec<Vec<String>>,
 }
 
-/// Parse `id[Label]@{ meta }` or bare `Label` into a clean display string.
-fn parse_node_label(number: usize, input: &str) -> Result<String> {
-    let (body, meta) = match input.find("@{") {
-        Some(idx) => {
-            let rest = &input[idx + 2..];
-            let m = rest.strip_suffix('}').unwrap_or(rest).trim();
-            (input[..idx].trim(), parse_meta(number, m)?)
+/// What a node's text is inside of.
+#[derive(Clone, Copy, PartialEq)]
+enum Within {
+    Shape,
+    QuotedShape,
+    Data,
+    QuotedData,
+}
+
+/// A node, as far as it is read: a shape's text and an `@{ }` may run over several lines.
+struct Open {
+    number: usize,
+    indent: usize,
+    text: String,
+    rows: usize,
+    within: Option<Within>,
+    /// Where the `@{` starts.
+    data: Option<usize>,
+}
+
+impl Open {
+    fn read(&mut self, line: &str) {
+        let mut rest = line;
+        while !rest.is_empty() {
+            let ends: &[char] = match self.within {
+                None => &['(', '[', ')', '{', '}', '@'],
+                Some(Within::Shape) => &[')', ']', '(', '}'],
+                Some(Within::Data) => &['}', '"'],
+                Some(_) => &['"'],
+            };
+            let Some(at) = rest.find(ends) else {
+                break;
+            };
+            let from = &rest[at..];
+            let mut taken = 1;
+            self.within = match self.within {
+                None if from.starts_with("@{") => {
+                    let start = self.text.len() + line.len() - from.len();
+                    self.data.get_or_insert(start);
+                    taken = 2;
+                    Some(Within::Data)
+                }
+                None => OPENS
+                    .iter()
+                    .find(|open| from.starts_with(**open))
+                    .map(|open| {
+                        taken = open.len();
+                        if from[taken..].starts_with('"') {
+                            taken += 1;
+                            Within::QuotedShape
+                        } else {
+                            Within::Shape
+                        }
+                    }),
+                Some(Within::Shape) => {
+                    let close = CLOSES.iter().find(|close| from.starts_with(**close));
+                    taken = close.map_or(1, |close| close.len());
+                    None
+                }
+                // The shape's own bracket follows.
+                Some(Within::QuotedShape) => Some(Within::Shape),
+                Some(Within::Data) if from.starts_with('}') => None,
+                Some(Within::Data) => Some(Within::QuotedData),
+                Some(Within::QuotedData) => Some(Within::Data),
+            };
+            rest = &from[taken..];
         }
-        None => (input.trim(), Vec::new()),
-    };
-    let text = extract_brackets(body).unwrap_or(body);
-    let decoded = decode(number, text.trim())?;
-    if meta.is_empty() {
-        Ok(decoded)
-    } else {
-        Ok(format!("{decoded} ({})", meta.join(", ")))
+        self.text.push_str(line);
+        self.rows += 1;
     }
 }
 
-fn extract_brackets(s: &str) -> Option<&str> {
-    let open = s.find('[')?;
-    let close = s.rfind(']')?;
-    (close > open).then_some(&s[open + 1..close])
+fn unclosed(number: usize) -> String {
+    format!("Line {number}: the shape or @{{ }} opened here is not closed")
 }
 
-fn parse_meta(number: usize, meta: &str) -> Result<Vec<String>> {
-    let mut tags = Vec::new();
-    for part in meta.split(',') {
-        let Some((k, v)) = part.split_once(':') else {
-            continue;
+#[derive(Default)]
+struct Reader {
+    /// The least indent of a column so far.
+    base: Option<usize>,
+    columns: Vec<Column>,
+    open: Option<Open>,
+}
+
+impl Reader {
+    fn line(&mut self, number: usize, indent: usize, line: &str) -> Result<()> {
+        let mut open = match self.open.take() {
+            Some(mut open) => {
+                open.text.push('\n');
+                open
+            }
+            // An icon or a class, which text does not show.
+            None if line.starts_with("::") => return Ok(()),
+            None => Open {
+                number,
+                indent,
+                text: String::new(),
+                rows: 0,
+                within: None,
+                data: None,
+            },
         };
-        let key = k.trim();
-        let val = v.trim().trim_matches(|c| c == '\'' || c == '"').trim();
-        if val.is_empty() {
+        open.read(line);
+        if open.within.is_none() {
+            return self.node(&open);
+        }
+        if open.rows == crate::MAX_HEIGHT {
+            return Err(unclosed(open.number));
+        }
+        self.open = Some(open);
+        Ok(())
+    }
+
+    fn node(&mut self, open: &Open) -> Result<()> {
+        let (text, data) = open.text.split_at(open.data.unwrap_or(open.text.len()));
+        let mut lines = label(open.number, text.trim())?;
+        if !data.is_empty() {
+            lines = with_data(open.number, lines, data)?;
+        }
+        if self.base.is_none_or(|base| open.indent <= base) {
+            self.base = Some(open.indent);
+            self.columns.push(Column {
+                title: lines,
+                cards: Vec::new(),
+            });
+        } else if let Some(column) = self.columns.last_mut() {
+            column.cards.push(lines);
+        }
+        Ok(())
+    }
+}
+
+/// `lines` with what the node's `@{ }` says to draw: its label, ticket, assignee and priority.
+fn with_data(number: usize, mut lines: Vec<String>, data: &str) -> Result<Vec<String>> {
+    let (data, after) = data[2..].rsplit_once('}').unwrap_or((data, ""));
+    let after = after.trim();
+    if !after.is_empty() && !after.starts_with("%%") {
+        return Err(format!(
+            "Line {number}: '{after}' follows the node's @{{ }}"
+        ));
+    }
+    // As in Mermaid, a line break in double quotes is one in the text, and other data over several
+    // lines has 1 entry a line.
+    let quoted = |(at, part): (usize, &str)| match at % 2 {
+        0 => part.to_owned(),
+        _ => part.replace('\n', "<br>"),
+    };
+    let data: Vec<String> = data.split('"').enumerate().map(quoted).collect();
+    let data = data.join("\"");
+    let rows = data.contains('\n');
+    let parts = if rows {
+        data.split('\n').collect()
+    } else {
+        entries(&data)
+    };
+    let mut tags = Vec::new();
+    for part in parts.into_iter().map(str::trim) {
+        // On 1 line a key may have no value.
+        if part.is_empty() || part.starts_with('#') || !rows && !part.contains(':') {
             continue;
         }
-        if matches!(key, "ticket" | "assigned" | "priority") {
-            tags.push(decode(number, val)?);
+        let (key, value) = entry(part).ok_or_else(|| {
+            format!(
+                "Line {number}: the node's data is read only as key: text entries, not '{part}'"
+            )
+        })?;
+        if value.is_empty() || !matches!(key, "label" | "ticket" | "assigned" | "priority") {
+            continue;
+        }
+        let text = super::split_breaks(number, &value)?
+            .into_iter()
+            .map(|line| super::decode(number, line.trim()))
+            .collect::<Result<Vec<_>>>()?;
+        if key == "label" {
+            lines = text;
+        } else {
+            tags.push(text.join(" "));
         }
     }
-    Ok(tags)
+    if let (Some(last), false) = (lines.last_mut(), tags.is_empty()) {
+        *last = format!("{last} ({})", tags.join(", "));
+    }
+    Ok(lines)
 }
 
 fn render_column(col: &Column, inner_w: usize) -> Vec<String> {
     let border = format!("+{}+", "-".repeat(inner_w + 2));
     let mut out = Vec::new();
     out.push(border.clone());
-    for line in wrap_lines(&col.title, inner_w) {
+    for line in col.title.iter().flat_map(|line| wrap_lines(line, inner_w)) {
         out.push(format!("| {:<w$} |", line, w = inner_w));
     }
     out.push(format!("+{}+", "=".repeat(inner_w + 2)));
@@ -125,7 +256,7 @@ fn render_column(col: &Column, inner_w: usize) -> Vec<String> {
             if idx > 0 {
                 out.push(border.clone());
             }
-            for line in wrap_lines(card, inner_w) {
+            for line in card.iter().flat_map(|line| wrap_lines(line, inner_w)) {
                 out.push(format!("| {:<w$} |", line, w = inner_w));
             }
         }
@@ -139,10 +270,8 @@ fn pack_kanban_rows(columns: &[Column], limit: usize) -> Vec<Vec<(usize, usize)>
     let natural_widths: Vec<usize> = columns
         .iter()
         .map(|c| {
-            let mut w = c.title.chars().count();
-            for card in &c.cards {
-                w = w.max(card.chars().count());
-            }
+            let lines = c.cards.iter().flatten().chain(&c.title);
+            let mut w = lines.map(String::len).max().unwrap_or(0);
             if c.cards.is_empty() {
                 w = w.max(7);
             }

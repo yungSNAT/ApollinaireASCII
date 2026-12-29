@@ -136,18 +136,21 @@ fn mindmap_breaks_text_at_br_in_one_pass_and_refuses_too_many_breaks() {
 }
 
 #[test]
+fn mindmap_reads_its_root_on_the_first_line_and_markdown_text() {
+    for (source, drawn) in [
+        ("mindmap root\n  a", &["root", "`-- a"][..]),
+        ("mindmap\n  A[\"`**bold** x`\"]", &["bold x"]),
+    ] {
+        assert_eq!(mermaid_support::rows(mindmap(source).unwrap()), drawn);
+    }
+}
+
+#[test]
 fn mindmap_refuses_what_it_cannot_draw_with_the_line() {
     for (source, error) in [
         ("", "A mindmap starts with mindmap"),
         ("mindmap", "A mindmap needs a root node"),
-        (
-            "flowchart",
-            "Line 1: a mindmap starts with mindmap on a line of its own",
-        ),
-        (
-            "mindmap root",
-            "Line 1: a mindmap starts with mindmap on a line of its own",
-        ),
+        ("flowchart", "Line 1: a mindmap starts with mindmap"),
         (
             "mindmap\n  A\n  B",
             "Line 3: a mindmap has one root; indent this node under it",
@@ -187,10 +190,6 @@ fn mindmap_refuses_what_it_cannot_draw_with_the_line() {
             "Line 2: ' more' follows the node's shape",
         ),
         ("mindmap\n  A[]", "Line 2: a node needs text"),
-        (
-            "mindmap\n  A[\"`**bold**`\"]",
-            "Line 2: Markdown strings are not supported",
-        ),
         (
             "mindmap\n  Caf\u{42d}",
             "Line 2: \u{42d} (U+042D) cannot be written in ASCII",

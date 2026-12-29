@@ -1,0 +1,22 @@
+wardley-beta
+  title Tea shop
+  size [1100, 800]
+  evolution Genesis@0.2 -> Custom@0.45 -> Product -> Commodity
+  anchor Public [0.95, 0.63]
+  component Cup of tea [0.79, 0.61] label [19, -4]
+  component Kettle [0.43, 0.35] (inertia)
+  component Power [0.1, 0.7] (market) inertia
+  component Water [0.38, 0.82] (buy)
+  Public -> Cup of tea
+  Cup of tea -> Kettle
+  Kettle -> Power; limited by
+  evolve Kettle 0.62
+  pipeline Kettle {
+    component Campfire [0.35]
+    component Electric [0.53]
+  }
+  note "Keep it hot" [0.23, 0.33]
+  annotations [0.43, 0.08]
+  annotation 1, [0.43, 0.49] Standardising power
+  accelerator Rules [0.9, 0.2]
+  deaccelerator Habit [0.8, 0.1]

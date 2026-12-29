@@ -3,12 +3,13 @@
 
 //! Mermaid quadrant charts (`quadrantChart`) rendered as a 2x2 ASCII plot with legend.
 
-use super::{Accessibility, clean_quoted, timeline};
+use super::{Accessibility, after_kind, clean_quoted, number_text, split_unquoted, timeline};
 use crate::{Frame, MAX_INPUT_BYTES, Result};
 
 const DEFAULT_PLOT_W: usize = 41;
 const PLOT_H: usize = 13;
-const MAX_POINTS: usize = 26;
+/// The letters that mark points on the plot.
+const MARKS: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
 
 /// Draw a Mermaid `quadrantChart` in printable ASCII.
 pub fn quadrant_chart(source: &str) -> Result<Frame> {
@@ -54,11 +55,11 @@ impl Reader {
             return Ok(());
         }
         if !self.started {
-            if line == "quadrantChart" {
-                self.started = true;
-                return Ok(());
-            }
-            return Err(format!("Line {number}: expected quadrantChart"));
+            let Some(rest) = after_kind(line, "quadrantChart") else {
+                return Err(format!("Line {number}: expected quadrantChart"));
+            };
+            self.started = true;
+            return self.line(number, rest);
         }
         let Some(line) = self
             .accessibility
@@ -92,10 +93,20 @@ impl Reader {
                 return Ok(());
             }
         }
-        if let Some((label, coords)) = line.split_once(':') {
-            if self.points.len() >= MAX_POINTS {
+        // A class sets only colours and sizes.
+        if line.starts_with("classDef ") {
+            return Ok(());
+        }
+        if let Some((label, coords)) = split_unquoted(line, ":") {
+            // `:::name` gives the point a class.
+            let coords = match coords.strip_prefix("::") {
+                Some(class) => class.split_once(':').map_or("", |(_, coords)| coords),
+                None => coords,
+            };
+            if self.points.len() == crate::MAX_HEIGHT {
                 return Err(format!(
-                    "Line {number}: quadrantChart supports at most {MAX_POINTS} points"
+                    "Line {number}: a quadrant chart has at most {} points",
+                    crate::MAX_HEIGHT
                 ));
             }
             let point = parse_point(number, label, coords)?;
@@ -121,11 +132,17 @@ fn parse_point(number: usize, label: &str, coords: &str) -> Result<Point> {
     if name.is_empty() {
         return Err(format!("Line {number}: point label is empty"));
     }
-    let body = coords
+    let (body, style) = coords
         .trim()
         .strip_prefix('[')
-        .and_then(|s| s.strip_suffix(']'))
+        .and_then(|s| s.split_once(']'))
         .ok_or_else(|| format!("Line {number}: expected [x, y] coordinates"))?;
+    let style = style.trim();
+    if !style.is_empty() && !style.split(',').all(|part| part.contains(':')) {
+        return Err(format!(
+            "Line {number}: only a style such as radius: 5 follows a point's coordinates, not '{style}'"
+        ));
+    }
     let (xs, ys) = body
         .split_once(',')
         .ok_or_else(|| format!("Line {number}: expected two coordinates in [x, y]"))?;
@@ -145,7 +162,10 @@ fn parse_point(number: usize, label: &str, coords: &str) -> Result<Point> {
     Ok(Point { label: name, x, y })
 }
 
-fn build_quadrant_grid(points: &[Point], inner_w: usize) -> (Vec<Vec<char>>, Vec<String>) {
+/// The plot, and a line for each point.
+type Plot = (Vec<Vec<char>>, Vec<String>);
+
+fn build_quadrant_grid(points: &[Point], inner_w: usize) -> Result<Plot> {
     let mid_x = inner_w / 2;
     let mid_y = PLOT_H / 2;
     let mut grid = vec![vec![' '; inner_w]; PLOT_H];
@@ -157,20 +177,30 @@ fn build_quadrant_grid(points: &[Point], inner_w: usize) -> (Vec<Vec<char>>, Vec
     let mut legend = Vec::new();
     let last_col = inner_w - 1;
     let last_row = PLOT_H - 1;
-    for (idx, pt) in points.iter().enumerate() {
-        let marker = char::from(b'A' + (idx % 26) as u8);
+    let mut marks = MARKS.iter();
+    for pt in points {
         let col = ((pt.x * last_col as f64).round() as usize).min(last_col);
         let row = (((1.0 - pt.y) * last_row as f64).round() as usize).min(last_row);
-        grid[row][col] = marker;
-        legend.push(format!("{marker}: {} ({:.2}, {:.2})", pt.label, pt.x, pt.y));
+        // Points in 1 cell share its letter.
+        if !grid[row][col].is_ascii_alphabetic() {
+            let mark = marks.next().ok_or_else(|| {
+                format!(
+                    "A quadrant chart has points in at most {} places",
+                    MARKS.len()
+                )
+            })?;
+            grid[row][col] = char::from(*mark);
+        }
+        let [x, y] = [pt.x, pt.y].map(number_text);
+        legend.push(format!("{}: {} ({x}, {y})", grid[row][col], pt.label));
     }
-    (grid, legend)
+    Ok((grid, legend))
 }
 
 fn draw(r: &Reader, max_width: Option<usize>) -> Result<Frame> {
     let cap = super::check_min_width(max_width, 5, "quadrant chart")?;
     let inner_w = DEFAULT_PLOT_W.min(cap) - 2;
-    let (grid, legend) = build_quadrant_grid(&r.points, inner_w);
+    let (grid, legend) = build_quadrant_grid(&r.points, inner_w)?;
 
     let mut lines = Vec::new();
     if let Some(title) = &r.title {
@@ -230,8 +260,8 @@ quadrantChart
         let frame = quadrant_chart(src).unwrap();
         let text = frame.text();
         assert!(text.contains("Reach vs Effort"), "{text}");
-        assert!(text.contains("A: Campaign A (0.30, 0.60)"), "{text}");
-        assert!(text.contains("B: Campaign B (0.80, 0.90)"), "{text}");
+        assert!(text.contains("A: Campaign A (0.3, 0.6)"), "{text}");
+        assert!(text.contains("B: Campaign B (0.8, 0.9)"), "{text}");
         assert!(text.contains("Low Effort ---> High Effort"), "{text}");
         let border = format!("+{}+", "-".repeat(DEFAULT_PLOT_W - 2));
         let lines: Vec<&str> = text.lines().map(str::trim_end).collect();
@@ -266,13 +296,13 @@ quadrantChart
     }
 
     #[test]
-    fn quadrant_chart_rejects_more_than_26_points_and_wraps_title() {
+    fn quadrant_chart_limits_its_points_and_wraps_its_title() {
         let mut src = String::from("quadrantChart\n");
-        for i in 0..=MAX_POINTS {
+        for i in 0..=crate::MAX_HEIGHT {
             src.push_str(&format!("  P{i}: [0.5, 0.5]\n"));
         }
         let err = quadrant_chart(&src).unwrap_err();
-        assert!(err.contains("at most 26 points"), "{err}");
+        assert!(err.contains("at most 256 points"), "{err}");
 
         let wide = format!(
             "quadrantChart\n  title {}\n  A: [0.5, 0.5]\n",

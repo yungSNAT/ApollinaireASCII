@@ -271,7 +271,7 @@ fn keeps_component_tags_and_checks_offsets_and_ranges() {
         .text();
     assert!(text.contains("API (buy) (inertia) (0.00, 1.00) -> 0.50"));
     for tag in ["(build)", "(outsource)", "(market)"] {
-        assert_eq!(component_tags(1, tag).unwrap(), tag);
+        assert_eq!(component_tags(1, tag).unwrap(), format!(" {tag}"));
     }
     for bad in [
         "component B [0,1] nonsense",
@@ -302,7 +302,6 @@ fn rejects_invalid_wardley_inputs_and_limits() {
         "wardley-beta\n",
         "wardley-beta\n  title \"\"",
         "wardley-beta\n  evolution A -> B",
-        "wardley-beta\n  component DB [1,1]\n  evolution A -> B -> C -> D -> E",
         "wardley-beta\n  evolution A -> \"\" -> C -> D",
         "wardley-beta\n  component A",
         "wardley-beta\n  component A [0.5, 0.5",

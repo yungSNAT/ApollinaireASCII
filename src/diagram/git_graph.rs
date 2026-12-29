@@ -4,7 +4,7 @@
 //! Mermaid Git graphs (`gitGraph`) drawn as branch lanes with one row per commit; see
 //! [`git_graph`].
 
-use super::decode;
+use super::{decode, decode_name};
 mod draw;
 use crate::{Frame, MAX_HEIGHT, MAX_INPUT_BYTES, MAX_WIDTH, Result};
 use draw::draw;
@@ -100,6 +100,9 @@ fn parse(source: &str) -> Result<Reader> {
             reader.line(number, line)
         },
     )?;
+    if let Some((line, _)) = reader.directive {
+        return Err(super::unclosed_directive(line));
+    }
     if !reader.started {
         return Err("A Git graph starts with gitGraph".into());
     }
@@ -149,6 +152,8 @@ struct Reader {
     started: bool,
     upward: bool,
     in_block: bool,
+    /// A directive still open: its line and the text so far.
+    directive: Option<(usize, String)>,
     block_line: usize,
     title: Option<String>,
     branches: Vec<Branch>,
@@ -174,12 +179,18 @@ fn tokens(number: usize, text: &str) -> Result<Vec<Token>> {
         }
         if rest.starts_with(['"', '\'']) {
             let quote = &rest[..1];
-            let Some(end) = rest[1..].find(quote) else {
+            // A \ keeps the quote after it in the text.
+            let mut escaped = false;
+            let end = rest[1..].bytes().position(|b| {
+                let ends = !escaped && b == quote.as_bytes()[0];
+                escaped = !escaped && b == b'\\';
+                ends
+            });
+            let Some(end) = end else {
                 return Err(format!("Line {number}: the text's {quote} is not closed"));
             };
-            tokens.push(Token::Text(
-                decode(number, &rest[1..=end])?.replace('\t', " "),
-            ));
+            let text = rest[1..=end].replace(&format!("\\{quote}"), quote);
+            tokens.push(Token::Text(decode_name(number, &text)?.replace('\t', " ")));
             rest = &rest[end + 2..];
         } else {
             let end = rest
@@ -230,8 +241,18 @@ impl Reader {
                 self.in_block = false;
                 stmt = stmt[at + 1..].trim();
             }
-            if stmt.starts_with("%%{") {
-                return self.directive(number, stmt);
+            let begun = || stmt.starts_with("%%{").then(|| (number, String::new()));
+            if let Some((opened, mut text)) = self.directive.take().or_else(begun) {
+                let Some((inside, after)) = stmt.split_once("}%%") else {
+                    text.push_str(stmt);
+                    text.push(' ');
+                    self.directive = Some((opened, text));
+                    return Ok(());
+                };
+                text.push_str(inside);
+                self.settings(opened, &text)?;
+                stmt = after.trim();
+                continue;
             }
             if stmt.is_empty() || stmt.starts_with("%%") {
                 return Ok(());
@@ -247,19 +268,28 @@ impl Reader {
             }
         }
         if !self.started {
-            let header: String = stmt.split_whitespace().collect::<Vec<_>>().join(" ");
-            self.upward = match header.as_str() {
-                "gitGraph" | "gitGraph:" | "gitGraph :" | "gitGraph LR:" | "gitGraph TB:"
-                | "gitGraph LR :" | "gitGraph TB :" => false,
-                "gitGraph BT:" | "gitGraph BT :" => true,
-                _ => {
-                    return Err(format!(
-                        "Line {number}: a Git graph starts with gitGraph, gitGraph LR:, gitGraph TB: or gitGraph BT:"
-                    ));
-                }
+            let stmt = stmt.split("%%").next().unwrap_or_default();
+            let rest = stmt.strip_prefix("gitGraph").map(str::trim_start);
+            let read = rest.map(|rest| {
+                let way = ["LR", "TB", "BT"].into_iter().find_map(|way| {
+                    let after = rest.strip_prefix(way)?.trim_start().strip_prefix(':')?;
+                    Some((way == "BT", after))
+                });
+                way.unwrap_or((false, rest.strip_prefix(':').unwrap_or(rest)))
+            });
+            // A statement may follow on the header's line.
+            let Some((upward, after)) = read.filter(|(_, after)| {
+                !["LR", "TB", "BT"].contains(&after.trim())
+                    && (stmt.len() == "gitGraph".len()
+                        || !stmt["gitGraph".len()..].starts_with(|c: char| c.is_alphanumeric()))
+            }) else {
+                return Err(format!(
+                    "Line {number}: a Git graph starts with gitGraph, gitGraph LR:, gitGraph TB: or gitGraph BT:"
+                ));
             };
+            self.upward = upward;
             self.started = true;
-            return Ok(());
+            return self.line(number, after);
         }
         let (word, rest) = stmt
             .split_once([' ', '\t'])
@@ -292,12 +322,26 @@ impl Reader {
         }
     }
 
-    /// Read `mainBranchName` from a `%%{init: ...}%%` directive, before the first commit.
-    fn directive(&mut self, number: usize, stmt: &str) -> Result<()> {
-        let Some(at) = stmt.find("mainBranchName") else {
+    /// Read `mainBranchName` from the `gitGraph` object of a `%%{init: ...}%%` directive, before
+    /// the first commit.
+    fn settings(&mut self, number: usize, text: &str) -> Result<()> {
+        let object = text.split("gitGraph").skip(1).find_map(|after| {
+            let value = after
+                .trim_start_matches(['\'', '"', ' '])
+                .strip_prefix(':')?;
+            value.trim_start().strip_prefix('{')
+        });
+        let object = object.unwrap_or_default();
+        let mut depth = 0;
+        let end = object.find(|c| {
+            depth += i32::from(c == '{') - i32::from(c == '}');
+            depth < 0
+        });
+        let object = &object[..end.unwrap_or(object.len())];
+        let Some((_, after)) = object.split_once("mainBranchName") else {
             return Ok(());
         };
-        let after = stmt[at + "mainBranchName".len()..].trim_start_matches(['\'', '"', ' ', ':']);
+        let after = after.trim_start_matches(['\'', '"', ' ', ':']);
         let name: String = after
             .chars()
             .take_while(|c| !matches!(c, '\'' | '"' | ',' | '}'))
@@ -376,7 +420,8 @@ impl Reader {
         let (mut id, mut tags, mut kind) = (None, Vec::new(), None);
         for &(key, value) in pairs {
             match key {
-                "id" => id = Some(Self::text(number, key, value)?),
+                // As in Mermaid, an empty id is no id.
+                "id" => id = Some(Self::text(number, key, value)?).filter(|id| !id.is_empty()),
                 "tag" => tags.push(Self::text(number, key, value)?),
                 "type" => kind = Some(Self::kind(number, value)?),
                 _ => {}

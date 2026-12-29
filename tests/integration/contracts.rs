@@ -384,7 +384,7 @@ fn scenes_reject_invalid_requests_and_accept_empty_text_and_tiny_canvases() {
     assert!(
         animation::generate("donut", &invalid)
             .unwrap_err()
-            .contains("frame or cell limits")
+            .contains("1 to 600 frames")
     );
 }
 #[test]

@@ -164,14 +164,14 @@ fn keeps_globals_outside_flows_and_resolves_forward_flow_labels() {
         let input = format!("agentflow\n{first}\n{second}\nf@{{ view: collapsed }}");
         let text = agentflow(&input).unwrap().text();
         assert!(text.contains("<<flow>>") && text.contains("[collapsed]"));
-        assert_eq!(text.matches("Review").count(), 2);
+        assert_eq!(text.matches("Review").count(), 1);
     }
 }
 
 #[test]
 fn distinguishes_quoted_markers_from_metadata_and_checks_braces() {
     let flow = agentflow("agentflow\nflow review[Review<br>Orders]\nA\nend").unwrap();
-    assert!(flow.text().contains("Review / Orders"));
+    assert!(flow.text().contains("[Review Orders]"));
     let name = "x".repeat(crate::MAX_WIDTH + 1);
     assert!(
         agentflow(&format!("agentflow\nflow x[{name}]\nB\nend"))

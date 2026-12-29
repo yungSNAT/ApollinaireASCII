@@ -191,7 +191,8 @@ pub(super) fn syntax<'a>(raw: &'a str, text: &'a str) -> &'a str {
 /// Draw Mermaid text with the characters outside ASCII held.
 pub(super) fn held<T>(source: &str, draw: impl FnOnce(&str) -> Result<T>) -> Result<T> {
     NAMES.set(None);
-    draw(&encode(source)?).map_err(|error| restored(&error))
+    let source = super::treeview::unboxed(source);
+    draw(&encode(&source)?).map_err(|error| restored(&error))
 }
 
 /// Mermaid text with each character outside ASCII held. Front matter is left as it is, and a

@@ -29,35 +29,43 @@ const DEFAULT_WIDTH: usize = 100;
 /// `section`, `excludes`, `includes`, `todayMarker` or `tickInterval` with no value.
 ///
 /// - `title`, `section` and tasks written `Name : metadata`, where the metadata is optional
-///   tags (`done`, `active`, `crit`, `milestone`), then an optional id, an optional start (a date
+///   tags (`done`, `active`, `crit`, `milestone`, `vert`), then an optional id, an optional start (a date
 ///   or `after id ...`) and an end (a date, a length such as `3d`, `20h`, `2w` or `1M`, or
 ///   `until id ...`). A task without a start begins where the task before it ends. As in
 ///   Mermaid, an end date is read only when a `dateFormat` line is written; without one the
 ///   task ends at its start.
-/// - `dateFormat` reads dates written with `YYYY` or `YY`, `MM`, `DD`, `HH`, `mm`, `ss` and `SSS`
-///   (default `YYYY-MM-DD`), a time alone such as `HH:mm`, or a count of seconds (`X`) or
+/// - `dateFormat` reads dates written with `YYYY` or `YY`, `MMMM`, `MMM`, `MM` or `M`, `DD` or
+///   `D`, `HH` or `H`, `mm` or `m`, `ss` or `s`, and `SSS` (default `YYYY-MM-DD`), a time alone such as `HH:mm`, or a count of seconds (`X`) or
 ///   milliseconds (`x`). A month with no year or a day with no month is refused, as Mermaid takes
 ///   what is missing from today. Mermaid 12.3.0 reads a start in `X` as milliseconds; it is
 ///   seconds here, as an end is.
-/// - `axisFormat` labels the axis with `%Y`, `%y`, `%m`, `%d`, `%e`, `%H`, `%M`, `%S`, `%L`, `%s`,
-///   `%b`, `%B`, `%a`, `%A`, `%q` and `%%` (default `%Y-%m-%d`, or `%H:%M` for a time
-///   alone, which takes no field of a date).
+/// - `axisFormat` labels the axis with d3's fields, such as `%Y`, `%m`, `%d`, `%b`, `%a`, `%H`,
+///   `%I`, `%M`, `%p` and `%V` (default `%Y-%m-%d`, or `%H:%M` for a time alone, which takes no
+///   field of a date).
 /// - `excludes` (dates, weekday names or `weekends`), `includes`, `weekend friday` and
 ///   `inclusiveEndDates` change task ends as Mermaid does; excluded days are not drawn.
 /// - Bars are drawn `=` for a task, `#` done, `>` active, `!` critical and `*` for a milestone,
-///   with a legend for the kinds used. Display settings (`todayMarker`, `tickInterval`,
+///   and a `vert` task as a line of `|` down the chart, with a legend for the kinds used. Display settings (`todayMarker`, `tickInterval`,
 ///   `weekday` before a day name), `click <id>` with `href "link"`, `call name()` or
 ///   one of each, `accTitle` and `accDescr` are skipped. A line starting `weekday` or `weekend`
-///   before anything but a whole day name is a task, and `topAxis`, a `call` or `href "` outside
-///   a `click` line, a date at a statement's start and more text after `inclusiveEndDates`
+///   before anything but a whole day name is a task, and a `call` or `href "` outside
+///   a `click` line, a date at a statement's start and more text after `topAxis` or
+///   `inclusiveEndDates`
 ///   are refused, as Mermaid reads them.
 ///
 /// ```
 /// use apollinaire_ascii::diagram::gantt;
-/// let chart = gantt("gantt\n  section Build\n  Design :a1, 2026-01-05, 3d\n  Code :after a1, 4d")?;
+/// let chart = gantt("gantt\n  section Build\n  Design :a1, 2026-01-05, 1d\n  Code :after a1, 2d")?;
 /// assert_eq!(
-///     chart.text(),
-///     "Build              \n  Design ===       \n  Code      ====   \n         +------   \n         2026-01-05\n= task             "
+///     chart.text().lines().map(str::trim_end).collect::<Vec<_>>(),
+///     [
+///         "Build",
+///         "  Design ==========",
+///         "  Code             ====================",
+///         "         +-------------------+---------",
+///         "         2026-01-05          2026-01-07",
+///         "= task",
+///     ]
 /// );
 /// # Ok::<(), String>(())
 /// ```
@@ -74,7 +82,11 @@ pub(super) fn gantt_fitted(source: &str, max_width: Option<usize>) -> Result<Fra
         axis_format: (0, "%Y-%m-%d".into()),
         ..Reader::default()
     };
-    super::mermaid_lines(source, |number, line| reader.line(number, line))?;
+    super::mermaid_lines_with(
+        source,
+        |_, _, _| Ok(()),
+        |number, line| reader.line(number, line),
+    )?;
     if let Some(held) = &reader.held {
         return Err(format!("Line {}: {UNCLOSED}", held.line));
     }
@@ -95,9 +107,10 @@ pub(super) fn gantt_fitted(source: &str, max_width: Option<usize>) -> Result<Fra
         let (line, axis) = &mut reader.axis_format;
         if *line == 0 {
             *axis = "%H:%M".into();
-        } else if (axis.replace("%%", "").split('%').skip(1))
-            .any(|field| field.starts_with(['Y', 'y', 'q', 'm', 'd', 'e', 'b', 'B', 'a', 'A', 's']))
-        {
+        } else if (axis.replace("%%", "").split('%').skip(1)).any(|field| {
+            let field = field.trim_start_matches(['-', '_', '0']);
+            field.starts_with(|c| "YyGgmdejUWVuwqbBaAcxsQ".contains(c))
+        }) {
             return Err(format!(
                 "Line {line}: axisFormat names a date, but the dateFormat has times alone"
             ));
@@ -112,6 +125,7 @@ struct Tags {
     active: bool,
     crit: bool,
     milestone: bool,
+    vert: bool,
 }
 
 struct Task {
@@ -299,7 +313,6 @@ const UNCLOSED: &str = "Mermaid deletes a directive up to its first }%% or the e
 const WORD_DIRECTIVE: &str = "Mermaid ends a directive whose arguments start with a word after that word, leaving the rest of the arguments in the line; write the arguments in braces, as in %%{init: {}}%%";
 const LINE_END: &str = "this tool does not read %%{ at the end of a line, as Mermaid takes a word on the next line as the directive's name";
 const OPEN_DIRECTIVE: &str = "Mermaid reads %%{ without a directive name as an open directive after 2 or more spaces, after a whitespace line or before gantt; write a %% comment without { or name the directive";
-const TOP_AXIS: &str = "Mermaid fails on topAxis because its Gantt grammar calls TopAxis instead of enableTopAxis; remove topAxis";
 const INIT_WRAP: &str = "Mermaid fails when a lone one-word init directive sits beside %%{wrap}%% because it sets wrap on that string; write the init arguments in braces, as in %%{init: {}}%%";
 /// The most text a statement may hold with the later lines its directive runs over, so one
 /// cannot make this reader rescan the whole input for each line.
@@ -487,7 +500,8 @@ impl Reader {
         }
         self.after_ws = false;
         if !self.started {
-            if stmt != "gantt" {
+            let alone = |after: &str| only_comment(after.trim_start(), single_leading_space(after));
+            if !stmt.strip_prefix("gantt").is_some_and(alone) {
                 return Err(format!("Line {number}: a Gantt chart starts with gantt"));
             }
             self.started = true;
@@ -519,30 +533,20 @@ impl Reader {
                 "Line {number}: Mermaid reads a date at a statement's start as no statement; start a task's name with another word"
             ));
         }
-        // gantt.jison's `"topAxis"` ends at a word boundary and calls `yy.TopAxis()`, which
-        // `ganttDb` does not define (`enableTopAxis`), so Mermaid fails on every `topAxis` line.
-        if stmt
-            .get(..7)
-            .is_some_and(|head| head.eq_ignore_ascii_case("topAxis"))
-            && !stmt[7..].starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_')
-        {
-            return Err(format!("Line {number}: {TOP_AXIS}"));
-        }
-        // gantt.jison's `"inclusiveEndDates"` ends at a word boundary, and the rest of the line
-        // is the next statement unless it is a comment.
-        if stmt
-            .get(..17)
-            .is_some_and(|head| head.eq_ignore_ascii_case("inclusiveEndDates"))
-            && stmt[17..].starts_with(|c: char| !c.is_ascii_alphanumeric() && c != '_')
-        {
-            let after = &stmt[17..];
-            if !only_comment(after.trim_start(), single_leading_space(after)) {
-                return Err(format!(
-                    "Line {number}: Mermaid reads {} as a setting; put the rest on its own line",
-                    &stmt[..17]
-                ));
+        // These settings end at a word boundary, and the rest of the line is the next statement
+        // unless it is a comment.
+        for setting in ["topAxis", "inclusiveEndDates"] {
+            if let Some((head, after)) = stmt.split_at_checked(setting.len())
+                && head.eq_ignore_ascii_case(setting)
+                && after.starts_with(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+            {
+                if !only_comment(after.trim_start(), single_leading_space(after)) {
+                    return Err(format!(
+                        "Line {number}: Mermaid reads {head} as a setting; put the rest on its own line"
+                    ));
+                }
+                stmt = head;
             }
-            stmt = &stmt[..17];
         }
         let (word, mut rest) = stmt
             .split_once([' ', '\t'])
@@ -624,7 +628,8 @@ impl Reader {
                 self.sections.push(decode(number, rest)?);
             }
             "weekday" if day.is_some() => {}
-            "todaymarker" | "tickinterval" => {}
+            // The axis is drawn once, at the foot.
+            "topaxis" | "todaymarker" | "tickinterval" => {}
             _ => self.task(number, stmt)?,
         }
         Ok(())
@@ -656,6 +661,7 @@ impl Reader {
                 "active" => tags.active = true,
                 "crit" => tags.crit = true,
                 "milestone" => tags.milestone = true,
+                "vert" => tags.vert = true,
                 _ => break,
             }
             items.remove(0);
@@ -663,14 +669,15 @@ impl Reader {
         let (id, start, end) = match items.as_slice() {
             [end] => (None, None, *end),
             [start, end] => (None, Some(*start), *end),
-            [id, start, end] => (Some(*id), Some(*start), *end),
+            [id, start, end] => (Some(*id).filter(|id| !id.is_empty()), Some(*start), *end),
             _ => {
                 return Err(format!(
                     "Line {number}: a task's metadata is tags, then [id,] [start,] end"
                 ));
             }
         };
-        if end.is_empty() || start.is_some_and(str::is_empty) || id.is_some_and(str::is_empty) {
+        // As in Mermaid, a task whose end is left empty ends at its start.
+        if start.map_or(end.is_empty(), str::is_empty) {
             return Err(format!(
                 "Line {number}: a task's metadata has an empty item"
             ));
@@ -693,22 +700,22 @@ fn resolve(reader: &Reader) -> Result<Vec<(i64, i64, i64)>> {
     let (format_line, format) = (&reader.date_format.0, reader.date_format.1.as_str());
     let Some(dated) = names_date(format) else {
         return Err(format!(
-            "Line {format_line}: dateFormat is X, x or made of YYYY or YY, MM, DD, HH, mm, ss and SSS, with a year before any month and a month before any day"
+            "Line {format_line}: dateFormat is X, x or made of YYYY or YY, MMMM, MMM, MM or M, DD or D, HH or H, mm or m, ss or s and SSS, each once, with a year if it has a month and a month if it has a day"
         ));
     };
-    if let (false, Some((number, _))) = (dated, reader.excludes.first()) {
+    if let (false, true, Some((number, _))) = (dated, format.len() > 1, reader.excludes.first()) {
         return Err(format!(
             "Line {number}: excludes needs a dateFormat with a year"
         ));
     }
-    let day_of = |number: usize, token: &str| {
-        parse_date("YYYY-MM-DD", token)
-            .map(|at| at / DAY)
-            .ok_or_else(|| format!("Line {number}: '{token}' is not a YYYY-MM-DD date"))
+    // As in Mermaid, a word that is no date stands for no day.
+    let day_of = |token: &str| {
+        let date = parse_date(format, token).or_else(|| parse_date("YYYY-MM-DD", token));
+        date.map(|at| at.div_euclid(DAY))
     };
     let mut excluded_days = HashSet::new();
     let mut excluded_weekdays = HashSet::new();
-    for (number, token) in &reader.excludes {
+    for (_, token) in &reader.excludes {
         let lower = token.to_ascii_lowercase();
         if lower == "weekends" {
             excluded_weekdays.extend(if reader.friday_weekend {
@@ -719,14 +726,14 @@ fn resolve(reader: &Reader) -> Result<Vec<(i64, i64, i64)>> {
         } else if let Some(weekday) = WEEKDAYS.iter().position(|w| *w == lower) {
             excluded_weekdays.insert(weekday as i64);
         } else {
-            excluded_days.insert(day_of(*number, token)?);
+            excluded_days.extend(day_of(token));
         }
     }
     let included: HashSet<i64> = reader
         .includes
         .iter()
-        .map(|(number, token)| day_of(*number, token))
-        .collect::<Result<_>>()?;
+        .filter_map(|(_, token)| day_of(token))
+        .collect();
     let excluded = |at: i64| {
         let day = at.div_euclid(DAY);
         !included.contains(&day)
@@ -734,13 +741,16 @@ fn resolve(reader: &Reader) -> Result<Vec<(i64, i64, i64)>> {
                 || excluded_weekdays.contains(&(day + 4).rem_euclid(7)))
     };
     let mut ids = HashMap::new();
+    // As in Mermaid, an id used twice names its last task.
     for (index, task) in reader.tasks.iter().enumerate() {
-        if let Some(id) = &task.id
-            && ids.insert(id.as_str(), index).is_some()
-        {
-            return Err(format!("Line {}: task id '{id}' is used twice", task.line));
+        if let Some(id) = &task.id {
+            ids.insert(id.as_str(), index);
         }
     }
+    let before = |index: usize| {
+        let id = reader.tasks[index].id.as_deref();
+        id.and_then(|id| ids.get(id)).copied().unwrap_or(index)
+    };
     let lookup = |task: &Task, id: &str| {
         ids.get(id)
             .copied()
@@ -779,6 +789,7 @@ fn resolve(reader: &Reader) -> Result<Vec<(i64, i64, i64)>> {
     let finish = |task: &Task, start: i64, until: Option<i64>| -> Result<(i64, i64)> {
         let end = match (until, parse_length(&task.end)) {
             (Some(end), _) => end,
+            (None, None) if task.end.is_empty() => return Ok((start, start)),
             (None, Some(Length::Fixed(length))) => start + length,
             (None, Some(Length::Months(months))) => add_months(start, months),
             // With no dateFormat line Mermaid reads no end date, so the task ends at its start.
@@ -805,7 +816,13 @@ fn resolve(reader: &Reader) -> Result<Vec<(i64, i64, i64)>> {
         }
         Ok((end, drawn))
     };
-    let links = Links { after, until };
+    let links = Links {
+        previous: (0..reader.tasks.len().saturating_sub(1))
+            .map(before)
+            .collect(),
+        after,
+        until,
+    };
     let mut walk = Walk {
         times: vec![None; reader.tasks.len()],
         visiting: vec![false; reader.tasks.len()],
@@ -829,6 +846,8 @@ fn written_iso(text: &str) -> bool {
 
 /// Each task's `after` and `until` tasks, by index.
 struct Links {
+    /// For each task but the first, the one it follows when it has no start.
+    previous: Vec<usize>,
     after: Vec<Option<Vec<usize>>>,
     until: Vec<Option<Vec<usize>>>,
 }
@@ -870,7 +889,7 @@ fn visit(
                 task.line
             ));
         }
-        (None, _) => times_of(index - 1)?.1,
+        (None, _) => times_of(links.previous[index - 1])?.1,
         (Some(_), Some(list)) => {
             let mut latest = None;
             for &other in list {

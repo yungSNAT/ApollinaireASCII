@@ -6,7 +6,7 @@
 
 use std::collections::HashMap;
 
-use super::clean_quoted;
+use super::{clean_quoted, number_text};
 use crate::{Frame, Result};
 
 const DEFAULT_WIDTH: usize = 80;
@@ -51,6 +51,13 @@ struct Curve {
     values: Vec<Option<f64>>,
 }
 
+/// A curve as written: its axes may come after it.
+struct Written {
+    number: usize,
+    label: String,
+    values: String,
+}
+
 struct PendingCurve {
     start_line: usize,
     buf: String,
@@ -63,6 +70,7 @@ struct Reader {
     title: Option<String>,
     axis_ids: HashMap<String, usize>,
     axes: Vec<String>,
+    written: Vec<Written>,
     curves: Vec<Curve>,
     show_legend: bool,
     ticks: usize,
@@ -116,11 +124,6 @@ impl Reader {
     }
 
     fn parse_axes(&mut self, number: usize, rest: &str) -> Result<()> {
-        if !self.curves.is_empty() {
-            return Err(format!(
-                "Line {number}: define all radar axes before curves"
-            ));
-        }
         let max_axes = crate::MAX_HEIGHT;
         for item in split_top_level(rest) {
             let (id, label) = parse_id_label(number, item, "axis")?;
@@ -138,9 +141,6 @@ impl Reader {
     }
 
     fn parse_curves(&mut self, number: usize, rest: &str) -> Result<()> {
-        if self.axes.is_empty() {
-            return Err(format!("Line {number}: define radar axes before curves"));
-        }
         let max_curves = crate::MAX_HEIGHT;
         for item in split_top_level(rest) {
             let Some((head, tail)) = split_unquoted(item, '{') else {
@@ -149,12 +149,15 @@ impl Reader {
             let Some(body) = tail.trim_end().strip_suffix('}') else {
                 return Err(format!("Line {number}: unclosed `{{` in radar curve"));
             };
-            if self.curves.len() == max_curves {
+            if self.written.len() == max_curves {
                 return Err(format!("Line {number}: at most {max_curves} radar curves"));
             }
             let (_, label) = parse_id_label(number, head, "curve")?;
-            let values = parse_curve_values(number, body, &self.axis_ids)?;
-            self.curves.push(Curve { label, values });
+            self.written.push(Written {
+                number,
+                label,
+                values: body.to_owned(),
+            });
         }
         Ok(())
     }
@@ -189,19 +192,28 @@ impl Reader {
         Ok(())
     }
 
-    fn finish(self, max_width: Option<usize>) -> Result<Frame> {
+    fn finish(mut self, max_width: Option<usize>) -> Result<Frame> {
         if let Some(pending) = self.pending_curve {
             let line = pending.start_line;
             return Err(format!("Line {line}: unclosed `{{` in radar curve"));
         }
-        if self.curves.is_empty() {
-            return Err("A radar chart needs at least one axis and one curve".into());
+        if self.axes.is_empty() {
+            return Err("A radar chart needs at least one axis".into());
+        }
+        for curve in std::mem::take(&mut self.written) {
+            self.curves.push(Curve {
+                values: parse_curve_values(curve.number, &curve.values, &self.axis_ids)?,
+                label: curve.label,
+            });
         }
         let mut data_min = f64::INFINITY;
         let mut data_max = f64::NEG_INFINITY;
         for v in self.curves.iter().flat_map(|c| c.values.iter().flatten()) {
             data_min = data_min.min(*v);
             data_max = data_max.max(*v);
+        }
+        if self.curves.is_empty() {
+            (data_min, data_max) = (0.0, 1.0);
         }
         let lo = self.min.unwrap_or(data_min.min(0.0));
         let mut hi = self.max.unwrap_or(data_max);
@@ -325,14 +337,20 @@ fn parse_curve_values(
     }
     let axis_count = axis_ids.len();
     let mut values = vec![None; axis_count];
-    if entries.iter().any(|e| split_unquoted(e, ':').is_some()) {
+    // An axis and its value, with a : between them or not.
+    let keyed = |entry: &&str| {
+        let named = !entry.starts_with(|c: char| c.is_ascii_digit() || "+-.".contains(c));
+        split_unquoted(entry, ':').is_some() || (named && entry.contains([' ', '\t']))
+    };
+    if entries.iter().any(keyed) {
         if entries.len() > axis_count {
             return Err(format!(
                 "Line {number}: too many radar curve values for {axis_count} axes"
             ));
         }
         for entry in entries {
-            let Some((k, v)) = split_unquoted(entry, ':') else {
+            let pair = split_unquoted(entry, ':').or_else(|| entry.rsplit_once([' ', '\t']));
+            let Some((k, v)) = pair else {
                 return Err(format!(
                     "Line {number}: cannot mix keyed and positional radar values"
                 ));
@@ -359,11 +377,6 @@ fn parse_curve_values(
     Ok(values)
 }
 
-fn format_num(v: f64) -> String {
-    let s = format!("{v:.1}");
-    s.strip_suffix(".0").unwrap_or(&s).to_owned()
-}
-
 #[derive(Clone, Copy)]
 struct AxisLayout {
     lo: f64,
@@ -388,7 +401,7 @@ fn build_axis_ruler(reader: &Reader, ai: usize, layout: AxisLayout) -> (String, 
             let col = (norm * last_col as f64).round() as usize;
             track[col] = if occupied[col] { b'*' } else { marker };
             occupied[col] = true;
-            vals.push(format!("{}={}", marker as char, format_num(v)));
+            vals.push(format!("{}={}", marker as char, number_text(v)));
         }
     }
     (String::from_utf8(track).unwrap_or_default(), vals)
@@ -439,8 +452,8 @@ fn draw(reader: &Reader, lo: f64, hi: f64, span: f64, max_width: Option<usize>) 
     }
     let range = format!(
         "Range: {}..{} ({}, {} ticks)",
-        format_num(lo),
-        format_num(hi),
+        number_text(lo),
+        number_text(hi),
         reader.graticule,
         reader.ticks
     );
