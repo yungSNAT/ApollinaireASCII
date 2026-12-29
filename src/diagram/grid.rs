@@ -9,6 +9,8 @@ use crate::{Canvas, Frame, MAX_HEIGHT, MAX_WIDTH, Result, dimensions};
 use std::cmp::Reverse;
 
 mod draw;
+#[cfg(test)]
+mod endpoint_tests;
 mod route;
 mod scan;
 mod spec;
@@ -240,6 +242,7 @@ impl GridScene {
                 hull: ctx.hull,
                 cells: &cells,
                 crossing_cost,
+                own_endpoints: [start_pt, end_pt],
             };
             let points = route_edge(&env, edge, (from_side, to_side), start_pt, end_pt);
             for pair in points.windows(2) {
@@ -429,7 +432,13 @@ impl GridScene {
             .collect();
         let ports = distribute_ports(&self.boxes, &self.edges, &sides);
         let box_index = BoxIndex::new(&self.boxes, hull);
-        let cells = CellGrid::new(&self.boxes, hull);
+        let mut cells = CellGrid::new(&self.boxes, hull);
+        for (&(from_side, to_side), &(from_border, to_border)) in sides.iter().zip(&ports) {
+            let from_step = from_side.step();
+            let to_step = to_side.step();
+            cells.add_endpoint((from_border.0 + from_step.0, from_border.1 + from_step.1));
+            cells.add_endpoint((to_border.0 + to_step.0, to_border.1 + to_step.1));
+        }
         let ctx = SceneRouteCtx {
             box_min_x,
             box_min_y,

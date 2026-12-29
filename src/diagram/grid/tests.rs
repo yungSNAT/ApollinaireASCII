@@ -49,6 +49,7 @@ fn route_edge_place_label_and_draw_edges_handle_degenerate_and_occupied_endpoint
         hull,
         cells: &cells,
         crossing_cost: 600,
+        own_endpoints: [(5, 1), (5, 1)],
     };
     let pts = route_edge(&env, &edge, (Side::Right, Side::Left), (5, 1), (5, 1));
     assert_eq!(pts, vec![(5, 1), (5, 1)]);
@@ -127,6 +128,7 @@ fn segment_cost_handles_untitled_container_and_wide_unobstructed_direct_edge() {
         hull,
         cells: &cells,
         crossing_cost: 600,
+        own_endpoints: [(8, 3), (549, 3)],
     };
     assert_eq!(segment_cost(&env, &edge, (19, 4), (549, 4)), 532);
     for edge in &container_edges {
@@ -479,6 +481,7 @@ fn route_edge_trims_excess_hanan_coordinates_cleanly() {
         hull,
         cells: &cells,
         crossing_cost: 600,
+        own_endpoints: [(5, 1), (379, 1)],
     };
     let edge = edge(0, 1, (None, None), &[]);
     let pts = route_edge(&env, &edge, (Side::Right, Side::Left), (5, 1), (379, 1));

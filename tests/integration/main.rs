@@ -29,6 +29,7 @@ mod layers;
 mod lettering;
 mod mermaid_architecture;
 mod mermaid_block;
+mod mermaid_block_routes;
 mod mermaid_characters;
 mod mermaid_charts;
 mod mermaid_charts_edges;

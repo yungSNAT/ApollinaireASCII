@@ -7,8 +7,9 @@ use super::{BoxItem, CellGrid, EndMark, Rect, Stroke};
 use crate::{Canvas, Result};
 use std::cmp::Reverse;
 
-/// Cells of boxes, of other labels, of other links and of its own link that a label covers.
-type LabelScore = (usize, usize, usize, usize);
+/// Cells of boxes, of other labels, of edge endpoints, of other links and of its own link
+/// that a label covers.
+type LabelScore = (usize, usize, usize, usize, usize);
 type SegCand = (usize, (i32, i32), (i32, i32));
 
 pub(super) struct LabelEnv<'a> {
@@ -60,6 +61,7 @@ fn label_score(cand: Rect, inline_row: Option<i32>, env: &LabelEnv<'_>) -> Label
             }
         }
     }
+    let mut endpoint_hits = 0usize;
     let mut wire_hits = 0usize;
     let mut inline_hits = 0usize;
     for (y, cells) in env
@@ -67,6 +69,7 @@ fn label_score(cand: Rect, inline_row: Option<i32>, env: &LabelEnv<'_>) -> Label
         .cells((cand.x, cand.y), (cand.right(), cand.bottom()))
     {
         for cell in cells {
+            endpoint_hits += cell.endpoints as usize;
             if inline_row == Some(y) {
                 inline_hits += cell.across as usize;
             } else {
@@ -88,7 +91,7 @@ fn label_score(cand: Rect, inline_row: Option<i32>, env: &LabelEnv<'_>) -> Label
             label_hits += ox * oy;
         }
     }
-    (box_hits, label_hits, wire_hits, inline_hits)
+    (box_hits, label_hits, endpoint_hits, wire_hits, inline_hits)
 }
 
 /// Where a label goes, and whether it is clear of every box and label there.
@@ -152,14 +155,14 @@ pub(super) fn place_label(
             let score = label_score(cand, inline, env);
             if best.is_none_or(|(prev, _)| score < prev) {
                 best = Some((score, (cx, cy)));
-                if score == (0, 0, 0, 0) {
+                if score == (0, 0, 0, 0, 0) {
                     return Some(((cx, cy, label_w), true));
                 }
             }
         }
     }
     let clear = |score: LabelScore| (score.0, score.1) == (0, 0);
-    if best.is_some_and(|(score, _)| !clear(score)) {
+    if best.is_some_and(|(score, _)| !clear(score) || score.2 > 0) {
         // Beside the middle of no part of the link: try along each part.
         let along = segs.iter().flat_map(|&(_, a, b)| {
             let (x, y) = (a.0.min(b.0), a.1.min(b.1));
