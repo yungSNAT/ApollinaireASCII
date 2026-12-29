@@ -5,11 +5,11 @@
 
 use super::characters;
 use super::graph::{
-    BoxNode, Edge, EndMark, Flow, Graph, Group, Groups, MAX_DEPTH, MAX_LINKS, MAX_NODES,
+    BoxNode, Edge, EndMark, Flow, Graph, Groups, MAX_DEPTH, MAX_LINKS, MAX_NODES, Nesting,
     direction_statement, layout_grouped, parse_direction,
 };
 use crate::{Frame, MAX_INPUT_BYTES, Result};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 
 /// Lay out a Mermaid flowchart as boxes and arrows in printable ASCII.
 ///
@@ -273,10 +273,8 @@ struct Parser {
     links: Vec<Edge>,
     /// The links from a node to itself: the node, the text and the line.
     loops: Vec<(usize, String, usize)>,
-    /// Subgraphs read to their `end`, by the node each stands for, with their titles.
-    groups: BTreeMap<usize, (Group, Vec<String>)>,
-    /// The subgraph each node is directly inside, for nodes in one.
-    homes: HashMap<usize, usize>,
+    /// Subgraphs read to their `end`.
+    groups: Nesting,
     /// Subgraphs not yet ended, the outermost first.
     open: Vec<Open>,
     ended: usize,
@@ -345,16 +343,7 @@ impl Reader {
         let mut graph = Graph {
             kind: "flowchart",
             flow,
-            nodes: self
-                .parser
-                .labels
-                .into_iter()
-                .map(|lines| BoxNode {
-                    sections: vec![lines],
-                    self_loop: None,
-                    body: Vec::new(),
-                })
-                .collect(),
+            nodes: self.parser.labels.into_iter().map(BoxNode::new).collect(),
             links: self.parser.links,
         };
         for (node, text, line) in self.parser.loops {
@@ -505,8 +494,7 @@ impl Parser {
         });
         Ok(())
     }
-    /// Close the last open subgraph. As in Mermaid, a node belongs to the first to end that names
-    /// it, and one whose id has been used adds its nodes to that one.
+    /// Close the last open subgraph.
     fn end(&mut self, c: &Cursor) -> Result<()> {
         let open = self
             .open
@@ -515,24 +503,7 @@ impl Parser {
         let id = open.id.unwrap_or_else(|| format!("subGraph{}", self.ended));
         self.ended += 1;
         let group = self.named(id)?;
-        let mut members = open.named;
-        members.retain(|node| {
-            let free = *node != group && !self.homes.contains_key(node);
-            if free {
-                self.homes.insert(*node, group);
-            }
-            free
-        });
-        let flow = open.flow;
-        self.groups
-            .entry(group)
-            .or_insert_with(|| {
-                let members = Vec::new();
-                (Group { flow, members }, open.title)
-            })
-            .0
-            .members
-            .extend(members);
+        self.groups.close(group, open.title, open.flow, open.named);
         if let Some(outer) = self.open.last_mut() {
             outer.named.push(group);
         }
@@ -543,28 +514,8 @@ impl Parser {
         if let Some(open) = self.open.last() {
             return Err(format!("Line {}: the subgraph has no end", open.line));
         }
-        let mut groups = Groups::new();
-        for &node in self.groups.keys() {
-            // Naming a subgraph inside another nests it, wherever it is written.
-            let mut nest = vec![node];
-            while let Some(outer) = self.homes.get(&nest[nest.len() - 1]) {
-                if nest.contains(outer) {
-                    let title = self.groups[outer].1.join(" ");
-                    return Err(format!("The subgraph {title} is inside itself"));
-                }
-                if nest.len() == MAX_DEPTH {
-                    return Err(format!("Subgraphs nest at most {MAX_DEPTH} deep"));
-                }
-                nest.push(*outer);
-            }
-        }
-        for (node, (group, title)) in std::mem::take(&mut self.groups) {
-            self.labels[node] = title;
-            if !group.members.is_empty() {
-                groups.insert(node, group);
-            }
-        }
-        Ok(groups)
+        let labels = &mut self.labels;
+        std::mem::take(&mut self.groups).finish(|node, title| labels[node] = title)
     }
     fn chain(&mut self, c: &mut Cursor) -> Result<()> {
         let mut sources = self.group(c)?;
