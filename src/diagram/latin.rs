@@ -321,7 +321,6 @@ mod tests {
 
     #[test]
     fn letters_are_spelt() {
-        let mut wrong = Vec::new();
         for (text, latin) in [
             // Cyrillic: a capital in a word of capitals, and letters of other languages.
             ("Проверка данных", "Proverka dannykh"),
@@ -386,6 +385,7 @@ mod tests {
                 "seollal damnyeok baengnyeong myeonni amnal",
             ),
             ("놓고 좋다 놓지 좋습니다", "noko jota nochi joseumnida"),
+            ("못하다 깨끗히", "mothada kkaekkeuthi"),
             ("많다 않고 잃지 않소 놓는", "manta anko ilchi anso nonneun"),
             ("있다 닭도 놓아", "itda dakdo noa"),
             ("읽기 읽고 밝히다 넓히다", "ilgi ilgo balkida neolpida"),
@@ -416,7 +416,10 @@ mod tests {
             ("ニェ キェ チェ ジェ ヒェ", "nye kye che je hye"),
             ("もぅ おぃ でしょぅ すごぃ", "mou oi deshou sugoi"),
             ("トゥ どぅ とぃ ディ でぅ てぇ", "tu du toi di deu tee"),
-            ("いぅ ウォ ツァ ぁ aィ aャ ンゃ", "iu wo tsa a ai aya nya"),
+            (
+                "いぅ ウォ ツァ ぁ aィ aャ ンゃ uァ",
+                "iu wo tsa a ai aya nya ua",
+            ),
             ("ノード・エッジ、「はい」。", "noodo ejji,\"hai\"."),
             ("Ａ１？（ア）『ア』", "A1?(a)\"a\""),
             (
@@ -443,11 +446,8 @@ mod tests {
             ("まみむめもやゆよらりるれろ", "mamimumemoyayuyorarirurero"),
             ("わゐゑをん ゎ ヵ ヶ", "waieon wa ka ke"),
         ] {
-            if ascii(text).as_deref() != Some(latin) {
-                wrong.push((text, ascii(text), latin));
-            }
+            assert_eq!(ascii(text).as_deref(), Some(latin), "{text}");
         }
-        assert!(wrong.is_empty(), "{wrong:#?}");
     }
 
     #[test]

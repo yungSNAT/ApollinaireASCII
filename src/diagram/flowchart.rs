@@ -1214,9 +1214,10 @@ fn markdown(start: Spot, text: &str) -> Result<String> {
     let text = text
         .filter(|text| !text.is_empty() && !text.contains('`'))
         .ok_or_else(|| start.error("a Markdown string is text between 2 backticks"))?;
-    let last = text.rfind('>');
+    // Every tag ends at a `>`.
+    let tags = &text[..text.rfind('>').map_or(0, |end| end + 1)];
     let tag = |(at, _): (usize, &str)| {
-        let text = &text[at + 1..];
+        let text = &tags[at + 1..];
         let tag = text.strip_prefix('/').unwrap_or(text);
         let end = tag.find(|c: char| !c.is_ascii_alphabetic());
         let (name, rest) = tag.split_at(end.unwrap_or(0));
@@ -1224,7 +1225,7 @@ fn markdown(start: Spot, text: &str) -> Result<String> {
         let (inner, end) = rest.split_at(end);
         // A quoted value of a link may hold any of these.
         let link = name.eq_ignore_ascii_case("a") && rest.starts_with([' ', '\t']);
-        let closed = end.starts_with('>') || link && last > Some(at);
+        let closed = end.starts_with('>') || link;
         let breaks = name.eq_ignore_ascii_case("br") && matches!(inner.trim_start(), "" | "/");
         closed
             && (inner.starts_with(char::is_whitespace) || matches!(inner, "" | "/"))
@@ -1234,7 +1235,7 @@ fn markdown(start: Spot, text: &str) -> Result<String> {
     let link = text
         .split_once('[')
         .is_some_and(|(_, text)| text.contains("]("));
-    if link || text.match_indices('<').any(tag) {
+    if link || tags.match_indices('<').any(tag) {
         return Err(
             start.error("a Markdown string is read only without ]( and any HTML tag but <br>")
         );
@@ -1315,7 +1316,7 @@ fn read_text(
             .strip_prefix('"')
             .and_then(|text| text.strip_suffix('"'));
         match within {
-            Some(within) if !quotes => within.to_string(),
+            Some(within) => within.to_string(),
             _ => plain,
         }
     };
