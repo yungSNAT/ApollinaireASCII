@@ -228,11 +228,11 @@ The first statement of the text picks any other diagram:
 - `eventmodeling` draws left-to-right Event Modeling time frames (`tf`/`timeframe`, `rf`/`resetframe`), namespace swimlanes, inline or `data` blocks and `->>` relations.
 - `swimlane-beta` or `swimlane` reads what a flowchart reads and draws each `subgraph` as a lane, with arrows between lanes.
 - `agentflow` or `agentflow-beta` draws typed agent, task, tool, decision, reference and connector boxes across nested `flow`/`global` containers with `@{ ... }` metadata.
-- `quadrantChart` draws a 2 by 2 plot with its quadrant names and axis ends, a letter at each point and a legend of the points and their coordinates.
+- `quadrantChart` draws a 2 by 2 plot with the name of each quadrant inside it, its axis ends, a letter at each point and a legend of the points and their coordinates.
 - `xychart-beta` or `xychart` draws `bar` and `line` series, each with its own mark and named in a key, 1 row for each value of the x axis, with the values beside it; an axis takes a title, a range or a list of names.
 - `kanban` draws each column with its cards, side by side where they fit; a card shows the `label`, `ticket`, `assigned` and `priority` in its `@{ }`.
 - `treemap-beta` or `treemap` draws nested sections and leaves (`"Label": value`), each with its value, its share of the whole and a bar.
-- `packet-beta` or `packet` draws fields by bit range (`0-15: "Source port"`), single bit or width (`+8: "Flags"`) in rows of 32 bits.
+- `packet-beta` or `packet` draws fields by bit range (`0-15: "Source port"`), single bit or width (`+8: "Flags"`) in rows of 32 bits, with the number of its first and last bit above each field. A field too narrow for its numbers or its label is also listed below. The `packet` settings `bitsPerRow`, `showBits` and `bitOrder` are read.
 - `treeView-beta` or `treeView` draws indented names, or lines drawn as `tree` prints them, as a tree, with the text after `##` beside a name.
 - `zenuml` draws participants, groups, `->` and `method()` messages, `new`, `return`, comments, notes over participants (`ref`), dividers (`== text ==`) and `if`, `while`, `opt`, `par`, `critical`, `section`, `try` and other blocks, each framed.
 - The 4 railroad notations have their own table below.

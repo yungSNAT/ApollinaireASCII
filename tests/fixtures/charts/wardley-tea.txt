@@ -1,5 +1,5 @@
 Tea shop                                          
-^ Visible                                         
+^ Visibility                                      
 +------------------------------------------------+
 |            :           :           :           |
 |         J  :           :     A     :           |
@@ -15,7 +15,8 @@ Tea shop
 |            :           :        D  :           |
 |            :           :           :           |
 +------------------------------------------------+
-  Genesis | Custom | Product | Commodity ->       
+  Genesis     Custom      Product     Commodity   
+Evolution ->                                      
 A: Public [anchor] (0.95, 0.63)                   
 B: Cup of tea (0.79, 0.61)                        
 C: Kettle (inertia) (0.43, 0.35) -> 0.62          

@@ -324,27 +324,9 @@ impl Reader {
     /// Read `mainBranchName` from the `gitGraph` object of a `%%{init: ...}%%` directive, before
     /// the first commit.
     fn settings(&mut self, number: usize, text: &str) -> Result<()> {
-        let object = text.split("gitGraph").skip(1).find_map(|after| {
-            let value = after
-                .trim_start_matches(['\'', '"', ' '])
-                .strip_prefix(':')?;
-            value.trim_start().strip_prefix('{')
-        });
-        let object = object.unwrap_or_default();
-        let mut depth = 0;
-        let end = object.find(|c| {
-            depth += i32::from(c == '{') - i32::from(c == '}');
-            depth < 0
-        });
-        let object = &object[..end.unwrap_or(object.len())];
-        let Some((_, after)) = object.split_once("mainBranchName") else {
+        let Some(name) = directive_value(text, "gitGraph", "mainBranchName") else {
             return Ok(());
         };
-        let after = after.trim_start_matches(['\'', '"', ' ', ':']);
-        let name: String = after
-            .chars()
-            .take_while(|c| !matches!(c, '\'' | '"' | ',' | '}'))
-            .collect();
         // Mermaid decodes no entity code in a directive, so the name is drawn as written.
         let name = name.trim().replace('\t', " ");
         if name.is_empty() || self.started {
@@ -631,6 +613,24 @@ impl Reader {
         };
         self.push(number, None, commit)
     }
+}
+
+/// What `key` is set to in a `section` object of a `%%{init: ...}%%` directive.
+pub(super) fn directive_value<'a>(text: &'a str, section: &str, key: &str) -> Option<&'a str> {
+    text.split(section).skip(1).find_map(|after| {
+        let value = after
+            .trim_start_matches(['\'', '"', ' '])
+            .strip_prefix(':')?;
+        let object = value.trim_start().strip_prefix('{')?;
+        let mut depth = 0;
+        let end = object.find(|c| {
+            depth += i32::from(c == '{') - i32::from(c == '}');
+            depth < 0
+        });
+        let (_, after) = object[..end.unwrap_or(object.len())].split_once(key)?;
+        let value = after.trim_start_matches(['\'', '"', ' ', ':']);
+        value.split(['\'', '"', ',', '}']).next()
+    })
 }
 
 #[cfg(test)]

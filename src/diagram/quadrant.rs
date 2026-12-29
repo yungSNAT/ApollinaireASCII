@@ -197,10 +197,43 @@ fn build_quadrant_grid(points: &[Point], inner_w: usize) -> Result<Plot> {
     Ok((grid, legend))
 }
 
+/// Writes `name` across the top of quadrant `at`, on the first lines clear of points; Mermaid
+/// numbers the quadrants from the top right, anticlockwise.
+fn write_name(grid: &mut [Vec<char>], at: usize, name: &str) -> bool {
+    let (mid_x, mid_y) = (grid[0].len() / 2, PLOT_H / 2);
+    let columns = if matches!(at, 0 | 3) {
+        mid_x + 1..grid[0].len()
+    } else {
+        0..mid_x
+    };
+    let rows = if at < 2 { 0..mid_y } else { mid_y + 1..PLOT_H };
+    let words = super::graph::wrap_lines(name, columns.len());
+    let clear = |row: &Vec<char>| row[columns.clone()].iter().all(|&cell| cell == ' ');
+    let Some(top) = grid[rows.clone()]
+        .windows(words.len())
+        .position(|lines| lines.iter().all(clear))
+    else {
+        return false;
+    };
+    for (row, text) in grid[rows.start + top..].iter_mut().zip(&words) {
+        let left = columns.start + (columns.len() - text.len()) / 2;
+        for (cell, ch) in row[left..].iter_mut().zip(text.chars()) {
+            *cell = ch;
+        }
+    }
+    true
+}
+
 fn draw(r: &Reader, max_width: Option<usize>) -> Result<Frame> {
     let cap = super::check_min_width(max_width, 5, "quadrant chart")?;
     let inner_w = DEFAULT_PLOT_W.min(cap) - 2;
-    let (grid, legend) = build_quadrant_grid(&r.points, inner_w)?;
+    let (mut grid, mut legend) = build_quadrant_grid(&r.points, inner_w)?;
+    for (at, name) in r.quadrants.iter().enumerate() {
+        let name = name.as_deref().unwrap_or_default();
+        if !write_name(&mut grid, at, name) {
+            legend.push(format!("Quadrant {}: {name}", at + 1));
+        }
+    }
 
     let mut lines = Vec::new();
     if let Some(title) = &r.title {
@@ -209,18 +242,12 @@ fn draw(r: &Reader, max_width: Option<usize>) -> Result<Frame> {
     if let Some(yh) = &r.y_high {
         super::push_wrapped(&mut lines, &format!("^ {yh}"), cap);
     }
-    let q2 = r.quadrants[1].as_deref().unwrap_or("Q2");
-    let q1 = r.quadrants[0].as_deref().unwrap_or("Q1");
-    super::push_wrapped(&mut lines, &format!("  {q2} | {q1}"), cap);
     lines.push(format!("+{}+", "-".repeat(inner_w)));
     for row in &grid {
         let s: String = row.iter().collect();
         lines.push(format!("|{s}|"));
     }
     lines.push(format!("+{}+", "-".repeat(inner_w)));
-    let q3 = r.quadrants[2].as_deref().unwrap_or("Q3");
-    let q4 = r.quadrants[3].as_deref().unwrap_or("Q4");
-    super::push_wrapped(&mut lines, &format!("  {q3} | {q4}"), cap);
     if let Some(yl) = &r.y_low {
         super::push_wrapped(&mut lines, &format!("v {yl}"), cap);
     }
