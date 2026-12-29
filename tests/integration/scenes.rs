@@ -255,3 +255,43 @@ fn a_panel_centres_its_title_above_a_rule_in_each_style() {
         assert!(art.panel(BorderStyle::Plain, &title).is_err(), "{length}");
     }
 }
+
+#[test]
+fn the_donut_keeps_its_shape_in_a_narrow_drawing() {
+    let turned = |width, height| {
+        let options = SceneOptions {
+            width,
+            height,
+            frames: 40,
+            fps: 10,
+            ..SceneOptions::default()
+        };
+        let text = animation::generate("donut", &options).unwrap().frames()[10]
+            .frame
+            .text();
+        let rows: Vec<&str> = text.lines().map(str::trim_end).collect();
+        rows.join("\n").trim_matches('\n').to_owned()
+    };
+    assert_eq!(
+        turned(20, 16),
+        [
+            "           *",
+            "       $$$!;!$$",
+            "      !#$!=*$$$",
+            "      ==**#####",
+            "       ;!****:",
+        ]
+        .join("\n")
+    );
+    assert_eq!(
+        turned(24, 30),
+        [
+            "           ####$",
+            "        !$$#*!;#$$",
+            "       :#$#*~!#$$$",
+            "       :!*#######*",
+            "        =!**###*=",
+        ]
+        .join("\n")
+    );
+}

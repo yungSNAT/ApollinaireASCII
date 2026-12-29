@@ -93,12 +93,14 @@ impl Rect {
     }
 }
 
+#[derive(Clone)]
 pub(super) struct BoxItem {
     pub(super) rect: Rect,
     pub(super) lines: Vec<String>,
     pub(super) container: bool,
 }
 
+#[derive(Clone)]
 pub(super) struct GridEdge {
     pub(super) from: usize,
     pub(super) to: usize,
@@ -110,6 +112,7 @@ pub(super) struct GridEdge {
     pub(super) label: Vec<String>,
 }
 
+#[derive(Clone)]
 pub(super) struct GridScene {
     pub(super) title: Vec<String>,
     pub(super) boxes: Vec<BoxItem>,
@@ -117,6 +120,8 @@ pub(super) struct GridScene {
 }
 
 enum FitFail {
+    /// A label covers a box or another label.
+    Crowded,
     TooWide(String),
     TooTall(String),
     Fatal(String),
@@ -126,6 +131,9 @@ impl FitFail {
     fn into_message(self) -> String {
         match self {
             Self::TooWide(msg) | Self::TooTall(msg) | Self::Fatal(msg) => msg,
+            Self::Crowded => {
+                "The labels of the links do not fit between the boxes; use shorter labels".into()
+            }
         }
     }
 }
@@ -146,7 +154,7 @@ pub(super) fn fit_width(
     match build(None)?.render_within(Some(limit)) {
         Ok(frame) => return Ok(frame),
         Err(FitFail::TooTall(err) | FitFail::Fatal(err)) => return Err(err),
-        Err(FitFail::TooWide(_)) => {}
+        Err(FitFail::TooWide(_) | FitFail::Crowded) => {}
     }
     let mut lo = 1usize;
     let mut hi = max_text.max(1).min(limit.max(1));
@@ -164,7 +172,7 @@ pub(super) fn fit_width(
                 lo = mid + 1;
             }
             Err(FitFail::Fatal(err)) => return Err(err),
-            Err(FitFail::TooWide(_)) => {
+            Err(FitFail::TooWide(_) | FitFail::Crowded) => {
                 if mid == 1 {
                     break;
                 }
@@ -253,6 +261,7 @@ impl GridScene {
             });
         }
 
+        let mut crowded = false;
         let mut label_rects: Vec<Rect> = Vec::new();
         for edge in &mut placed {
             let lenv = LabelEnv {
@@ -260,14 +269,16 @@ impl GridScene {
                 cells: &cells,
                 placed: &label_rects,
             };
-            edge.label_pos = place_label(&edge.points, &edge.label, &lenv);
-            if let Some((lx, ly, lw)) = edge.label_pos {
-                label_rects.push(Rect {
-                    x: lx,
-                    y: ly,
-                    w: lw as i32,
+            if let Some(((x, y, width), clear)) = place_label(&edge.points, &edge.label, &lenv) {
+                edge.label_pos = Some((x, y, width));
+                let rect = Rect {
+                    x,
+                    y,
+                    w: width as i32,
                     h: edge.label.len() as i32,
-                });
+                };
+                crowded |= !clear;
+                label_rects.push(rect);
             }
         }
 
@@ -309,10 +320,58 @@ impl GridScene {
             return Err(FitFail::TooWide(String::new()));
         }
         dimensions(width, height).map_err(FitFail::Fatal)?;
+        if crowded {
+            return Err(FitFail::Crowded);
+        }
         Ok((placed, min_x, min_y, width, height))
     }
 
+    /// Add `count` rows at `at`: a box there grows, and one after it moves.
+    fn add_rows(&mut self, at: i32, count: i32) {
+        for BoxItem { rect, .. } in &mut self.boxes {
+            if rect.y >= at {
+                rect.y = rect.y.saturating_add(count);
+            } else if rect.y.saturating_add(rect.h) > at {
+                rect.h = rect.h.saturating_add(count);
+            }
+        }
+    }
+
+    /// Give each box as many rows as links on its left or right, so that each has its own.
+    fn part_links(&mut self) {
+        let mut counts = vec![[0i32; 2]; self.boxes.len()];
+        for edge in &self.edges {
+            let rects = [edge.from, edge.to].map(|at| &self.boxes[at].rect);
+            let sides = auto_sides(rects[0], rects[1], edge);
+            for (at, side) in [(edge.from, sides.0), (edge.to, sides.1)] {
+                match side {
+                    Side::Left => counts[at][0] += 1,
+                    Side::Right => counts[at][1] += 1,
+                    _ => {}
+                }
+            }
+        }
+        for (at, count) in counts.into_iter().enumerate() {
+            let rect = self.boxes[at].rect;
+            if let rows @ 1.. = count[0].max(count[1]).min(MAX_HEIGHT as i32) - (rect.h - 2)
+                && !rect.is_junction()
+                && !self.boxes[at].container
+            {
+                self.add_rows(rect.bottom(), rows);
+            }
+        }
+    }
+
     fn render_within(&self, width_limit: Option<usize>) -> std::result::Result<Frame, FitFail> {
+        let mut parted = self.clone();
+        parted.part_links();
+        // Links share rows where a row for each does not fit.
+        parted
+            .render_once(width_limit)
+            .or_else(|_| self.render_once(width_limit))
+    }
+
+    fn render_once(&self, width_limit: Option<usize>) -> std::result::Result<Frame, FitFail> {
         let (box_min_x, box_min_y, box_max_x, box_max_y) = if self.boxes.is_empty() {
             (0i64, 0i64, -1i64, -1i64)
         } else {

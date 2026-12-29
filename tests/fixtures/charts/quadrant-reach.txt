@@ -1,0 +1,24 @@
+Reach and "effect"                       
+  Look, again | Grow                     
++---------------------------------------+
+|                   |                   |
+|                   |                   |
+|                   |                   |
+|                   |                   |
+|                   |                   |
+|           A       |                   |
+|-------------------+-------------------|
+|                   |                   |
+|                   |                   |
+|                 B |                   |
+|                   |                   |
+|                   |                   |
+|                   |                  C|
++---------------------------------------+
+  Stop | Improve                         
+v Low effect                             
+Low reach ---> High reach                
+A: Campaign A (0.3, 0.6)                 
+B: Campaign: B (0.45, 0.23)              
+C: Campaign C (1, 0)                     
+A: Campaign D (0.3, 0.6)                 

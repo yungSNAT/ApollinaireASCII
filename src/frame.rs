@@ -62,6 +62,9 @@ impl Frame {
         let text = text.strip_suffix('\n').unwrap_or(text);
         let rows: Vec<&str> = text.split('\n').take(MAX_HEIGHT + 1).collect();
         let width = rows.iter().map(|r| r.len()).max().unwrap_or(0);
+        if width == 0 {
+            return Err("The art has no text".into());
+        }
         let count = dimensions(width, rows.len())?;
         let mut cells = Vec::with_capacity(count);
         for row in &rows {

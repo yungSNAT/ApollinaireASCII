@@ -112,8 +112,11 @@ fn rejects_invalid_constructors_and_rules() {
 #[test]
 fn bounds_constructors_before_layout() {
     let exact = ",".repeat(MAX_TOKENS);
-    assert_eq!(tokenize(Dialect::Ir, &exact).unwrap().len(), MAX_TOKENS);
-    assert!(tokenize(Dialect::Ir, &format!("{exact},")).is_err());
+    assert_eq!(
+        tokenize(Dialect::Ir, &exact, &mut 1).unwrap().len(),
+        MAX_TOKENS
+    );
+    assert!(tokenize(Dialect::Ir, &format!("{exact},"), &mut 1).is_err());
 
     let rule = "a = terminal('x');\n";
     let mut src = format!("railroad\n{}", rule.repeat(MAX_RULES));

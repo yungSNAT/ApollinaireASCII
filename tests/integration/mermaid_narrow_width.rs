@@ -359,10 +359,10 @@ fn covers_narrow_wrapping_fallbacks_and_exact_width_boundaries() {
     let xyt = xy.text();
     assert!(xy.width() <= 15);
     assert!(
-        xyt.find("arter").unwrap() < xyt.find("100.0").unwrap(),
+        xyt.find("arter").unwrap() < xyt.find("100").unwrap(),
         "{xyt}"
     );
-    assert_tokens_preserved(&xyt, &["VeryL", "ongQu", "arter", "100.0/200.0"]);
+    assert_tokens_preserved(&xyt, &["VeryL", "ongQu", "arter", "100/200"]);
 
     let rad = mermaid_with_max_width(
         "radar-beta\n  axis ControlsMaturity, B\n  curve Alpha{80, 50}\n  curve Beta{10, 90}",

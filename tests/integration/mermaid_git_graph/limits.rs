@@ -32,6 +32,10 @@ fn git_graph_bounds_inputs_counts_and_total_height() {
         "A Git graph starts with gitGraph"
     );
     assert_eq!(
+        git_graph("%%{init: {\ngitGraph\ncommit").unwrap_err(),
+        "Line 1: unclosed directive `%%{`"
+    );
+    assert_eq!(
         git_graph(&format!("gitGraph\n{}", "commit\n".repeat(257))).unwrap_err(),
         "Line 258: a Git graph has at most 256 commits"
     );

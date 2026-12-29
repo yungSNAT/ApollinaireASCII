@@ -477,12 +477,12 @@ fn diagrams_without_composite_states_draw_as_before() {
 
 #[test]
 fn states_too_wide_with_their_loops_are_refused_before_they_are_drawn() {
-    let states: String = (0..24)
+    let states: String = (0..120)
         .map(|i| format!("s{i} : x\ns{i} --> s{i} : a long loop\n"))
         .collect();
     assert_eq!(
         state_diagram(&format!("stateDiagram-v2\n{states}")).unwrap_err(),
-        "The state diagram needs at least 564 columns; the limit is 512"
+        "The state diagram needs at least 2888 columns; the limit is 512"
     );
 }
 

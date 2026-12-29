@@ -3,7 +3,7 @@
 
 //! Mermaid XY charts (`xychart-beta` / `xychart`) rendered as ASCII bar/line plots.
 
-use super::{clean_quoted, decode};
+use super::{clean_quoted, comma_list, number_text, split_statements, strip_inline_comment};
 use crate::{Frame, MAX_INPUT_BYTES, Result};
 
 const BAR_WIDTH: usize = 30;
@@ -29,14 +29,22 @@ pub(super) fn xychart_fitted(source: &str, max_width: Option<usize>) -> Result<F
     draw(&reader, max_width)
 }
 
-enum SeriesKind {
-    Bar,
-    Line,
-}
+/// The marks of bar series and of line series, in turn.
+const BARS: &[char] = &['#', '=', '%', '&'];
+const LINES: &[char] = &['*', 'o', '+', 'x'];
 
 struct Series {
-    kind: SeriesKind,
-    values: Vec<f64>,
+    line: bool,
+    name: String,
+    /// Each value, and the text beside its point.
+    points: Vec<(f64, String)>,
+}
+
+#[derive(Default)]
+struct Axis {
+    title: String,
+    range: Option<(f64, f64)>,
+    names: Vec<String>,
 }
 
 #[derive(Default)]
@@ -44,10 +52,8 @@ struct Reader {
     started: bool,
     accessibility: super::Accessibility,
     title: Option<String>,
-    x_labels: Vec<String>,
-    y_label: Option<String>,
-    y_min: Option<f64>,
-    y_max: Option<f64>,
+    x: Axis,
+    y: Axis,
     series: Vec<Series>,
 }
 
@@ -76,118 +82,134 @@ impl Reader {
         if line.is_empty() {
             return Ok(());
         }
-        if let Some(rest) = line.strip_prefix("title ") {
-            self.title = Some(clean_quoted(number, rest)?);
+        for statement in split_statements(strip_inline_comment(line)) {
+            self.statement(number, statement.trim())?;
+        }
+        Ok(())
+    }
+
+    fn statement(&mut self, number: usize, line: &str) -> Result<()> {
+        if line.is_empty() {
             return Ok(());
         }
-        if let Some(rest) = line.strip_prefix("x-axis ") {
-            if let Some(start) = rest.find('[')
-                && let Some(end) = rest.rfind(']')
-                && end > start
-            {
-                let mut labels = Vec::new();
-                for part in rest[start + 1..end].split(',') {
-                    let s = clean_quoted(number, part)?;
-                    if s.is_empty() {
-                        return Err(format!("Line {number}: empty label in x-axis"));
-                    }
-                    labels.push(s);
+        let (word, rest) = line.split_once([' ', '\t']).unwrap_or((line, ""));
+        let rest = rest.trim();
+        match word {
+            "title" if !rest.is_empty() => self.title = Some(clean_quoted(number, rest)?),
+            "x-axis" if !rest.is_empty() => self.x = x_axis(number, rest)?,
+            "y-axis" if !rest.is_empty() => {
+                let (title, rest) = split_title(number, rest)?;
+                let range = range(number, "y-axis", rest)?;
+                if range.is_some_and(|(low, high)| low >= high) {
+                    return Err(format!("Line {number}: y-axis min must be less than max"));
                 }
-                self.x_labels = labels;
+                self.y = Axis {
+                    title,
+                    range,
+                    names: Vec::new(),
+                };
             }
-            return Ok(());
+            "bar" | "line" if !rest.is_empty() => {
+                let (name, rest) = split_title(number, rest)?;
+                self.series.push(Series {
+                    line: word == "line",
+                    name,
+                    points: points(number, rest)?,
+                });
+            }
+            _ => {
+                return Err(format!(
+                    "Line {number}: unexpected xychart statement `{line}`"
+                ));
+            }
         }
-        if let Some(rest) = line.strip_prefix("y-axis ") {
-            parse_y_axis(
-                number,
-                rest,
-                &mut self.y_label,
-                &mut self.y_min,
-                &mut self.y_max,
-            )?;
-            return Ok(());
-        }
-        if let Some(rest) = line.strip_prefix("bar ") {
-            let values = parse_num_list(number, rest)?;
-            self.series.push(Series {
-                kind: SeriesKind::Bar,
-                values,
-            });
-            return Ok(());
-        }
-        if let Some(rest) = line.strip_prefix("line ") {
-            let values = parse_num_list(number, rest)?;
-            self.series.push(Series {
-                kind: SeriesKind::Line,
-                values,
-            });
-            return Ok(());
-        }
-        Err(format!(
-            "Line {number}: unexpected xychart statement `{line}`"
-        ))
+        Ok(())
     }
 }
 
-fn parse_y_axis(
-    number: usize,
-    rest: &str,
-    label: &mut Option<String>,
-    y_min: &mut Option<f64>,
-    y_max: &mut Option<f64>,
-) -> Result<()> {
-    let trimmed = rest.trim();
-    let range_part = if let Some(after_q) = trimmed.strip_prefix('"') {
-        if let Some(end_q) = after_q.find('"') {
-            *label = Some(decode(number, &after_q[..end_q])?);
-            after_q[end_q + 1..].trim()
-        } else {
-            return Err(format!("Line {number}: unclosed y-axis label quote"));
-        }
+/// The title an axis or a series starts with, blank when it has none, and the text after it: a
+/// `[` list, or a range such as `0 --> 10`.
+fn split_title(number: usize, text: &str) -> Result<(String, &str)> {
+    if let Some(quoted) = text.strip_prefix('"') {
+        let (title, rest) = quoted
+            .split_once('"')
+            .ok_or_else(|| format!("Line {number}: the title's \" is not closed"))?;
+        return Ok((clean_quoted(number, title)?, rest.trim()));
+    }
+    let at = if let Some(list) = text.find('[') {
+        list
+    } else if let Some((low, _)) = text.split_once("-->") {
+        let low = low.trim_end();
+        low.rfind([' ', '\t']).unwrap_or(0)
     } else {
-        trimmed
+        text.len()
     };
-    if let Some((lo, hi)) = range_part.split_once("-->") {
-        let a: f64 = lo
-            .trim()
-            .parse()
-            .map_err(|_| format!("Line {number}: invalid y-axis minimum"))?;
-        let b: f64 = hi
-            .trim()
-            .parse()
-            .map_err(|_| format!("Line {number}: invalid y-axis maximum"))?;
-        if !a.is_finite() || !b.is_finite() || a >= b {
-            return Err(format!("Line {number}: y-axis min must be less than max"));
-        }
-        *y_min = Some(a);
-        *y_max = Some(b);
-    } else if !range_part.is_empty() && label.is_none() {
-        *label = Some(clean_quoted(number, range_part)?);
-    }
-    Ok(())
+    Ok((clean_quoted(number, &text[..at])?, text[at..].trim()))
 }
 
-fn parse_num_list(number: usize, rest: &str) -> Result<Vec<f64>> {
-    let body = rest
-        .trim()
-        .strip_prefix('[')
-        .and_then(|s| s.strip_suffix(']'))
-        .ok_or_else(|| format!("Line {number}: expected [v1, v2, ...] series"))?;
-    let mut out = Vec::new();
-    for item in body.split(',') {
-        let s = item.trim();
-        if s.is_empty() {
-            return Err(format!("Line {number}: empty entry in numeric series"));
-        }
-        let v: f64 = s
-            .parse()
-            .map_err(|_| format!("Line {number}: invalid numeric value `{s}`"))?;
-        if !v.is_finite() {
-            return Err(format!("Line {number}: non-finite value `{s}`"));
-        }
-        out.push(v);
+/// The ends of a range such as `0 --> 10`, if `text` is not blank.
+fn range(number: usize, axis: &str, text: &str) -> Result<Option<(f64, f64)>> {
+    if text.is_empty() {
+        return Ok(None);
     }
-    Ok(out)
+    let Some((low, high)) = text.split_once("-->") else {
+        return Err(format!(
+            "Line {number}: `{text}` is not the {axis} range `min --> max`"
+        ));
+    };
+    let end = |text: &str, name| {
+        let value: Option<f64> = text.trim().parse().ok();
+        value
+            .filter(|value| value.is_finite())
+            .ok_or_else(|| format!("Line {number}: invalid {axis} {name}"))
+    };
+    Ok(Some((end(low, "minimum")?, end(high, "maximum")?)))
+}
+
+/// The text inside the `[ ]` that `text` is.
+fn list(text: &str) -> Option<&str> {
+    text.strip_prefix('[')?.strip_suffix(']')
+}
+
+fn x_axis(number: usize, text: &str) -> Result<Axis> {
+    let (title, rest) = split_title(number, text)?;
+    let mut axis = Axis {
+        title,
+        ..Axis::default()
+    };
+    let Some(names) = list(rest) else {
+        axis.range = range(number, "x-axis", rest)?;
+        return Ok(axis);
+    };
+    for name in comma_list(names) {
+        let name = clean_quoted(number, name)?;
+        if name.is_empty() {
+            return Err(format!("Line {number}: empty label in x-axis"));
+        }
+        axis.names.push(name);
+    }
+    Ok(axis)
+}
+
+/// The values of a series such as `[1, 2.5 "peak"]`.
+fn points(number: usize, text: &str) -> Result<Vec<(f64, String)>> {
+    let body = list(text).ok_or_else(|| format!("Line {number}: expected [v1, v2, ...] series"))?;
+    comma_list(body)
+        .map(|item| {
+            if item.is_empty() {
+                return Err(format!("Line {number}: empty entry in numeric series"));
+            }
+            let (value, label) = item.split_at(item.find('"').unwrap_or(item.len()));
+            let value: f64 = value
+                .trim()
+                .parse()
+                .map_err(|_| format!("Line {number}: invalid numeric value `{item}`"))?;
+            if !value.is_finite() {
+                return Err(format!("Line {number}: non-finite value `{item}`"));
+            }
+            Ok((value, clean_quoted(number, label)?))
+        })
+        .collect()
 }
 
 #[derive(Clone, Copy)]
@@ -199,25 +221,50 @@ struct RowLayout {
     cap: usize,
 }
 
-fn push_xy_row(lines: &mut Vec<String>, series: &[Series], idx: usize, lbl: &str, lay: RowLayout) {
+/// The mark of each series: bars and lines each take theirs in turn.
+fn marks(series: &[Series]) -> Vec<char> {
+    let mut used = [0, 0];
+    series
+        .iter()
+        .map(|s| {
+            let turn = &mut used[usize::from(s.line)];
+            let marks = if s.line { LINES } else { BARS };
+            *turn += 1;
+            marks[(*turn - 1) % marks.len()]
+        })
+        .collect()
+}
+
+fn push_xy_row(
+    lines: &mut Vec<String>,
+    (series, marks): (&[Series], &[char]),
+    points: &[Option<&(f64, String)>],
+    lbl: &str,
+    lay: RowLayout,
+) {
     let mut bar_buf = vec!['.'; lay.bar_w];
     let mut vals = Vec::new();
-    for s in series {
-        if let Some(&v) = s.values.get(idx) {
-            let frac = ((v - lay.lo) / lay.span).clamp(0.0, 1.0);
-            let fill = (frac * lay.bar_w as f64).round() as usize;
-            match s.kind {
-                SeriesKind::Bar => {
-                    for cell in bar_buf.iter_mut().take(fill.min(lay.bar_w)) {
-                        *cell = '#';
-                    }
-                }
-                SeriesKind::Line => {
-                    let pos = fill.saturating_sub(1);
-                    bar_buf[pos] = '*';
-                }
+    let mut drawn = Vec::new();
+    for ((s, &mark), point) in series.iter().zip(marks).zip(points) {
+        let Some((value, label)) = point else {
+            if series.len() > 1 {
+                vals.push("-".to_owned());
             }
-            vals.push(format!("{v:.1}"));
+            continue;
+        };
+        let frac = ((value - lay.lo) / lay.span).clamp(0.0, 1.0);
+        let fill = ((frac * lay.bar_w as f64).round() as usize).min(lay.bar_w);
+        drawn.push((s.line, std::cmp::Reverse(fill), mark));
+        let space = if label.is_empty() { "" } else { " " };
+        vals.push(format!("{}{space}{label}", number_text(*value)));
+    }
+    // The shorter bar is drawn over the longer one, and the lines over both.
+    drawn.sort_unstable();
+    for (line, std::cmp::Reverse(fill), mark) in drawn {
+        if line {
+            bar_buf[fill.saturating_sub(1)] = mark;
+        } else {
+            bar_buf[..fill].fill(mark);
         }
     }
     let bar_str: String = bar_buf.into_iter().collect();
@@ -228,6 +275,7 @@ fn push_xy_row(lines: &mut Vec<String>, series: &[Series], idx: usize, lbl: &str
         wrapped_lbl[0],
         w = lay.label_w
     );
+    let inline = inline.trim_end().to_owned();
     let inline_fits = inline.chars().count() <= lay.cap;
     lines.push(if inline_fits {
         inline
@@ -237,7 +285,7 @@ fn push_xy_row(lines: &mut Vec<String>, series: &[Series], idx: usize, lbl: &str
     for cont in &wrapped_lbl[1..] {
         lines.push(format!("{cont:>w$} |", w = lay.label_w));
     }
-    if !inline_fits {
+    if !inline_fits && !val_str.is_empty() {
         let indent = lay.label_w + 3;
         let room = lay.cap - indent;
         for part in super::graph::wrap_lines(&val_str, room) {
@@ -248,29 +296,47 @@ fn push_xy_row(lines: &mut Vec<String>, series: &[Series], idx: usize, lbl: &str
 
 fn draw(r: &Reader, max_width: Option<usize>) -> Result<Frame> {
     let cap = super::check_min_width(max_width, 10, "xychart")?;
-    let mut lo = r.y_min.unwrap_or(0.0);
-    let mut hi = r.y_max.unwrap_or(f64::NEG_INFINITY);
-    for s in &r.series {
-        for &v in &s.values {
-            lo = lo.min(v);
-            hi = hi.max(v);
-        }
+    let (mut lo, mut hi) = r.y.range.unwrap_or((0.0, f64::NEG_INFINITY));
+    for (value, _) in r.series.iter().flat_map(|s| &s.points) {
+        lo = lo.min(*value);
+        hi = hi.max(*value);
     }
     if !hi.is_finite() || hi <= lo {
         hi = lo + 1.0;
     }
-    let count = r.series.iter().map(|s| s.values.len()).max().unwrap_or(0);
-    let labels: Vec<String> = (0..count)
-        .map(|i| {
-            r.x_labels
-                .get(i)
-                .cloned()
-                .unwrap_or_else(|| (i + 1).to_string())
+    // As in Mermaid, a series has 1 point for each name, or stands evenly from one end of the axis
+    // to the other. An axis not given ends at the length of the first series.
+    let first = r.series.first().map_or(1, |s| s.points.len());
+    let (from, to) = r.x.range.unwrap_or((1.0, first as f64));
+    let place = |at: usize, gaps: usize| {
+        if r.x.names.is_empty() {
+            let share = |whole: f64| whole * at as f64 / gaps as f64;
+            (share(1.0), from + share(to - from))
+        } else {
+            (at as f64, at as f64 + 1.0)
+        }
+    };
+    let placed: Vec<Vec<(f64, f64)>> = (r.series.iter())
+        .map(|s| {
+            let gaps = s.points.len().max(2) - 1;
+            (0..s.points.len()).map(|at| place(at, gaps)).collect()
+        })
+        .collect();
+    let mut rows: Vec<(f64, f64)> = placed.concat();
+    rows.extend((0..r.x.names.len()).map(|at| (at as f64, 0.0)));
+    rows.sort_by(|a, b| a.0.total_cmp(&b.0));
+    rows.dedup_by_key(|row| row.0);
+    let labels: Vec<String> = rows
+        .iter()
+        .map(|&(place, x)| match r.x.names.get(place as usize) {
+            Some(name) => name.clone(),
+            None => number_text(x),
         })
         .collect();
     let max_label_w = (cap - 10).clamp(1, 16);
     let label_w = labels
         .iter()
+        .chain([&r.x.title])
         .map(|l| l.chars().count())
         .max()
         .unwrap_or(1)
@@ -288,11 +354,40 @@ fn draw(r: &Reader, max_width: Option<usize>) -> Result<Frame> {
     if let Some(title) = &r.title {
         super::push_wrapped(&mut lines, title, cap);
     }
-    if let Some(yl) = &r.y_label {
-        super::push_wrapped(&mut lines, &format!("{yl} ({lo:.1}..{hi:.1})"), cap);
+    if !r.y.title.is_empty() {
+        let (lo, hi) = (number_text(lo), number_text(hi));
+        super::push_wrapped(&mut lines, &format!("{} ({lo}..{hi})", r.y.title), cap);
     }
-    for (idx, lbl) in labels.iter().enumerate() {
-        push_xy_row(&mut lines, &r.series, idx, lbl, lay);
+    let marks = marks(&r.series);
+    let mut series = r.series.iter().enumerate();
+    // A bar and a line tell themselves apart; a name or another of either needs the key.
+    if series.any(|(at, s)| !s.name.is_empty() || r.series[..at].iter().any(|t| t.line == s.line)) {
+        let mut key = String::from("Key:");
+        for (at, (s, mark)) in r.series.iter().zip(&marks).enumerate() {
+            let slash = if at == 0 { "" } else { " /" };
+            let kind = if s.line { "line" } else { "bar" };
+            if s.name.is_empty() {
+                key.push_str(&format!("{slash} {mark} {kind} {}", at + 1));
+            } else {
+                key.push_str(&format!("{slash} {mark} {}", s.name));
+            }
+        }
+        super::push_wrapped(&mut lines, &key, cap);
+    }
+    if !r.x.title.is_empty() {
+        for part in super::graph::wrap_lines(&r.x.title, label_w) {
+            lines.push(format!("{part:>label_w$} |"));
+        }
+    }
+    for ((place, _), lbl) in rows.iter().zip(&labels) {
+        let points: Vec<_> = (r.series.iter().zip(&placed))
+            .map(|(s, places)| Some(&s.points[places.iter().position(|(at, _)| at == place)?]))
+            .collect();
+        push_xy_row(&mut lines, (&r.series, &marks), &points, lbl, lay);
+        // Too many already, which is refused below.
+        if lines.len() > crate::MAX_HEIGHT {
+            break;
+        }
     }
     super::lines_to_frame(lines, max_width, "xychart")
 }
@@ -314,7 +409,7 @@ xychart-beta
         let frame = xy_chart(src).unwrap();
         let text = frame.text();
         assert!(text.contains("Quarterly Revenue"), "{text}");
-        assert!(text.contains("AUD (k) (0.0..100.0)"), "{text}");
+        assert!(text.contains("AUD (k) (0..100)"), "{text}");
         assert!(text.contains("Q1 |"), "{text}");
         assert!(text.contains('#'), "{text}");
         assert!(text.contains('*'), "{text}");
@@ -325,7 +420,7 @@ xychart-beta
         .unwrap();
         let st = shifted.text();
         assert!(
-            st.contains("Q1 | ########......*............... 15.0/20.0"),
+            st.contains("Q1 | ########......*............... 15/20"),
             "{st}"
         );
 
@@ -335,7 +430,7 @@ xychart-beta
         )
         .unwrap();
         let mt = mid.text();
-        assert!(mt.contains("Q1 | ##########.......... 50.0"), "{mt}");
+        assert!(mt.contains("Q1 | ##########.......... 50"), "{mt}");
 
         let narrow = xychart_fitted(
             "xychart-beta\n  x-axis [Item1]\n  y-axis 0 --> 100\n  bar [25]\n  line [75]\n",
@@ -344,7 +439,7 @@ xychart-beta
         .unwrap();
         let nt = narrow.text();
         assert!(
-            nt.lines().any(|l| l.trim_end() == "        25.0/75.0"),
+            nt.lines().any(|l| l.trim_end() == "Item1 | * 25/75"),
             "{nt}"
         );
     }
@@ -379,7 +474,10 @@ xychart-beta
         assert!(edge.text().contains("Revenue"));
         let flat = xy_chart("xychart-beta\n  bar [0]\n").unwrap();
         assert!(flat.text().contains("1 |"));
-        let quoted_only = xy_chart("xychart-beta\n  y-axis \"Rev\" trailing\n  bar [1]\n").unwrap();
-        assert!(quoted_only.text().contains("Rev"));
+        let trailing = "xychart-beta\n  y-axis \"Rev\" trailing\n  bar [1]\n";
+        assert_eq!(
+            xy_chart(trailing).unwrap_err(),
+            "Line 2: `trailing` is not the y-axis range `min --> max`"
+        );
     }
 }

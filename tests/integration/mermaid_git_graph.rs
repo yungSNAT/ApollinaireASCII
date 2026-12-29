@@ -331,7 +331,7 @@ fn git_graph_refuses_what_mermaid_refuses_with_the_line() {
         ),
         (
             "gitGraph RL:",
-            "Line 1: a Git graph starts with gitGraph, gitGraph LR:, gitGraph TB: or gitGraph BT:",
+            "Line 1: 'RL:' is not a Git graph statement; use commit, branch, checkout, merge or cherry-pick",
         ),
         (
             "gitGraph\n%%{init: {'gitGraph': {'mainBranchName': 'trunk'}}}%%",

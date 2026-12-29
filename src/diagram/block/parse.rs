@@ -4,6 +4,7 @@
 //! Node, shape, block-arrow and link token parsers for Mermaid block diagrams.
 
 use super::super::grid::{Cursor, EndMark, Stroke, decode_text};
+use super::super::without_marks;
 use crate::{MAX_WIDTH, Result};
 
 pub(super) struct ParsedNode {
@@ -58,6 +59,12 @@ pub(super) fn parse_node(cur: &mut Cursor<'_>, allow_span: bool) -> Result<Parse
     let id = cur.src[start..cur.at].to_owned();
     if id.is_empty() {
         return Err(format!("Line {number}: unexpected syntax `{}`", cur.rest()));
+    }
+
+    // A block's shape may stand apart from its name.
+    let after = cur.rest().trim_start();
+    if after.starts_with(['(', '[', '{']) || after.starts_with("<[") {
+        cur.skip_ws();
     }
 
     let mut label = None;
@@ -124,9 +131,6 @@ pub(super) fn parse_node(cur: &mut Cursor<'_>, allow_span: bool) -> Result<Parse
 
 fn read_quoted_label(cur: &mut Cursor<'_>) -> Result<String> {
     let number = cur.number;
-    if cur.rest().starts_with("\"`") {
-        return Err(format!("Line {number}: Markdown strings are not supported"));
-    }
     if !cur.rest().starts_with('"') {
         return Err(format!("Line {number}: block labels must be double-quoted"));
     }
@@ -138,7 +142,10 @@ fn read_quoted_label(cur: &mut Cursor<'_>) -> Result<String> {
         .ok_or_else(|| format!("Line {number}: unterminated quoted block label"))?;
     let raw = &cur.src[start..start + end];
     cur.at = start + end + 1;
-    decode_text(number, raw)
+    match raw.strip_prefix('`').and_then(|raw| raw.strip_suffix('`')) {
+        Some(markdown) => Ok(without_marks(&decode_text(number, markdown)?)),
+        None => decode_text(number, raw),
+    }
 }
 
 fn parse_dirs(cur: &mut Cursor<'_>) -> Result<Vec<&'static str>> {

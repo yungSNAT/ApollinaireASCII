@@ -1,0 +1,5 @@
+railroad-peg
+  title "Values"
+  Value <- Number / "text"+ !"x" ; # note
+  Number <- &Digit Digit* ("." Digit)? ;
+  Digit <- . ;

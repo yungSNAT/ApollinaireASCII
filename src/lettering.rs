@@ -193,6 +193,12 @@ pub fn render_with(
     let blocks = Typesetter::new(&parsed, mode, limit).set(text)?;
     let widest = blocks.iter().map(|rows| rows[0].len()).max().unwrap_or(0);
     let target = options.width.unwrap_or(widest.max(1));
+    if widest > crate::MAX_WIDTH {
+        return Err(format!(
+            "Lettering is {widest} columns and the most is {}; choose a wrap width or shorter text",
+            crate::MAX_WIDTH
+        ));
+    }
     if target < widest {
         return Err(format!(
             "Lettering is {widest} columns; choose a wider canvas, a wrap width or shorter text"

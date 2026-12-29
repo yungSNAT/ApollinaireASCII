@@ -36,7 +36,8 @@ Every frame contains bytes 32 through 126. Line feeds separate rows when saved a
 | Static art | 161 original pieces in 7 categories (animals, nature, objects, characters, borders and dividers, emoticons, banners), searchable by name or tag; blank canvases, character editing, borders in 4 styles, with an optional title above a rule, or 8 box designs, with design files in the format of the boxes program, crops, flips, clipped composition and speech bubbles above any art or a cowsay `.cow` file's art, never run as Perl (`apollinaire say`) |
 | Tables, trees and diagrams | `apollinaire table` draws rules around delimited rows. `apollinaire tree` draws an indented outline. `apollinaire diagram` renders [34 Mermaid diagram types](#how-do-i-turn-a-mermaid-diagram-into-ascii) in printable ASCII. Use `--max-width` to fit a column or `--markdown` to replace fenced diagrams in the output. In the browser editor, place the result as a stamp with the pointer or keyboard. |
 | Lettering | 24 FIGlet and TOIlet fonts, including all 18 from FIGlet 2.2.5, plus filled block and outline styles; font-default, full-width, fitted and smushed layout for letters and lines; word wrap; multiline text; alignment; validated ASCII-only `.flf`, `.tlf` and TheDraw `.tdf` import (CLI and browser) |
-| Animation | Ghost, rotating donut, wave, starfield, rain, fire, text reveal and scrolling text; dripping letters over a pool, a vortex, a tunnel, growing roots and falling bands, all shaded with your words; ribbons of dither that part around a title; twinkling stars, water ripples, fireworks, a kaleidoscope, plasma, lava, signal lines and a glowing horizon; 17 of the 22 scenes loop without a seam; deterministic seeds |
+| Animation | Ghost, rotating donut, wave, starfield, rain, fire, text reveal and scrolling text; dripping letters over a pool, a vortex, a tunnel, growing roots and falling bands, all shaded with your words; ribbons of dither that part around a title; twinkling stars, water ripples, fireworks, a kaleidoscope, plasma, lava, signal lines and a glowing horizon; 18 of the 22 scenes loop without a seam; deterministic seeds |
+| Mazes, skies and patterns | Perfect mazes carved 4 ways, with the way through marked on request; night skies of moons, stars and asteroids; 10 repeating patterns (`apollinaire generate`) |
 | Calligrams | Any art, lettering, converted photo or animation redrawn in the letters of a message, with its faint shading kept (`apollinaire transform art.txt calligram --message "..."`) |
 | Text effects | Reveal, typewriter, decrypt, scatter, glitch, wipes in 4 directions, rain, wave, burn, an ordered dissolve and Conway's Game of Life, applied to any art or lettering, forwards or in reverse; set duration, FPS and seed |
 | Media conversion | PNG, JPEG, GIF, WebP, BMP and PNM input; animated GIF timing; custom character ramps, aspect correction, transparency, inversion, gamma, contrast, dithering and edges, optionally drawn as `|`, `/`, `-` and `\` along their direction; characters matched to each cell's shape from all 95; presets in the browser editor; CLI batches and `https://` URLs; ANSI and CP437 art (`.ans`, `.asc`, `.nfo`, `.diz`, and UTF-8 ANSI as `.utf8.ans`) and XBIN, Artworx, iCE Draw, TundraDraw and BIN art (`.xb`, `.adf`, `.idf`, `.tnd`, and `.bin` on request) read as ASCII, with box drawing and shading mapped to ASCII characters, colour dropped and the SAUCE width kept; `.stl` (binary or text) and `.obj` 3D models drawn turning a full circle about one or 2 axes, shaded from a chosen light side with any ramp (`apollinaire model` and the browser editor's converter); REXPaint images (`.xp`) read the same way, each of their layers a layer in the browser editor |
@@ -131,10 +132,10 @@ ApollinaireASCII supports 34 Mermaid diagram families in pure Rust across the na
 
 | Family | Keywords | ASCII layout engine |
 | --- | --- | --- |
-| `flowchart` | `flowchart`, `graph` | Layered rank and orthogonal routing (`TD`/`TB`/`BT`/`LR`/`RL`) with box-and-arrow joins, nested `subgraph` frames and node metadata |
+| `flowchart` | `flowchart`, `flowchart-elk`, `graph` | Layered rank and orthogonal routing (`TD`/`TB`/`BT`/`LR`/`RL`) with box-and-arrow joins, nested `subgraph` frames and node metadata |
 | `sequence` | `sequenceDiagram` | Participant boxes, vertical lifelines, arrows, notes and framed control blocks (`loop`, `alt`, `opt`, `par`, `critical`, `break`) |
 | `state` | `stateDiagram-v2`, `stateDiagram` | State boxes, `(*)` start/end markers, composite state containers and directed transitions |
-| `class` | `classDiagram` | Compartmented class boxes (stereotypes, fields, methods), multiplicities and UML connectors |
+| `class` | `classDiagram`, `classDiagram-v2` | Compartmented class boxes (stereotypes, fields, methods), multiplicities and UML connectors |
 | `er` | `erDiagram` | Entity attribute blocks with Crow's Foot cardinality connectors |
 | `gantt` | `gantt` | Dated horizontal schedule bars grouped by section, calendar rules (`excludes`/`includes`) and legend |
 | `pie` | `pie` | 50-column proportional ASCII bars with percentages and optional `showData` values |
@@ -161,10 +162,10 @@ ApollinaireASCII supports 34 Mermaid diagram families in pure Rust across the na
 | `c4` | `C4Context`, `C4Container`, `C4Component`, `C4Dynamic`, `C4Deployment` | C4 architecture elements, boundaries and labelled relationships (`Rel`, `BiRel`, `Rel_Back`, `RelIndex`) |
 | `usecase` | `usecase-beta`, `usecase` | UML actors, system boundaries, use cases and directed `<<include>>`/`<<extend>>` relationships |
 | `eventmodeling` | `eventmodeling` | Left-to-right Event Modeling time frames, namespace swimlanes, inline or referenced `data` blocks and `->>` relations |
-| `swimlane` | `swimlane-beta`, `swimlane` | Lane-tagged process boxes (`subgraph ... end`), chained and fanned (`&`) edges and cross-lane handoffs |
+| `swimlane` | `swimlane-beta`, `swimlane` | Each `subgraph` as a lane frame in the flowchart layout, with every flowchart node, link and direction |
 | `agentflow` | `agentflow`, `agentflow-beta` | Typed agent/task/tool/decision/refdoc/action boxes, nested `flow` and `global` blocks, connectors, `@{ ... }` metadata and sequence/reference/failure edges |
-| `railroad` | `railroad-beta`, `railroad-ebnf-beta`, `railroad-abnf-beta`, `railroad-peg-beta`, `railroad` | ASCII syntax railroad tracks across IR, EBNF, ABNF and PEG notations with choice branches, optional bypasses and repeat loops |
-| `zenuml` | `zenuml` | ZenUML sequence syntax with participant annotators, sync/async/creation messages, return values and control blocks (`if`/`else`, `while`, `opt`, `par`, `try`/`catch`) |
+| `railroad` | `railroad-beta`, `railroad`, `railroad-ebnf-beta`, `railroad-ebnf`, `railroad-abnf-beta`, `railroad-abnf`, `railroad-peg-beta`, `railroad-peg` | ASCII syntax railroad tracks across IR, EBNF, ABNF and PEG notations with choice branches, optional bypasses and repeat loops |
+| `zenuml` | `zenuml` | ZenUML sequence syntax with participant annotators, sync/async/creation messages, return values, groups, comments, references, dividers and control blocks (`if`/`else`, `while`, `opt`, `par`, `critical`, `section`, `try`/`catch`) |
 
 ## Use the library
 

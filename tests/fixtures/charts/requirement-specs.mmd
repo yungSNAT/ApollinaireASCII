@@ -1,0 +1,16 @@
+requirementDiagram %% the specs
+  direction LR
+  requirement "Fast start" {
+    id: 1.1
+    text: "The app **starts** in 1 second."
+    risk: high
+    verifymethod: test
+  }
+  element bench:::tool {
+    type: "simulation"
+    docref: bench/start.rs
+  }
+  performanceRequirement p2 { }
+  bench - satisfies -> "Fast start"
+  p2 <- derives - "Fast start"
+  classDef tool fill:#ffa

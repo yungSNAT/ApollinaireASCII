@@ -1,0 +1,8 @@
+%% max-width: 60
+C4Dynamic
+  Container(web, "Web app", "Rust", "Shows the art")
+  ContainerDb(store, "Store", "SQL")
+  Component_Ext(mail, "Mailer", "SMTP", "Sends")
+  RelIndex(1, web, store, "Saves the drawing")
+  RelIndex(2, store, mail, "")
+  Rel(web, mail, "Asks", "JSON", "Every day")

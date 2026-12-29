@@ -1,0 +1,23 @@
+%% max-width: 100
+zenuml
+  @Starter(User)
+  try {
+    while (more pages) { Site.get("page"); Site.next }
+    forEach (item) { opt { Site: glance } }
+  }
+  catch (Slow) { retry() }
+  catch { stop }
+
+  finally { close() }
+  par { A.one() B.two() }
+  critical "Hold the lock" { await A.lock() }
+  section [star] Wrap up 2 { }
+  frame { ref("Later") }
+  {
+    loop { A->new C(3) }
+  }
+  B-->A: a reply
+  return ok; %% gone
+  /* gone
+     too */
+  readonly note = A->B.ask()

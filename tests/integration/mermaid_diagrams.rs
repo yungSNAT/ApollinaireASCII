@@ -1074,8 +1074,8 @@ fn a_cardinality_in_words_is_a_whole_word() {
 
 #[test]
 fn a_chart_too_wide_says_how_wide_its_links_make_it() {
-    // 6 or 7 texts side by side, 2 columns apart.
-    for (links, least) in [(6, 550), (7, 642)] {
+    // 200 or 220 texts side by side, 2 columns apart, are too many in rows as well.
+    for (links, least) in [(200, 18398), (220, 20238)] {
         let texts: String = (0..links)
             .map(|to| format!("A -->|{}| B{to}\n", "x".repeat(90)))
             .collect();
@@ -1084,14 +1084,14 @@ fn a_chart_too_wide_says_how_wide_its_links_make_it() {
             format!("The flowchart needs at least {least} columns; the limit is 512")
         );
     }
-    // 120 links pass a box 204 columns wide.
+    // 300 links pass a box 204 columns wide.
     let chart = format!(
         "flowchart TD\nA --> M[\"{}\"]\nM --> Z\n{}",
         "m".repeat(200),
-        "A --> Z\n".repeat(120)
+        "A --> Z\n".repeat(300)
     );
     assert_eq!(
         mermaid(&chart).unwrap_err(),
-        "The flowchart needs at least 564 columns; the limit is 512"
+        "The flowchart needs at least 1104 columns; the limit is 512"
     );
 }

@@ -1,0 +1,14 @@
+---
+config:
+  kanban:
+    ticketBaseUrl: 'https://example.com/#TICKET#'
+---
+kanban
+  Todo
+    [Write the docs]
+    id2[Fix "the" bug]@{ ticket: AB-1, assigned: 'Ann', priority: 'High' }
+  id3[In progress]
+    id4["`**Draw** it`"]@{
+      priority: Very Low
+    }
+  Done

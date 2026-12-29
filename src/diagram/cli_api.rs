@@ -63,13 +63,16 @@ fn render_diagram(
     } else {
         Budget::DEFAULT
     };
+    // Some Windows programs write a byte order mark first. Markdown keeps its own.
+    let source = match source.strip_prefix('\u{feff}') {
+        Some(rest) if !markdown => rest,
+        _ => source,
+    };
     budget.check(source)?;
     if markdown {
         let content = render_markdown(source, max_width)?;
         return Ok((content, Vec::new()));
     }
-    // Some Windows programs write a byte order mark first.
-    let source = source.strip_prefix('\u{feff}').unwrap_or(source);
     if best_effort {
         let rendered = mermaid_best_effort(source, max_width)?;
         let warnings = rendered
@@ -114,6 +117,18 @@ mod tests {
         assert_eq!(
             render_diagram_json(&format!("\u{feff}{src}"), None, false, false, false),
             render_diagram_json(src, None, false, false, false)
+        );
+        // The mark is not part of what the budget counts.
+        let room = Budget::STRICT.max_bytes - src.len();
+        let full = format!("{src}{}", "\n".repeat(room));
+        let drawn = render_diagram_json(&full, None, true, false, false);
+        assert!(drawn.contains("\"ok\":true"), "{drawn}");
+        let marked = render_diagram_json(&format!("\u{feff}{full}"), None, true, false, false);
+        assert_eq!(marked, drawn);
+        let text = "\u{feff}Text\n";
+        assert_eq!(
+            render_diagram_json(text, None, false, false, true),
+            serde_json::json!({ "ok": true, "output": text, "warnings": [] }).to_string()
         );
 
         let bad = "notADiagram\n  A --> B";

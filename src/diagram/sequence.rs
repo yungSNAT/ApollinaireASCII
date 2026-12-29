@@ -12,44 +12,44 @@ use read::Reader;
 
 /// The narrowest participant box and the gap between boxes take 8 columns, so 64 fill the
 /// 512-column limit.
-const MAX_PARTICIPANTS: usize = 64;
+pub(super) const MAX_PARTICIPANTS: usize = 64;
 /// Each drawn statement takes at least one row.
-const MAX_EVENTS: usize = MAX_HEIGHT;
+pub(super) const MAX_EVENTS: usize = MAX_HEIGHT;
 /// Blank columns between neighbouring participants' boxes and notes.
 const GAP: usize = 2;
 
 #[derive(Clone, Copy)]
-enum Place {
+pub(super) enum Place {
     Left,
     Right,
     Over,
 }
 
 #[derive(Clone, Copy)]
-struct Arrow {
-    from: usize,
-    to: usize,
+pub(super) struct Arrow {
+    pub(super) from: usize,
+    pub(super) to: usize,
     /// `-` for a solid line, `.` for a dotted one.
-    stroke: u8,
+    pub(super) stroke: u8,
     /// The arrowheads at `from` and at `to`, as drawn pointing right: `>`, `x`, `)`, or `\` or `/`
     /// for half of one.
-    tail: Option<u8>,
-    head: Option<u8>,
+    pub(super) tail: Option<u8>,
+    pub(super) head: Option<u8>,
     /// Whether the lifelines of `from` and `to` have a dot where it meets them.
-    dots: (bool, bool),
+    pub(super) dots: (bool, bool),
     /// The participant whose box this message brings in, or ends on.
-    boxed: Option<usize>,
-    creates: bool,
+    pub(super) boxed: Option<usize>,
+    pub(super) creates: bool,
 }
 
 /// A `box` round neighbouring participants.
-struct Lane {
-    title: String,
-    first: usize,
-    last: usize,
+pub(super) struct Lane {
+    pub(super) title: String,
+    pub(super) first: usize,
+    pub(super) last: usize,
 }
 
-enum Event {
+pub(super) enum Event {
     Message(Arrow, String),
     Note {
         first: usize,
@@ -65,10 +65,10 @@ enum Event {
 }
 
 /// Each text holds a line feed at each of its line breaks.
-struct Diagram {
-    labels: Vec<String>,
-    events: Vec<Event>,
-    lanes: Vec<Lane>,
+pub(super) struct Diagram {
+    pub(super) labels: Vec<String>,
+    pub(super) events: Vec<Event>,
+    pub(super) lanes: Vec<Lane>,
 }
 
 enum WrappedEvent {
@@ -232,35 +232,19 @@ pub(super) fn sequence_fitted(source: &str, max_width: Option<usize>) -> Result<
     let mut reader = Reader::default();
     super::mermaid_lines(source, |number, line| reader.line(number, line))?;
     let title = reader.title.take();
-    let frame = render(reader, max_width)?;
+    let frame = draw_fitted(&reader.finish()?, max_width)?;
     super::prepend_title(frame, title.as_deref(), max_width, "sequence diagram")
 }
 
-/// Preserve the source line and literal semicolons in each translated ZenUML statement.
-pub(super) fn translated(
-    statements: &[(usize, String)],
-    max_width: Option<usize>,
-) -> Result<Frame> {
-    let mut reader = Reader::default();
-    reader.line(1, "sequenceDiagram")?;
-    for (number, statement) in statements {
-        if statement == "finally" {
-            reader.open_block(*number, "finally", "")?;
-        } else {
-            // ZenUML shows a `<br>` as text, which its entity code keeps it as.
-            reader.statement(*number, &statement.replace('<', "#lt;"))?;
-        }
-    }
-    render(reader, max_width)
-}
-
-fn render(reader: Reader, max_width: Option<usize>) -> Result<Frame> {
-    let diagram = reader.finish()?;
+/// Lay out `diagram`, wrapping its text to keep to any `max_width`.
+pub(super) fn draw_fitted(diagram: &Diagram, max_width: Option<usize>) -> Result<Frame> {
     let Some(limit) = max_width else {
-        return layout(&WrappedDiagram::from_diagram(&diagram, None), GAP);
+        // With its text wrapped, a drawing too wide to hold may fit.
+        return layout(&WrappedDiagram::from_diagram(diagram, None), GAP)
+            .or_else(|error| draw_fitted(diagram, Some(MAX_WIDTH)).map_err(|_| error));
     };
     check_max_width(limit)?;
-    if let Ok(frame) = layout(&WrappedDiagram::from_diagram(&diagram, None), GAP)
+    if let Ok(frame) = layout(&WrappedDiagram::from_diagram(diagram, None), GAP)
         && frame.width() <= limit
     {
         return Ok(frame);
@@ -288,7 +272,7 @@ fn render(reader: Reader, max_width: Option<usize>) -> Result<Frame> {
     while lo <= hi {
         let mid = usize::midpoint(lo, hi);
         match layout(
-            &WrappedDiagram::from_diagram(&diagram, Some((mid, limit))),
+            &WrappedDiagram::from_diagram(diagram, Some((mid, limit))),
             1,
         ) {
             Ok(frame) if frame.width() <= limit => {

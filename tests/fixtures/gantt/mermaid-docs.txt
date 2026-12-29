@@ -21,6 +21,6 @@ Last section
   Describe gantt syntax                                       ========                           
   Add gantt diagram to demo page                                           ===                   
   Add another diagram to demo page                                           ======              
-                                      +-----------+-----------+-----------+-----------+----------
-                                      2014-01-06  2014-01-10  2014-01-15  2014-01-19  2014-01-24 
+                                      +-----------------+------------------+---------------------
+                                      2014-01-06        2014-01-13         2014-01-20            
 = task  # done  > active  ! critical  * milestone                                                

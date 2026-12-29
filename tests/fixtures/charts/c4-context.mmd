@@ -1,0 +1,22 @@
+C4Context
+  title Banking &amp; **more**
+  %% the bank
+  Enterprise_Boundary(b0, "Bank", "Group") {
+    Person_Ext(customer, "Customer", "Holds an account", $tags="v1")
+    System_Boundary(b1, "Core") {
+      SystemDb(ledger, "Ledger", "Keeps<br/>balances")
+      SystemQueue_Ext(events, "Events")
+    }
+    Boundary(b2, "Empty", "Region")
+    {
+    }
+  }
+  System(app, "App")
+  Rel(customer, app, "Uses", "HTTPS")
+  BiRel(app, ledger, "Reads, writes")
+  Rel_Back(app, events, "Told by")
+  Rel_D(app, app, "Checks itself")
+  Rel_L(app, b1, "Runs in")
+  UpdateElementStyle(app, $bgColor="grey")
+  UpdateRelStyle(customer, app, $textColor="blue")
+  UpdateLayoutConfig($c4ShapeInRow="3")

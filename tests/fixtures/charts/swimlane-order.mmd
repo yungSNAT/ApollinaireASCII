@@ -1,0 +1,10 @@
+swimlane-beta LR
+  subgraph buyer [Buyer]
+    a([Order]) --> b{Paid?}
+  end
+  subgraph shop [Shop]
+    c[Pack]
+    d((Send))
+  end
+  b -- yes --> c --> d
+  b -. no .-> a

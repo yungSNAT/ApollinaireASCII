@@ -1,0 +1,9 @@
+gitGraph TB:
+  commit id: "start" tag: "v0.1" tag: "first"
+  branch develop order: 2
+  commit msg: "Add a feature" type: HIGHLIGHT
+  branch "fix/bug 1"
+  commit id: "back" type: REVERSE
+  switch main
+  merge develop id: "join" tag: "v1.0" type: NORMAL
+  cherry-pick id: "back" tag: ""

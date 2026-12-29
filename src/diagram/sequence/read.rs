@@ -288,7 +288,7 @@ impl Reader {
         Ok(())
     }
 
-    pub(super) fn statement(&mut self, number: usize, statement: &str) -> Result<()> {
+    fn statement(&mut self, number: usize, statement: &str) -> Result<()> {
         let (word, rest) = statement.split_once(' ').unwrap_or((statement, ""));
         let rest = rest.trim();
         let word = word.to_ascii_lowercase();
@@ -453,7 +453,7 @@ impl Reader {
         (!self.numbered || words.next().is_none()).then_some(())
     }
 
-    pub(super) fn open_block(&mut self, number: usize, word: &str, rest: &str) -> Result<()> {
+    fn open_block(&mut self, number: usize, word: &str, rest: &str) -> Result<()> {
         self.blocks.push((word.to_owned(), true, number));
         let label = if rest.is_empty() {
             word.to_owned()

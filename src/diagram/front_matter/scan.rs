@@ -49,7 +49,7 @@ pub(super) fn key_value(content: &str) -> Option<(&str, &str)> {
         _ => {
             let end = content
                 .find(": ")
-                .or_else(|| content.len().checked_sub(1))?;
+                .or_else(|| Some(content.strip_suffix(':')?.len()))?;
             let rest = content[end..].strip_prefix(':')?;
             let key = content[..end].trim_end_matches(' ');
             // YAML types `.5`, `.inf` and `.nan` as numbers, and so may repeat a key.

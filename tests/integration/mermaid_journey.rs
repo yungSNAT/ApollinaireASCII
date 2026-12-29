@@ -128,16 +128,26 @@ fn journey_draws_one_heading_for_a_section_name_repeated_as_mermaid_does() {
 }
 
 #[test]
+fn journey_draws_scores_outside_1_to_5_and_in_parts() {
+    assert_eq!(
+        rows("journey\nMake tea: 0: Me\nPour: 6\nSip: 3.5: Me\nSit: -1: Me"),
+        [
+            "Make tea [     ] 0   :(  Me",
+            "Pour     [#####] 6   :)",
+            "Sip      [#### ] 3.5 :)  Me",
+            "Sit      [     ] -1  :(  Me",
+        ]
+    );
+}
+
+#[test]
 fn journey_refuses_what_it_cannot_draw_with_the_line() {
     for (source, error) in [
         ("", "A user journey starts with journey"),
-        (
-            "flowchart",
-            "Line 1: a user journey starts with journey on a line of its own",
-        ),
+        ("flowchart", "Line 1: a user journey starts with journey"),
         (
             "journey title Day",
-            "Line 1: a user journey starts with journey on a line of its own",
+            "A user journey needs at least one task",
         ),
         (
             "journey\n  A: 5\n  accDescr {\n  B: 3",
@@ -169,20 +179,8 @@ fn journey_refuses_what_it_cannot_draw_with_the_line() {
             "Line 2: a task needs a name before ':'",
         ),
         (
-            "journey\n  Make tea: 0: Me",
-            "Line 2: a task's score is a whole number from 1 to 5, not '0'",
-        ),
-        (
-            "journey\n  Make tea: 6",
-            "Line 2: a task's score is a whole number from 1 to 5, not '6'",
-        ),
-        (
-            "journey\n  Make tea: 3.5: Me",
-            "Line 2: a task's score is a whole number from 1 to 5, not '3.5'",
-        ),
-        (
             "journey\n  Make tea: : Me",
-            "Line 2: a task's score is a whole number from 1 to 5, not ''",
+            "Line 2: a task's score is a number, such as 1 to 5, not ''",
         ),
         (
             "journey\n  section Go: 5: Me",
@@ -232,4 +230,19 @@ fn journey_refuses_too_many_sections_or_rows_with_the_count() {
         journey(&format!("journey\n{tall}")).unwrap_err(),
         "The user journey needs 258 rows; a drawing has at most 256"
     );
+}
+
+#[test]
+fn journey_is_the_same_until_the_width_is_too_narrow_for_it() {
+    let chart = "journey\nMake tea: 5: Me, Cat\nDrink: 3: Me";
+    let full = mermaid(chart).unwrap();
+    let width = full
+        .text()
+        .lines()
+        .map(|line| line.trim_end().len())
+        .max()
+        .unwrap();
+    let within = |width| mermaid_with_max_width(chart, width).unwrap();
+    assert_eq!(within(width).text(), full.text());
+    assert!(within(width - 1).width() < width);
 }

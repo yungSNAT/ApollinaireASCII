@@ -1,0 +1,12 @@
+block
+columns 2
+Shop Bank Till
+Post
+Post-- "calls" -->Bank
+Shop-- "asks" -->Post
+Till-- "checks" -->Shop
+Till-- "stores reads" -->Post
+Shop-- "checks reads" -->Bank
+Bank-- "checks" -->Post
+Till-- "signs logs" -->Bank
+Shop-- "pays" -->Till

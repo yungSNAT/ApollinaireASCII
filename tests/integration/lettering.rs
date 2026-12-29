@@ -679,3 +679,21 @@ fn punctuation_word_wrap_and_all_typed_unicode_punctuation_match_ascii() {
         );
     }
 }
+
+#[test]
+fn lettering_may_fill_the_whole_width() {
+    let options = Options {
+        horizontal: Layout::Full,
+        ..Options::default()
+    };
+    let width = |text: &str| {
+        lettering::render_with(text, "standard", None, &options).map(|frame| frame.width())
+    };
+    let fills = ('A'..='z').find_map(|c| {
+        let one = width(&c.to_string()).ok()?;
+        (one > 1 && 512 % one == 0).then(|| c.to_string().repeat(512 / one))
+    });
+    let fills = fills.unwrap();
+    assert_eq!(width(&fills), Ok(512), "{fills}");
+    width(&(fills + "A")).unwrap_err();
+}

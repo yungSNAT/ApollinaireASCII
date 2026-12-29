@@ -30,6 +30,9 @@ mod lettering;
 mod mermaid_architecture;
 mod mermaid_block;
 mod mermaid_characters;
+mod mermaid_charts;
+mod mermaid_charts_edges;
+mod mermaid_charts_refused;
 mod mermaid_diagrams;
 mod mermaid_front_matter;
 mod mermaid_gantt;
@@ -59,6 +62,8 @@ mod video;
 mod claude_hook;
 #[cfg(feature = "cli")]
 mod cli;
+#[cfg(feature = "cli")]
+mod commands;
 #[cfg(feature = "cli")]
 mod mcp;
 #[cfg(feature = "cli")]

@@ -1,0 +1,13 @@
+block-beta
+  columns 3
+  a["Line 1
+  line 2"] b ("Round") space
+  c{{"`**Six** sides`"}}:2 block:inner
+    columns 1
+    d[("Store")] e>"Flag"]
+  end
+  f<["Go"]>(right) space:2
+  a -- "to c" --> c
+  b --> d
+  classDef hot fill:#f00
+  class a hot

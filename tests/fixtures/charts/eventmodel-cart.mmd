@@ -1,0 +1,13 @@
+eventmodeling
+  // the shop
+  tf 01 ui Cart.Screen
+  tf 02 cmd AddItem `json`{ "id": 1 }
+  /* between */
+  tf 03 evt Cart.ItemAdded [[Added]]
+  tf 04 rmo
+    CartView ->> 03
+  rf 05 pcr Billing
+  note 03 { said }
+  data Added {
+    "sku": "a"
+  }

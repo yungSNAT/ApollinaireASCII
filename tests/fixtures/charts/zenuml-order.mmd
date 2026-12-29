@@ -1,0 +1,28 @@
+zenuml
+  title Order "service"
+  @startuml
+  // who is involved
+  @Actor Alice as "Alice A." #FFEEAA
+  Stock
+  group "Back office" #cccccc
+  {
+    @Database <<store>> Orders 120
+    [check] Payments as [card] "Card payments"
+  }
+  Alice->Orders.create("a (b", 2)."save all" {
+    // **the** invoice
+    Invoice inv = new Invoice(1)
+    const total = Payments.charge()
+    if (total > "0") {
+      return "paid in \"full\""
+    } else if (part) {
+      @reply
+      Orders->Alice: part {1} done
+    } else {
+      selfCheck
+    }
+  }
+  == All done ==
+  ref("Send the &quot;goods&quot;", Stock, Alice)
+  Alice-->Stock: thanks // <br> #35; stay
+  @enduml

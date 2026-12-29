@@ -1,0 +1,18 @@
+agentflow-beta
+  flow Content[Content Team]
+    Writer[Write it]
+    flow Review
+      Editor@{ shape: agent, label: "Edit it" }
+    end
+    flow Nobody
+    end
+  end
+  flow Shut[Closed flow]
+    Hidden --> Deeper
+  end
+  Shut@{ view: collapsed }
+  You@{ shape: user }
+  You --> Writer
+  Writer -->|draft| Editor
+  Editor -.-> You
+  Editor --> Hidden

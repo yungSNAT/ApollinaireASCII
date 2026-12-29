@@ -1,0 +1,9 @@
+main                                           
+|  fix/bug 1                                   
+|  |  develop                                  
+o  |  |  start [v0.1] [first]                  
++--|->#                                        
+|  x<-+  back                                  
+o<-|--+  join [v1.0]                           
+%<-+  |                                        
+o commit  x reverse  # highlight  % cherry-pick

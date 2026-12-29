@@ -376,6 +376,12 @@ struct PortRef {
     is_from: bool,
 }
 
+/// Where link `rank` of `count` meets a side `span` cells long: each its own cell, if they fit.
+fn port_offset(rank: usize, count: usize, span: usize) -> usize {
+    let room = if span < 2 * count { span } else { span - 1 };
+    (rank * 2 + 1) * room / (2 * count)
+}
+
 pub(super) fn distribute_ports(
     boxes: &[BoxItem],
     edges: &[GridEdge],
@@ -431,8 +437,7 @@ pub(super) fn distribute_ports(
                             rect.right()
                         };
                         let span = (rect.h - 2).max(1) as usize;
-                        let offset =
-                            ((rank * 2 + 1) * span.saturating_sub(1) / (2 * count)).min(span - 1);
+                        let offset = port_offset(rank, count, span);
                         let y = rect.y + 1 + offset as i32;
                         (x, y)
                     }
@@ -443,8 +448,7 @@ pub(super) fn distribute_ports(
                             rect.bottom()
                         };
                         let span = (rect.w - 2).max(1) as usize;
-                        let offset =
-                            ((rank * 2 + 1) * span.saturating_sub(1) / (2 * count)).min(span - 1);
+                        let offset = port_offset(rank, count, span);
                         let x = rect.x + 1 + offset as i32;
                         (x, y)
                     }

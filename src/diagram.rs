@@ -119,7 +119,7 @@ pub use zenuml::zenuml;
 /// `cynefin-beta` (or `cynefin`), `wardley-beta` (or `wardley`), `C4Context` (`C4Container`,
 /// `C4Component`, `C4Dynamic`, `C4Deployment`), `usecase-beta` (or `usecase`), `eventmodeling`,
 /// `swimlane-beta` (or `swimlane`), `agentflow` (or `agentflow-beta`), `railroad-beta`
-/// (`railroad-ebnf-beta`, `railroad-abnf-beta`, `railroad-peg-beta`, `railroad`) or `zenuml`.
+/// (`railroad-ebnf`, `railroad-abnf`, `railroad-peg`, `railroad`) or `zenuml`.
 ///
 /// In every type, text holding characters outside ASCII is written in ASCII: accented Latin
 /// letters without their accents, and quotes, dashes, arrows and other common marks as `"`, `-`,
@@ -326,6 +326,91 @@ pub(super) fn check_min_width(
     Ok(cap)
 }
 
+/// What follows the diagram type `kind` on its line, without a comment: Mermaid reads a statement
+/// there too.
+pub(super) fn after_kind<'a>(line: &'a str, kind: &str) -> Option<&'a str> {
+    let rest = line.trim().strip_prefix(kind)?;
+    let text = rest.trim_start_matches([' ', '\t', ';']);
+    let comment = text.starts_with("%%");
+    (rest.is_empty() || comment || text.len() < rest.len()).then_some(if comment {
+        ""
+    } else {
+        text
+    })
+}
+
+/// `text` without the `*` and `_` that mark emphasis in Markdown, the backticks round code and
+/// the backslash before a mark that is no mark.
+fn without_marks(text: &str) -> String {
+    let mut chars: Vec<Option<char>> = text.chars().map(Some).collect();
+    // The runs of `*` and of `_` that may open emphasis: where each starts and what is left of it.
+    let mut open: [Vec<(usize, usize)>; 2] = Default::default();
+    let mut read = 0;
+    for start in 0..chars.len() {
+        if start < read {
+            continue;
+        }
+        let Some(mark @ ('*' | '_' | '`' | '\\')) = chars[start] else {
+            continue;
+        };
+        if mark == '\\' {
+            let marked = chars.get(start + 1).copied().flatten();
+            if marked.is_some_and(|c| c.is_ascii_punctuation()) {
+                chars[start] = None;
+            }
+            read = start + 2;
+            continue;
+        }
+        let same = chars[start..].iter().take_while(|&&c| c == Some(mark));
+        let mut left = same.count();
+        let end = start + left;
+        read = end;
+        let kind = match mark {
+            '*' => 0,
+            '_' => 1,
+            _ => {
+                let close = chars[end..].iter().position(|&c| c == Some('`'));
+                if let (1, Some(length)) = (left, close) {
+                    chars[start] = None;
+                    chars[end + length] = None;
+                    read = end + length;
+                }
+                continue;
+            }
+        };
+        // Whether white space, or that or punctuation, is beside the run. A mark taken out counts
+        // as punctuation.
+        let side = |beside: Option<&Option<char>>| match beside {
+            Some(Some(c)) => (c.is_whitespace(), !c.is_alphanumeric()),
+            Some(None) => (false, true),
+            None => (true, true),
+        };
+        let (before, after) = (side(chars[..start].last()), side(chars.get(end)));
+        let opens = !after.0 && (!after.1 || before.1) && (mark == '*' || before.1);
+        let closes = !before.0 && (!before.1 || after.1) && (mark == '*' || after.1);
+        while closes && let Some((opened, length)) = open[kind].pop() {
+            let used = left.min(length);
+            chars[opened + length - used..opened + length].fill(None);
+            chars[end - left..end - left + used].fill(None);
+            left -= used;
+            let other = &mut open[1 - kind];
+            let (Ok(after) | Err(after)) = other.binary_search_by_key(&opened, |run| run.0);
+            other.truncate(after);
+            if let rest @ 1.. = length - used {
+                open[kind].push((opened, rest));
+                break;
+            }
+            if left == 0 {
+                break;
+            }
+        }
+        if opens && left > 0 {
+            open[kind].push((end - left, left));
+        }
+    }
+    chars.into_iter().flatten().collect()
+}
+
 /// Trim a statement and strip any trailing `%%` comment outside quotes.
 pub(super) fn strip_inline_comment(raw: &str) -> &str {
     split_unquoted(raw, "%%")
@@ -449,6 +534,28 @@ pub(super) fn parse_kind_lines(
     expand_tabs: bool,
     mut on_body: impl FnMut(usize, usize, &str) -> Result<()>,
 ) -> Result<()> {
+    parse_kind_text(
+        source,
+        kind,
+        headers,
+        expand_tabs,
+        |number, indent, line| {
+            if line.starts_with("%%") {
+                return Ok(());
+            }
+            on_body(number, indent, line)
+        },
+    )
+}
+
+/// [`parse_kind_lines`] with the comments that take a whole line.
+fn parse_kind_text(
+    source: &str,
+    kind: &str,
+    headers: &[&str],
+    expand_tabs: bool,
+    mut on_body: impl FnMut(usize, usize, &str) -> Result<()>,
+) -> Result<()> {
     if source.len() > crate::MAX_INPUT_BYTES {
         return Err(format!("The {kind} exceeds the 16 MiB input limit"));
     }
@@ -464,7 +571,9 @@ pub(super) fn parse_kind_lines(
             raw
         };
         let trimmed = line.trim();
-        if handle_block_or_acc(trimmed, number, started, &mut in_block, &mut block_line) {
+        let comment = started && !in_block && trimmed.starts_with("%%");
+        if !comment && handle_block_or_acc(trimmed, number, started, &mut in_block, &mut block_line)
+        {
             return Ok(());
         }
         if !started {
@@ -588,7 +697,7 @@ const FAMILIES: &[(&str, &[&str], Render)] = &[
     ("eventmodeling", &["eventmodeling"], eventmodeling::eventmodeling_fitted),
     ("swimlane", &["swimlane-beta", "swimlane"], swimlane::swimlane_fitted),
     ("agentflow", &["agentflow", "agentflow-beta"], agentflow::agentflow_fitted),
-    ("railroad", &["railroad-beta", "railroad-ebnf-beta", "railroad-abnf-beta", "railroad-peg-beta", "railroad"], railroad::railroad_fitted),
+    ("railroad", &["railroad-beta", "railroad-ebnf-beta", "railroad-abnf-beta", "railroad-peg-beta", "railroad", "railroad-ebnf", "railroad-abnf", "railroad-peg"], railroad::railroad_fitted),
     ("zenuml", &["zenuml"], zenuml::zenuml_fitted),
 ];
 
@@ -645,26 +754,7 @@ fn mermaid_held(source: &str, max_width: Option<usize>) -> Result<crate::Frame> 
             Ok(())
         },
         |number, text| {
-            let mut line = text.trim();
-            loop {
-                if directive_line.is_some() {
-                    if let Some(end) = line.find("}%%") {
-                        line = line[end + 3..].trim();
-                        directive_line = None;
-                        continue;
-                    }
-                    return Ok(());
-                }
-                if line.starts_with("%%{") {
-                    if let Some(end) = line[3..].find("}%%") {
-                        line = line[end + 6..].trim();
-                        continue;
-                    }
-                    directive_line = Some(number);
-                    return Ok(());
-                }
-                break;
-            }
+            let line = past_directives(number, text, &mut directive_line).trim();
             if line.is_empty() || line.starts_with("%%") {
                 return Ok(());
             }
@@ -681,18 +771,18 @@ fn mermaid_held(source: &str, max_width: Option<usize>) -> Result<crate::Frame> 
         },
     )?;
     if let Some(open) = directive_line {
-        return Err(format!("Line {open}: unclosed directive `%%{{`"));
+        return Err(unclosed_directive(open));
     }
     let Some((number, line)) = first else {
         return Err(format!("The text is empty: {KINDS}"));
     };
-    let frame = if timeline::comment(line) && after_comment.is_some_and(timeline::header) {
+    let frame = if timeline::comment(line) && after_comment.and_then(timeline::header).is_some() {
         timeline::timeline_fitted(source, max_width)?
     } else {
         let word = line.split([' ', '\t', ';']).next().unwrap_or_default();
         if let Some((_, _, render)) = FAMILIES.iter().find(|(_, words, _)| words.contains(&word)) {
             render(source, max_width)?
-        } else if timeline::header(line) {
+        } else if timeline::header(line).is_some() {
             timeline::timeline_fitted(source, max_width)?
         } else if word.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') {
             return Err(format!("Line {number}: {KINDS}"));
@@ -736,6 +826,28 @@ fn names_target(line: &str) -> bool {
     line.split_whitespace().nth(1).is_some_and(|word| {
         !word.starts_with([':', '<']) && !word.contains("--") && !word.contains("..")
     })
+}
+
+/// A number as it was written, without the noise that adding fractions leaves.
+fn number_text(value: f64) -> String {
+    let rounded = (value * 1e6).round() / 1e6;
+    let value = if rounded == 0.0 || !rounded.is_finite() {
+        value
+    } else {
+        rounded
+    };
+    // A zero below nothing is still 0.
+    (value + 0.0).to_string()
+}
+
+/// The parts of `text` between the commas outside double quotes, trimmed.
+fn comma_list(text: &str) -> impl Iterator<Item = &str> {
+    let mut quoted = false;
+    text.split(move |c| {
+        quoted ^= c == '"';
+        c == ',' && !quoted
+    })
+    .map(str::trim)
 }
 
 /// `text` without its first word when that word is `word` in any letter case.
@@ -792,6 +904,34 @@ const ENTITIES: &[(&str, char)] = &[
     ("rbrace", '}'),
     ("nbsp", ' '),
     ("NonBreakingSpace", ' '),
+    ("ndash", '\u{2013}'),
+    ("mdash", '\u{2014}'),
+    ("lsquo", '\u{2018}'),
+    ("rsquo", '\u{2019}'),
+    ("ldquo", '\u{201c}'),
+    ("rdquo", '\u{201d}'),
+    ("hellip", '\u{2026}'),
+    ("laquo", '«'),
+    ("raquo", '»'),
+    ("bull", '•'),
+    ("middot", '·'),
+    ("larr", '←'),
+    ("uarr", '↑'),
+    ("rarr", '→'),
+    ("darr", '↓'),
+    ("harr", '↔'),
+    ("times", '×'),
+    ("divide", '÷'),
+    ("plusmn", '±'),
+    ("ne", '≠'),
+    ("le", '≤'),
+    ("ge", '≥'),
+    ("deg", '°'),
+    ("copy", '©'),
+    ("reg", '®'),
+    ("trade", '™'),
+    ("check", '✓'),
+    ("cross", '✗'),
 ];
 
 /// The length of the entity code such as `#59;` or `#quot;` at the start of `text`, if one is.
@@ -812,36 +952,51 @@ fn entity_length(text: &str) -> Option<usize> {
 /// the drawing is ASCII, one column a character.
 /// Strip optional surrounding single or double quotes, trim, and decode Mermaid entities.
 pub(super) fn clean_quoted(number: usize, raw: &str) -> Result<String> {
-    clean_quoted_span(number, raw, raw)
+    decode(number, unquoted(raw))
 }
 
-pub(super) fn clean_quoted_span(number: usize, raw: &str, source: &str) -> Result<String> {
-    let trimmed = raw.trim();
-    let unquoted = trimmed
-        .strip_prefix('"')
-        .and_then(|s| s.strip_suffix('"'))
-        .or_else(|| {
-            trimmed
-                .strip_prefix('\'')
-                .and_then(|s| s.strip_suffix('\''))
-        })
-        .unwrap_or(trimmed);
-    let source = if std::ptr::eq(raw, source) {
-        unquoted
-    } else {
-        source
-    };
-    decode_span(number, unquoted, source)
+/// `raw` without the white space and then the quotes round it.
+pub(super) fn unquoted(raw: &str) -> &str {
+    let raw = raw.trim();
+    let within = |quote| raw.strip_prefix(quote)?.strip_suffix(quote);
+    within('"').or_else(|| within('\'')).unwrap_or(raw)
 }
 
 fn decode(number: usize, text: &str) -> Result<String> {
     decode_span(number, text, text)
 }
 
+/// `text` as 1 line of a drawing: its codes as their characters, and a space for each line break.
 pub(super) fn decode_span(number: usize, text: &str, source: &str) -> Result<String> {
-    CURRENT_LINE.with(|cell| {
-        let borrow = cell.borrow();
-        let dropped = borrow.as_ref().is_some_and(|ctx| {
+    check_dropped(number, text, source)?;
+    let lines = split_breaks(number, text)?;
+    if let [line] = lines[..] {
+        return decode_unchecked(number, line);
+    }
+    let mut row = String::new();
+    for line in lines
+        .into_iter()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+    {
+        if !row.is_empty() {
+            row.push(' ');
+        }
+        row.push_str(&decode_unchecked(number, line)?);
+    }
+    Ok(row)
+}
+
+/// `text` with its codes as their characters, and each line break as it is written.
+fn decode_name(number: usize, text: &str) -> Result<String> {
+    check_dropped(number, text, text)?;
+    decode_unchecked(number, text)
+}
+
+/// Refuse text from `source` that has lost a `;` to a `style` or `classDef` rewrite.
+fn check_dropped(number: usize, text: &str, source: &str) -> Result<()> {
+    let dropped = CURRENT_LINE.with_borrow(|current| {
+        current.as_ref().is_some_and(|ctx| {
             ctx.number == number
                 && source
                     .as_ptr()
@@ -856,23 +1011,25 @@ pub(super) fn decode_span(number: usize, text: &str, source: &str) -> Result<Str
                                     .any(|at| (base..base + source.len()).contains(at))
                         })
                     })
-        });
-        if dropped {
-            return match first_hex_entity(text) {
-                Some(code) => Err(format!(
-                    "Line {number}: write {code} in decimal; Mermaid draws no hexadecimal code as its character"
-                )),
-                None => Err(format!(
-                    "Line {number}: Mermaid's style or classDef rewrite drops the ; in this text; end the line with ;"
-                )),
-            };
-        }
-        decode_entities(text).map_err(|error| format!("Line {number}: {error}"))
+        })
+    });
+    if !dropped {
+        return Ok(());
+    }
+    Err(match first_hex_entity(text) {
+        Some(code) => format!(
+            "Line {number}: write {code} in decimal; Mermaid draws no hexadecimal code as its character"
+        ),
+        None => format!(
+            "Line {number}: Mermaid's style or classDef rewrite drops the ; in this text; end the line with ;"
+        ),
     })
 }
 
+/// `text` with Mermaid's codes such as `#59;` and HTML's names such as `&lt;` as their characters.
+/// Mermaid keeps an `&` that starts no name it knows.
 pub(super) fn decode_unchecked(number: usize, text: &str) -> Result<String> {
-    decode_entities(text).map_err(|error| format!("Line {number}: {error}"))
+    decode_codes(text, &['#', '&']).map_err(|error| format!("Line {number}: {error}"))
 }
 
 fn is_hex_entity_name(name: &str) -> bool {
@@ -970,12 +1127,23 @@ pub(super) fn visit_line<'a>(
 }
 
 fn decode_entities(text: &str) -> Result<String> {
+    decode_codes(text, &['#'])
+}
+
+/// `text` with each code that starts with 1 of `marks` as its character.
+fn decode_codes(text: &str, marks: &[char]) -> Result<String> {
     let mut decoded = String::with_capacity(text.len());
     let mut rest = text;
-    while let Some(at) = rest.find('#') {
+    while let Some(at) = rest.find(marks) {
         decoded.push_str(&rest[..at]);
         rest = &rest[at..];
-        let length = entity_length(rest).unwrap_or(1);
+        let mut length = entity_length(rest).unwrap_or(1);
+        let known = ENTITIES
+            .iter()
+            .find(|known| rest.get(1..length - 1) == Some(known.0));
+        if rest.starts_with('&') && known.is_none() {
+            length = 1;
+        }
         let code = &rest[..length];
         let name = code.get(1..length - 1).unwrap_or("");
         let hexadecimal = is_hex_entity_name(name);
@@ -991,7 +1159,6 @@ fn decode_entities(text: &str) -> Result<String> {
                 format!("remove {code}, which names no character (Mermaid draws U+FFFD)")
             })?)
         } else {
-            let known = ENTITIES.iter().find(|e| e.0 == name);
             Some(known.map_or(char::REPLACEMENT_CHARACTER, |e| e.1))
         };
         match character {
@@ -1147,28 +1314,61 @@ impl Accessibility {
 /// Lines are read one at a time, so no copy of a long input is made.
 fn mermaid_lines<'a>(
     source: &'a str,
-    statement: impl FnMut(usize, &'a str) -> Result<()>,
-) -> Result<()> {
-    mermaid_lines_with(source, |_, _, _| Ok(()), statement)
-}
-
-/// [`mermaid_lines`], also giving `setting` each `key: value` line of front matter with its line
-/// number, the keys it sits under and its own key, and the value unquoted.
-fn mermaid_lines_with<'a>(
-    source: &'a str,
-    mut setting: impl FnMut(usize, &[&'a str], &'a str) -> Result<()>,
     mut statement: impl FnMut(usize, &'a str) -> Result<()>,
 ) -> Result<()> {
-    for line in statement_lines(source, &mut setting)? {
+    for line in statement_lines(source)? {
         let (number, text) = line?;
         visit_line(number, text, &mut statement)?;
     }
     Ok(())
 }
 
+/// [`mermaid_lines`] with its directives left in, also giving `setting` each `key: value` line of front matter with its line
+/// number, the keys it sits under and its own key, and the value unquoted.
+fn mermaid_lines_with<'a>(
+    source: &'a str,
+    mut setting: impl FnMut(usize, &[&'a str], &'a str) -> Result<()>,
+    mut statement: impl FnMut(usize, &'a str) -> Result<()>,
+) -> Result<()> {
+    for line in raw_lines(source, &mut setting)? {
+        let (number, text) = line?;
+        visit_line(number, text, &mut statement)?;
+    }
+    Ok(())
+}
+
+/// The lines [`mermaid_lines`] reads.
+fn statement_lines(source: &str) -> Result<impl Iterator<Item = Result<Line<'_>>>> {
+    let mut lines = raw_lines(source, &mut |_, _, _| Ok(()))?;
+    let mut open = None;
+    Ok(std::iter::from_fn(move || match lines.next() {
+        Some(Ok((number, text))) => Some(Ok((number, past_directives(number, text, &mut open)))),
+        None => open.take().map(|line| Err(unclosed_directive(line))),
+        error => error,
+    }))
+}
+
+/// What follows any `%%{ .. }%%` directives at the start of `line`. `open` holds the line of 1
+/// that runs over several lines.
+fn past_directives<'a>(number: usize, mut line: &'a str, open: &mut Option<usize>) -> &'a str {
+    while open.is_some() || line.trim_start().starts_with("%%{") {
+        let Some((_, rest)) = line.split_once("}%%") else {
+            open.get_or_insert(number);
+            return "";
+        };
+        *open = None;
+        line = rest;
+    }
+    line
+}
+
+fn unclosed_directive(line: usize) -> String {
+    format!("Line {line}: unclosed directive `%%{{`")
+}
+
 /// The lines [`mermaid_lines_with`] reads, ending in an error if their code block does not close
 /// or has text after it.
-fn statement_lines<'a, S: FnMut(usize, &[&'a str], &'a str) -> Result<()>>(
+fn raw_lines<'a, S: FnMut(usize, &[&'a str], &'a str) -> Result<()>>(
     source: &'a str,
     setting: &mut S,
 ) -> Result<impl Iterator<Item = Result<Line<'a>>> + use<'a, S>> {
@@ -1430,6 +1630,17 @@ pub fn table(text: &str, separator: u8, rules: TableRules) -> Result<crate::Fram
             crate::MAX_WIDTH
         ));
     }
+    let height = match rules {
+        TableRules::Every => 2 * rows.len() + 1,
+        TableRules::Header => rows.len() + 3,
+        TableRules::None => rows.len() + 2,
+    };
+    if height > crate::MAX_HEIGHT {
+        return Err(format!(
+            "The table is taller than {} rows",
+            crate::MAX_HEIGHT
+        ));
+    }
     let mut rule = String::from("+");
     for width in &widths {
         rule.push_str(&"-".repeat(width + 2));
@@ -1540,7 +1751,13 @@ fn assert_grammar_fixture(fixture: &str, count: usize, structure: impl Fn(&str) 
     for block in fixture.split("@@@@ source\n").skip(1) {
         let (source, expected) = block.split_once("@@@@ expected\n").unwrap();
         let source = source.replace("\\r\n", "\r\n");
-        assert_eq!(structure(&source), expected, "{source}");
+        // Mermaid's parser leaves HTML names to its renderer.
+        let expected: Vec<_> = expected
+            .split('\n')
+            .map(|line| decode_name(1, line))
+            .collect();
+        let expected = expected.into_iter().collect::<Result<Vec<_>>>().unwrap();
+        assert_eq!(structure(&source), expected.join("\n"), "{source}");
         checked += 1;
     }
     assert_eq!(checked, count);
@@ -1549,6 +1766,18 @@ fn assert_grammar_fixture(fixture: &str, count: usize, structure: impl Fn(&str) 
 #[cfg(test)]
 mod streaming_and_chart_tests {
     use super::*;
+
+    #[test]
+    fn a_statement_after_a_diagram_type_stands_apart_from_it() {
+        for (line, after) in [
+            ("pied", None),
+            ("pie", Some("")),
+            ("pie; title A", Some("title A")),
+            ("pie%% title A", Some("")),
+        ] {
+            assert_eq!(after_kind(line, "pie"), after, "{line}");
+        }
+    }
 
     #[test]
     fn mermaid_dispatches_quadrant_and_xychart() {

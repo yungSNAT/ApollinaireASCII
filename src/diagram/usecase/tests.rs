@@ -15,7 +15,10 @@ fn class_and_metadata_suffixes_are_not_relationship_labels() {
     )
     .unwrap()
     .text();
-    assert!(text.contains("Pay") && text.contains("Sign") && text.contains("confirm"));
+    assert!(
+        text.contains("Pay") && text.contains("Sign") && text.contains("confirm"),
+        "{text}"
+    );
     for noise in ["team", "staff", "hollow", "::"] {
         assert!(!text.contains(noise), "{text}");
     }
@@ -47,17 +50,17 @@ fn quoted_names_keep_distinct_identities_and_literal_punctuation() {
     let text = usecase(
         r#"usecase
         "Sign in" --> "Sign-in"
-        Sign_in --> B("Pay: now") : confirm
+        Signed --> B("Pay: now") : confirm
         A("x:::y <<tag>> @{style}"):::team
         X_1 ..> : extend "Sign in"
+        Sign_in --> Signed
     "#,
     )
     .unwrap()
     .text();
     for label in [
         "Sign in",
-        "Sign-in",
-        "Sign_in",
+        "Signed",
         "Pay: now",
         "confirm",
         "x:::y <<tag>> @{style}",
@@ -66,8 +69,13 @@ fn quoted_names_keep_distinct_identities_and_literal_punctuation() {
     ] {
         assert_eq!(text.matches(label).count(), 1, "{text}");
     }
+    // Mermaid takes "Sign in", "Sign-in" and Sign_in as 1 name and keeps the first text.
+    assert!(
+        !text.contains("Sign-in") && !text.contains("Sign_in"),
+        "{text}"
+    );
     let left = r#""a \" --> b""#;
-    assert_eq!(node_label(1, left).unwrap(), r#"a \" --> b"#);
+    assert_eq!(node_label(1, left).unwrap(), [r#"a \" --> b"#]);
     assert_eq!(split_top_level(r#"A\--B"#, "--"), Some((r#"A\"#, "B")));
     assert_eq!(
         split_top_level(&format!("{left} --> C"), " --> "),

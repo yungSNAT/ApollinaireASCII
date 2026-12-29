@@ -553,7 +553,9 @@ pub(super) fn layout_grouped(
     max_width: Option<usize>,
 ) -> Result<Frame> {
     let Some(limit) = max_width else {
-        return layout(graph, groups, None, MAX_WIDTH);
+        // Turned or with its text wrapped, a drawing too wide to hold may fit.
+        return layout(graph, groups, None, MAX_WIDTH)
+            .or_else(|error| layout_grouped(graph, groups, Some(MAX_WIDTH)).map_err(|_| error));
     };
     check_max_width(limit)?;
     if let Ok(frame) = layout(graph, groups, None, limit)

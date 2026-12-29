@@ -10,7 +10,7 @@ use apollinaire_ascii::{
 
 #[test]
 fn gantt_fixtures_match_their_golden_drawings() {
-    mermaid_support::golden("gantt", 5, None);
+    mermaid_support::golden("gantt", 9, None);
 }
 
 fn rows(source: &str) -> Vec<String> {
@@ -21,8 +21,26 @@ fn rows(source: &str) -> Vec<String> {
 fn gantt_reads_counts_times_months_and_short_years() {
     // Seconds and milliseconds since 1970, each 1 column wide.
     for (format, axis, drawn) in [
-        ("X", "%s", ["A ==", "B   ===", "  +--+-", "  0  3"]),
-        ("x", "%L", ["A ==", "B   ===", "  +----", "  000"]),
+        (
+            "X",
+            "%s",
+            [
+                "A ====================",
+                "B                     ==============================",
+                "  +---------+---------+---------+---------+---------",
+                "  0         1         2         3         4",
+            ],
+        ),
+        (
+            "x",
+            "%L",
+            [
+                "A ====================",
+                "B                     ==============================",
+                "  +---------+---------+---------+---------+---------",
+                "  000       001       002       003       004",
+            ],
+        ),
     ] {
         let chart = format!("gantt\ndateFormat {format}\naxisFormat {axis}\nA :0, 2\nB :2, 5");
         assert_eq!(rows(&chart)[..4], drawn, "{chart}");
@@ -32,16 +50,31 @@ fn gantt_reads_counts_times_months_and_short_years() {
     for (format, [a, b, c]) in [
         ("YYYY-MM", ["2026-02", "2026-03", "1999-01"]),
         ("MM/DD/YY", ["02/01/26", "03/01/26", "01/01/99"]),
+        ("YYYY-M-D", ["2026-2-1", "2026-3-1", "1999-1-1"]),
+        ("D/MM/YYYY", ["1/02/2026", "1/03/2026", "1/01/1999"]),
+        ("MMM YYYY", ["Feb 2026", "Mar 2026", "Jan 1999"]),
+        (
+            "DD MMMM YYYY",
+            ["01 February 2026", "01 March 2026", "01 January 1999"],
+        ),
     ] {
         let chart = format!("gantt\ndateFormat {format}\nA :{a}, {b}\nB :{c}, 1d");
         assert_eq!(rows(&chart), plain, "{chart}");
     }
     // A time with no date starts at midnight, and its axis shows times.
     let times = rows("gantt\ndateFormat HH:mm\nA :00:00, 02:00\nB :02:00, 1h");
-    assert_eq!(times[..4], ["A ==", "B   =", "  +--", "  00:00"]);
+    assert_eq!(
+        times[..4],
+        [
+            "A ====================",
+            "B                     ==========",
+            "  +---------+---------+---------",
+            "  00:00     01:00     02:00"
+        ]
+    );
     // Every field at its most.
     let last = "gantt\ndateFormat HH:mm:ss.SSS\naxisFormat %H:%M:%S.%L\nA :23:59:59.999, 1s";
-    assert!(rows(last).concat().contains("23:59:59.999"), "{last}");
+    assert!(rows(last).concat().contains("00:00:00.000"), "{last}");
     assert!(gantt(&last.replace("23:", "24:")).is_err());
     let short = rows("gantt\ndateFormat YY-MM-DD\nA :68-01-01, 1d").concat();
     assert!(short.contains("2068-01-01"), "{short}");
@@ -49,14 +82,10 @@ fn gantt_reads_counts_times_months_and_short_years() {
     let days = rows("gantt\ndateFormat X\nA :1700000000, 7d").concat();
     assert!(days.contains("2023-11-14"), "{days}");
     for format in [
-        "YYYY-M-D",
-        "D/MM/YYYY",
-        "MMM YYYY",
         "YYYY-DD",
         "MM-DD",
         "hh:mm",
         "YYYY-MM-DD HH:MM",
-        "DD MMMM YYYY",
         "YYYY-MM-DD[T]HH:mm",
         "YYYY-MM-DDTHH:mm:ssZ",
         "Q",
@@ -71,8 +100,11 @@ fn gantt_reads_counts_times_months_and_short_years() {
     let timed = rows("gantt\ndateFormat YYYY-MM-DDTHH:mm\nA :2026-01-05T06:07, 1d");
     assert!(timed.concat().contains("2026-01-05"), "{timed:?}");
     let quarters = rows("gantt\naxisFormat Q%q\nA :2026-01-01, 300d");
-    let named = ["Q1  ", "Q2  ", "Q3  "].map(|q| q.repeat(6)).concat();
-    assert_eq!(quarters[2], format!("  {named}Q4"));
+    // A tick whose label repeats the last one shows none.
+    assert_eq!(
+        quarters[2],
+        "  Q1                        Q2                   Q3                   Q4"
+    );
 }
 
 #[test]
@@ -86,12 +118,12 @@ fn gantt_places_bars_by_date_and_dependency() {
   D :1d"
         ),
         [
-            "A ==",
-            "B   ===",
-            "C  =",
-            "D   =",
-            "  +----",
-            "  2026-01-01",
+            "A ====================",
+            "B                     ==============================",
+            "C           ==========",
+            "D                     ==========",
+            "  +-------------------+-------------------+---------",
+            "  2026-01-01          2026-01-03          2026-01-05",
             "= task",
         ]
     );
@@ -139,7 +171,13 @@ fn gantt_pushes_a_length_past_excluded_days() {
   A :2026-01-02, 2d
   B :1d",
     );
-    assert_eq!(weekends[..2], ["A ====", "B     ="]);
+    assert_eq!(
+        weekends[..2],
+        [
+            "A ========================================",
+            "B                                         =========="
+        ]
+    );
     let included = rows(
         "gantt
   excludes weekends
@@ -148,7 +186,13 @@ fn gantt_pushes_a_length_past_excluded_days() {
   B :1d",
     );
     // The included Saturday counts; Sunday pushes the end to Monday, and the bar stops at Sunday.
-    assert_eq!(included[..2], ["A ==", "B    ="]);
+    assert_eq!(
+        included[..2],
+        [
+            "A ====================",
+            "B                               =========="
+        ]
+    );
     let friday = rows(
         "gantt
   weekend friday
@@ -156,7 +200,13 @@ fn gantt_pushes_a_length_past_excluded_days() {
   A :2026-01-01, 2d
   B :1d",
     );
-    assert_eq!(friday[..2], ["A ====", "B     ="]);
+    assert_eq!(
+        friday[..2],
+        [
+            "A ========================================",
+            "B                                         =========="
+        ]
+    );
     // An end given as a date is kept, excluded days or not; inclusiveEndDates adds its day.
     let dated = rows(
         "gantt
@@ -165,7 +215,13 @@ fn gantt_pushes_a_length_past_excluded_days() {
   A :2026-01-02, 2026-01-05
   B :1d",
     );
-    assert_eq!(dated[..2], ["A ===", "B    ="]);
+    assert_eq!(
+        dated[..2],
+        [
+            "A ==============================",
+            "B                               =========="
+        ]
+    );
     let inclusive = rows(
         "gantt
   dateFormat YYYY-MM-DD
@@ -173,7 +229,54 @@ fn gantt_pushes_a_length_past_excluded_days() {
   A :2026-01-02, 2026-01-03
   B :1d",
     );
-    assert_eq!(inclusive[..2], ["A ==", "B   ="]);
+    assert_eq!(
+        inclusive[..2],
+        ["A ====================", "B                     =========="]
+    );
+}
+
+#[test]
+fn gantt_draws_what_mermaid_forgives() {
+    // The later of 2 tasks with 1 id is the one that others follow.
+    assert_eq!(
+        rows("gantt\nA :a, 2026-01-01, 1d\nB :a, 2026-01-03, 1d\nC :after a, 1d")[..3],
+        [
+            "A ==========",
+            "B                     ==========",
+            "C                               ==========",
+        ]
+    );
+    let plain = rows("gantt\nA :2026-01-01, 1d");
+    assert_eq!(rows("gantt\nexcludes 2026-13-01\nA :2026-01-01, 1d"), plain);
+    let count = rows("gantt\naxisFormat %Q\nA :2026-01-01, 1d");
+    assert_eq!(count[2], "  1767225600000");
+    // A lone % at the end shows nothing, and the axis stays at the bottom.
+    let day = rows("gantt\naxisFormat %d%\nA :2026-01-01, 1d");
+    assert_eq!(day[2], "  01");
+    let bare = rows("gantt\naxisFormat %\nA :2026-01-01, 1d");
+    assert_eq!(bare, ["A ==========", "  +---------", "= task"]);
+    let below = rows("gantt\nA :2026-01-01, 1d");
+    for top in ["topAxis", "TOPAXIS % note"] {
+        assert_eq!(rows(&format!("gantt\n{top}\nA :2026-01-01, 1d")), below);
+    }
+    // Every other field of d3's, with its padding.
+    let fields =
+        rows("gantt\naxisFormat %G %g %j %U %W %V %u %w %I %p %-d %_d %0d\nA :2026-01-05, 1d");
+    assert_eq!(fields[2], "  2026 26 005 01 01 02 1 1 12 AM 5  5 05");
+    let clock = "gantt\ndateFormat YYYY-MM-DD HH:mm\naxisFormat %c\nA :2026-01-05 15:04, 1d";
+    assert_eq!(rows(clock)[2], "  1/5/2026, 3:04:00 PM");
+    let fraction = clock
+        .replace("%c", "%S.%f")
+        .replace("HH:mm", "HH:mm:ss.SSS");
+    let fraction = rows(&fraction.replace("15:04", "15:04:05.678"));
+    assert_eq!(fraction[2], "  05.678000");
+    assert_eq!(
+        gantt(&clock.replace("%c", "%Z")).unwrap_err(),
+        "Line 3: axisFormat %Z is not drawn; %Y, %m, %d, %b, %a, %H and %M are common ones"
+    );
+    // Part of a month is whole months.
+    let months = |length: &str| rows(&format!("gantt\nA :2026-01-01, {length}"));
+    assert_eq!(months("1.5M"), months("1M"));
 }
 
 #[test]
@@ -183,7 +286,7 @@ fn gantt_legend_names_only_the_kinds_drawn() {
   A :done, 2026-01-01, 2d
   B :milestone, 2026-01-02, 0d",
     );
-    assert_eq!(drawn[..2], ["A ##", "B  *"]);
+    assert_eq!(drawn[..2], ["A ####################", "B           *"]);
     assert_eq!(drawn.last().unwrap(), "# done  * milestone");
 }
 
@@ -248,10 +351,6 @@ fn gantt_refuses_invalid_charts() {
         ),
         ("gantt\n  A :after b, 1d", "Line 2: no task has the id 'b'"),
         (
-            "gantt\n  A :a, 2026-01-01, 1d\n  B :a, 2026-01-01, 1d",
-            "Line 3: task id 'a' is used twice",
-        ),
-        (
             "gantt\n  A :a, after b, 1d\n  B :b, after a, 1d",
             "Line 2: the task's start or end refers to tasks in a loop",
         ),
@@ -269,7 +368,7 @@ fn gantt_refuses_invalid_charts() {
         ),
         (
             "gantt\n  dateFormat DD.MM\n  A :01.01, 1d",
-            "Line 2: dateFormat is X, x or made of YYYY or YY, MM, DD, HH, mm, ss and SSS, with a year before any month and a month before any day",
+            "Line 2: dateFormat is X, x or made of YYYY or YY, MMMM, MMM, MM or M, DD or D, HH or H, mm or m, ss or s and SSS, each once, with a year if it has a month and a month if it has a day",
         ),
         (
             "gantt\n  dateFormat HH:mm\n  axisFormat %%H %d\n  A :10:00, 1h",
@@ -280,14 +379,6 @@ fn gantt_refuses_invalid_charts() {
             "Line 3: excludes needs a dateFormat with a year",
         ),
         ("gantt\n  dateFormat", "Line 2: dateFormat needs a format"),
-        (
-            "gantt\n  axisFormat %Q\n  A :2026-01-01, 1d",
-            "Line 2: axisFormat uses %Y, %y, %m, %d, %e, %H, %M, %S, %L, %s, %b, %B, %a, %A, %q and %%, not %Q",
-        ),
-        (
-            "gantt\n  excludes 2026-13-01\n  A :2026-01-01, 1d",
-            "Line 2: '2026-13-01' is not a YYYY-MM-DD date",
-        ),
         (
             "gantt\n  weekend sunday",
             "Line 2: weekend is friday or saturday, not 'sunday'",
@@ -343,7 +434,7 @@ fn gantt_reads_times_and_writes_every_axis_field() {
     );
     assert_eq!(
         drawn[2],
-        "  2026 26 01 04  4 05 06 07 Jan January Sun Sunday %"
+        "2026 26 01 04  4 05 06 07 Jan January Sun Sunday %"
     );
     let not_read = |text: &str| {
         format!(
@@ -359,11 +450,6 @@ fn gantt_reads_times_and_writes_every_axis_field() {
         ("gantt\n  A :2026/01/01, 1d", not_read("2026/01/01")),
         ("gantt\n  A :2026-01-01x, 1d", not_read("2026-01-01x")),
         ("gantt\n  A :2026-01-01, 1..2d", not_read("1..2d")),
-        (
-            "gantt\n  axisFormat %\n  A :2026-01-01, 1d",
-            "Line 2: axisFormat uses %Y, %y, %m, %d, %e, %H, %M, %S, %L, %s, %b, %B, %a, %A, %q and %%, not % "
-                .to_owned(),
-        ),
     ] {
         assert_eq!(gantt(source).unwrap_err(), message, "{source}");
     }
@@ -383,21 +469,27 @@ fn gantt_walks_exclusions_from_the_day_after_the_start() {
     let saturday = rows(
         "gantt\n  dateFormat YYYY-MM-DD\n  excludes weekends\n  A :2026-01-02, 2026-01-03\n  B :1d",
     );
-    assert_eq!(saturday[..2], ["A =", "B  ="]);
+    assert_eq!(saturday[..2], ["A ==========", "B           =========="]);
     // An excluded start date does not push the end.
     let excluded = rows("gantt\n  excludes 2026-01-05\n  A :2026-01-05, 2d");
-    assert_eq!(excluded[0], "A ==");
+    assert_eq!(excluded[0], "A ====================");
     // A 0d milestone on an excluded Saturday stays on Saturday.
     let milestone = rows(
         "gantt\n  dateFormat YYYY-MM-DD\n  excludes weekends\n  A :2026-01-01, 2026-01-05\n  M :milestone, 2026-01-03, 0d",
     );
-    assert_eq!(milestone[..2], ["A ====", "M   *"]);
+    assert_eq!(
+        milestone[..2],
+        [
+            "A ========================================",
+            "M                     *"
+        ]
+    );
 }
 
 #[test]
 fn gantt_draws_tabs_as_spaces_and_adds_calendar_months() {
     let tabs = rows("gantt\n  title X\tY\n  section S\tT\n  A\tB :2026-01-01, 1d");
-    assert_eq!(tabs[..4], ["X Y", "", "S T", "  A B ="]);
+    assert_eq!(tabs[..4], ["X Y", "", "S T", "  A B =========="]);
     // A month from 31 January ends on 28 February, where B starts.
     let month = rows("gantt\n  A :a, 2026-01-31, 1M\n  B :after a, 1d\n  C :2026-02-28, 1d");
     assert_eq!(month[1][1..], month[2][1..]);
@@ -411,7 +503,7 @@ fn gantt_draws_tabs_as_spaces_and_adds_calendar_months() {
             "Line 2: a task lasts at most 100 years"
         );
     }
-    for length in [".5d", "5.d", "1.5M", "1.2.3d"] {
+    for length in [".5d", "5.d", "1.2.3d"] {
         let message = gantt(&format!("gantt\n  A :2026-01-01, {length}")).unwrap_err();
         assert!(
             message.contains("nor a length in ms, s, m, h, d, w, M or y"),
@@ -462,15 +554,15 @@ fn gantt_places_tasks_as_mermaid_draws_them() {
         iso[..6],
         [
             // 5 to 12 January, drawn to Saturday 10: the bar stops before the weekend.
-            "A    =====",
+            "A          ===============",
             // after a: Monday 12.
-            "B           =",
+            "B                               ===",
             // An end written YYYY-MM-DD is kept: 2 to 5 January.
-            "C ===",
-            "D    =",
+            "C =========",
+            "D          ===",
             // until f moves past the weekend like a length, and is drawn to Saturday 17.
-            "E            ====",
-            "F                =",
+            "E                                  ============",
+            "F                                              ===",
         ]
     );
     // Any other date format moves the end: 2 to 7 January, drawn to the 7th.
@@ -481,7 +573,13 @@ fn gantt_places_tasks_as_mermaid_draws_them() {
   A :a, 02/01/2026, 05/01/2026
   B :b, after a, 1d",
     );
-    assert_eq!(other[..2], ["A =====", "B      ="]);
+    assert_eq!(
+        other[..2],
+        [
+            "A ==================================================",
+            "B                                                   =========="
+        ]
+    );
 }
 
 #[test]
@@ -497,7 +595,10 @@ fn gantt_skips_accessibility_lines_in_any_case_and_draws_tasks_named_like_them()
   accTitleX :a, 2026-01-01, 1d
   accDescr2 :b, after a, 1d",
     );
-    assert_eq!(drawn[..2], ["accTitleX =", "accDescr2  ="]);
+    assert_eq!(
+        drawn[..2],
+        ["accTitleX ==========", "accDescr2           =========="]
+    );
 }
 
 #[test]
@@ -856,20 +957,11 @@ fn gantt_reads_keywords_in_any_case_and_semicolons_as_mermaid_does() {
             "%%{init: {\n  gantt\n  T :2026-01-01, 1d",
             format!("Line 1: {unclosed_directive}"),
         ),
-        // `topAxis` fails in Mermaid 12.4.0 because gantt.jison calls `yy.TopAxis()` instead of
-        // `enableTopAxis`; `inclusiveEndDates` ends at a word boundary, and the rest of the line
-        // is the next statement.
-        (
-            "gantt\n  topAxis\n  T :2026-01-01, 1d",
-            "Line 2: Mermaid fails on topAxis because its Gantt grammar calls TopAxis instead of enableTopAxis; remove topAxis".to_owned(),
-        ),
-        (
-            "gantt\n  TOPAXIS % note\n  T :2026-01-01, 1d",
-            "Line 2: Mermaid fails on topAxis because its Gantt grammar calls TopAxis instead of enableTopAxis; remove topAxis".to_owned(),
-        ),
+        // `topAxis` and `inclusiveEndDates` end at a word boundary, and the rest of the line is
+        // the next statement.
         (
             "gantt\n  topAxis Launch :2026-01-01, 1d",
-            "Line 2: Mermaid fails on topAxis because its Gantt grammar calls TopAxis instead of enableTopAxis; remove topAxis".to_owned(),
+            "Line 2: Mermaid reads topAxis as a setting; put the rest on its own line".to_owned(),
         ),
         (
             "gantt\n  InclusiveEndDates Launch :2026-01-01, 1d",
@@ -878,7 +970,7 @@ fn gantt_reads_keywords_in_any_case_and_semicolons_as_mermaid_does() {
         ),
         (
             "gantt\n  topAxis-x :2026-01-01, 1d",
-            "Line 2: Mermaid fails on topAxis because its Gantt grammar calls TopAxis instead of enableTopAxis; remove topAxis".to_owned(),
+            "Line 2: Mermaid reads topAxis as a setting; put the rest on its own line".to_owned(),
         ),
         (
             "gantt\n  inclusiveEndDates;",
@@ -1078,4 +1170,19 @@ fn directives_before_gantt_and_after_comments_follow_mermaid() {
         gantt("gantt\n  %% note\n  %%{init: {\n  T :2026-01-01, 1d").unwrap_err(),
         "Line 3: Mermaid deletes a directive up to its first }%% or the end of the text, later lines included; end the directive with }%%"
     );
+}
+
+#[test]
+fn gantt_keeps_every_row_within_any_width() {
+    let chart =
+        "gantt\naxisFormat %d %B\nsection One\nA :2026-01-28, 40d\nM :milestone, 2026-03-09, 0d";
+    for width in 3..100 {
+        let drawn = mermaid_with_max_width(chart, width).unwrap();
+        assert!(drawn.width() <= width, "{width}:\n{}", drawn.text());
+    }
+    // The last label may end at the last column.
+    for (width, shown) in [(27, false), (28, true)] {
+        let drawn = mermaid_with_max_width("gantt\nA :2026-01-01, 3d", width).unwrap();
+        assert_eq!(drawn.text().contains(" 2026-01-03"), shown, "{width}");
+    }
 }

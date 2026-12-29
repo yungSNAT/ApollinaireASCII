@@ -4,7 +4,7 @@
 //! Mermaid treemap diagrams (`treemap-beta` / `treemap`) drawn as nested ASCII boxes with
 //! weights and proportional shares; see [`treemap`].
 
-use super::decode;
+use super::{decode, number_text, parse_title, prepend_title, strip_inline_comment};
 use crate::{Frame, Result};
 
 const DEFAULT_WIDTH: usize = 80;
@@ -29,6 +29,7 @@ pub fn treemap(source: &str) -> Result<Frame> {
 
 pub(super) fn treemap_fitted(source: &str, max_width: Option<usize>) -> Result<Frame> {
     let mut tree = super::IndentTree::<Node>::default();
+    let mut title = None;
     super::parse_kind_lines(
         source,
         "treemap",
@@ -37,6 +38,11 @@ pub(super) fn treemap_fitted(source: &str, max_width: Option<usize>) -> Result<F
         |number, indent, trimmed| {
             // Ignore Mermaid classDef / class styling lines.
             if trimmed.starts_with("classDef ") || trimmed.starts_with("class ") {
+                return Ok(());
+            }
+            let trimmed = strip_inline_comment(trimmed);
+            if let Some(text) = trimmed.strip_prefix("title ") {
+                title = Some(parse_title(number, "treemap", text)?);
                 return Ok(());
             }
             let (label, value) = parse_entry(number, trimmed)?;
@@ -58,7 +64,8 @@ pub(super) fn treemap_fitted(source: &str, max_width: Option<usize>) -> Result<F
     if tree.roots.is_empty() {
         return Err("A treemap needs at least one section or leaf".into());
     }
-    draw(&tree.roots, max_width)
+    let frame = draw(&tree.roots, max_width)?;
+    prepend_title(frame, title.as_deref(), max_width, "treemap")
 }
 
 struct Node {
@@ -77,24 +84,36 @@ impl Node {
     }
 }
 
-fn parse_entry(number: usize, text: &str) -> Result<(String, Option<f64>)> {
-    // Strip optional trailing `:::className`.
-    let clean = text.split(":::").next().unwrap_or(text).trim();
-    let (raw_label, value) = if let Some(rest) = clean.strip_prefix('"') {
-        let Some(end) = rest.find('"') else {
+fn parse_entry<'a>(number: usize, text: &'a str) -> Result<(String, Option<f64>)> {
+    // A `:::className` may end the line.
+    let unclassed = |text: &'a str| {
+        let (text, class) = text.split_once(":::").unwrap_or((text, ""));
+        let other = |c: char| !(c.is_alphanumeric() || "_- ".contains(c));
+        if class.contains(other) {
+            return Err(format!("Line {number}: '{class}' is not a class name"));
+        }
+        Ok(text.trim())
+    };
+    let (raw_label, value) = if let Some(quote @ ('"' | '\'')) = text.trim().chars().next() {
+        let rest = &text.trim()[1..];
+        let Some(end) = rest.find(quote) else {
             return Err(format!("Line {number}: unclosed quote in treemap entry"));
         };
         let label = &rest[..end];
-        let tail = rest[end + 1..].trim();
-        if let Some(num_str) = tail.strip_prefix(':') {
-            (label, Some(parse_weight(number, num_str.trim())?))
-        } else {
-            (label, None)
+        let tail = unclassed(&rest[end + 1..])?;
+        match tail.strip_prefix([':', ',']) {
+            Some(value) => (label, Some(parse_weight(number, value.trim())?)),
+            None if tail.is_empty() => (label, None),
+            None => {
+                return Err(format!(
+                    "Line {number}: expected `:` and a value after the treemap label, not `{tail}`"
+                ));
+            }
         }
-    } else if let Some((left, right)) = clean.rsplit_once(':') {
+    } else if let Some((left, right)) = unclassed(text)?.rsplit_once(':') {
         (left.trim(), Some(parse_weight(number, right.trim())?))
     } else {
-        (clean, None)
+        (unclassed(text)?, None)
     };
     let label = decode(number, raw_label.trim())?;
     if label.is_empty() {
@@ -104,7 +123,9 @@ fn parse_entry(number: usize, text: &str) -> Result<(String, Option<f64>)> {
 }
 
 fn parse_weight(number: usize, raw: &str) -> Result<f64> {
+    // Mermaid reads the commas between thousands.
     let v: f64 = raw
+        .replace(',', "")
         .parse()
         .map_err(|_| format!("Line {number}: invalid treemap weight `{raw}`"))?;
     if !v.is_finite() || v < 0.0 {
@@ -113,14 +134,6 @@ fn parse_weight(number: usize, raw: &str) -> Result<f64> {
         ));
     }
     Ok(v)
-}
-
-fn format_num(v: f64) -> String {
-    if (v.fract()).abs() < 1e-9 {
-        format!("{v:.0}")
-    } else {
-        format!("{v:.1}")
-    }
 }
 
 fn share_pct(total: f64, grand_total: f64) -> f64 {
@@ -135,7 +148,7 @@ fn render_node(node: &Node, grand_total: f64, width: usize, out: &mut Vec<String
     let inner = width - 4;
     let total = node.total();
     let pct = share_pct(total, grand_total);
-    let title = format!("{} ({}, {:.0}%)", node.label, format_num(total), pct);
+    let title = format!("{} ({}, {:.0}%)", node.label, number_text(total), pct);
     let border = format!("+{}+", "-".repeat(inner + 2));
     out.push(border.clone());
     for part in super::graph::wrap_lines(&title, inner) {
@@ -167,7 +180,7 @@ fn render_node(node: &Node, grand_total: f64, width: usize, out: &mut Vec<String
 fn render_compact_child(node: &Node, grand_total: f64, inner: usize, out: &mut Vec<String>) {
     let total = node.total();
     let pct = share_pct(total, grand_total);
-    let line = format!("- {} ({}, {:.0}%)", node.label, format_num(total), pct);
+    let line = format!("- {} ({}, {:.0}%)", node.label, number_text(total), pct);
     for part in super::graph::wrap_lines(&line, inner) {
         out.push(format!("| {part:<inner$} |"));
     }

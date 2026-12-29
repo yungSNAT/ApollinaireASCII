@@ -94,10 +94,17 @@ test('readBoundedText enforces size limits, read errors and UTF-8 validation', a
     );
 
     const badUtf8 = path.join(dir, 'bad.bin');
-    fs.writeFileSync(badUtf8, Buffer.from([0xff, 0xfe, 0xfd]));
+    fs.writeFileSync(badUtf8, Buffer.from([0xff, 0xfd]));
     await assert.rejects(
       () => readBoundedText(badUtf8, Readable.from([]), 1024),
       /Text input must be UTF-8 containing printable ASCII/,
+    );
+
+    const badUtf16 = path.join(dir, 'bad16.bin');
+    fs.writeFileSync(badUtf16, Buffer.from([0xff, 0xfe, 0xfd]));
+    await assert.rejects(
+      () => readBoundedText(badUtf16, Readable.from([]), 1024),
+      /starts as UTF-16 text but is not valid UTF-16/,
     );
 
     const fromStdin = await readBoundedText('-', Readable.from(['graph LR\n  A --> B']), 1024);
@@ -298,7 +305,15 @@ test('bin/apollinaire.mjs matches native apollinaire diagram output and errors b
     { name: 'bom-markdown', args: ['diagram', '-', '--markdown'], input: '\ufeff```mermaid\ngraph LR\n  A --> B\n```\n' },
     { name: 'bom-twice-error', args: ['diagram', '-'], input: '\ufeff\ufeffgraph LR\n  A --> B\n' },
     { name: 'tab-in-error', args: ['diagram', '-'], input: 'classDiagram\n  a\tb\n' },
-    { name: 'invalid-utf8-error', args: ['diagram', '-'], input: Buffer.from([0xff, 0xfe]) },
+    { name: 'invalid-utf8-error', args: ['diagram', '-'], input: Buffer.from([0xff, 0xfd]) },
+    { name: 'utf16', args: ['diagram', '-'], input: Buffer.from('\ufeffgraph LR\n  A --> B\n', 'utf16le') },
+    { name: 'utf16-bom-twice-markdown', args: ['diagram', '-', '--markdown'], input: Buffer.from('\ufeff\ufeff```mermaid\ngraph LR\n  A --> B\n```\n', 'utf16le') },
+    { name: 'utf16-bom-twice-error', args: ['diagram', '-'], input: Buffer.from('\ufeff\ufeffgraph LR\n  A --> B\n', 'utf16le') },
+    { name: 'utf16-big-endian', args: ['diagram', '-'], input: Buffer.from('\ufeffgraph LR\n  A --> B\n', 'utf16le').swap16() },
+    { name: 'utf16-markdown', args: ['diagram', '-', '--markdown'], input: Buffer.from('\ufeff```mermaid\ngraph LR\n  A --> B\n```\n', 'utf16le') },
+    { name: 'utf16-empty-error', args: ['diagram', '-'], input: Buffer.from([0xff, 0xfe]) },
+    { name: 'utf16-odd-error', args: ['diagram', '-'], input: Buffer.from([0xff, 0xfe, 0x67]) },
+    { name: 'utf16-surrogate-error', args: ['diagram', '-'], input: Buffer.from([0xff, 0xfe, 0x00, 0xd8]) },
   ];
 
   checkCaseResult({ name: 'synthetic-ok' }, { status: 0 }, '');

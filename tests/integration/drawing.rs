@@ -359,6 +359,19 @@ fn tables_size_columns_to_their_widest_cell_and_rule_the_chosen_rows() {
 }
 
 #[test]
+fn tables_fill_every_row_a_drawing_has() {
+    for (rules, most) in [
+        (TableRules::Header, 253),
+        (TableRules::Every, 127),
+        (TableRules::None, 254),
+    ] {
+        table(&"a\n".repeat(most), b'|', rules).unwrap();
+        let error = table(&"a\n".repeat(most + 1), b'|', rules).unwrap_err();
+        assert_eq!(error, "The table is taller than 256 rows");
+    }
+}
+
+#[test]
 fn tables_refuse_blank_text_unprintable_bytes_and_oversized_results() {
     for blank in ["", "\n \n"] {
         assert_eq!(
@@ -925,6 +938,10 @@ fn flowcharts_refuse_what_they_cannot_draw_with_its_line() {
             "Line 1: a flowchart starts with flowchart or graph and a direction",
         ),
         (
+            "pie LR",
+            "Line 1: a flowchart starts with flowchart or graph and a direction",
+        ),
+        (
             "graph TD\nA --> caf\u{e9}",
             "Line 2: a node is named with ASCII letters, digits and _; other letters go in its text",
         ),
@@ -1108,23 +1125,23 @@ fn flowcharts_refuse_drawings_over_512_columns_or_256_rows() {
         flowchart(&format!("graph TD\n{}", "A --> B\n".repeat(4096))).unwrap_err(),
         "The flowchart needs at least 8195 columns; the limit is 512"
     );
-    // Arriving and leaving links each count on their own: X's 127 ports need 257 rows whilst
+    // Arriving and leaving links each count on their own: X's 301 ports need 605 rows whilst
     // every other rank fits.
     assert_eq!(
         flowchart(&format!(
             "graph LR\n{}B ---> X\n",
-            "A ----> X\n".repeat(126)
+            "A ----> X\n".repeat(300)
         ))
         .unwrap_err(),
-        "The flowchart needs at least 257 rows; the limit is 256"
+        "The flowchart needs at least 605 rows; the limit is 256"
     );
     assert_eq!(
         flowchart(&format!(
             "graph LR\n{}X ---> B\n",
-            "X ----> A\n".repeat(126)
+            "X ----> A\n".repeat(300)
         ))
         .unwrap_err(),
-        "The flowchart needs at least 257 rows; the limit is 256"
+        "The flowchart needs at least 605 rows; the limit is 256"
     );
     // Input over 16 MiB is refused before it is read.
     assert_eq!(

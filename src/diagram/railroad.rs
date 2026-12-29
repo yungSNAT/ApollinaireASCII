@@ -15,6 +15,9 @@ const HEADERS: &[&str] = &[
     "railroad-abnf-beta",
     "railroad-peg-beta",
     "railroad",
+    "railroad-ebnf",
+    "railroad-abnf",
+    "railroad-peg",
 ];
 const MAX_RULES: usize = 64;
 const MAX_DEPTH: usize = 32;
@@ -37,8 +40,13 @@ pub(super) fn railroad_fitted(source: &str, max_width: Option<usize>) -> Result<
     if source.len() > MAX_INPUT_BYTES {
         return Err("The railroad diagram exceeds the 16 MiB input limit".into());
     }
-    let (dialect, title, body) = collect_body(source)?;
-    let rules = parse_rules(dialect, &body)?;
+    let mut numbers = Vec::new();
+    let (dialect, title, body) = collect_body(source, &mut numbers)?;
+    let mut at = 0;
+    let rules = parse_rules(dialect, &body, &mut at).map_err(|error| {
+        let number = numbers.get(at).or(numbers.last()).unwrap_or(&1);
+        format!("Line {number}: {error}")
+    })?;
     if rules.is_empty() {
         return Err("A railroad diagram needs at least one grammar rule".into());
     }
@@ -56,9 +64,9 @@ enum Dialect {
 fn header_dialect(word: &str) -> Option<Dialect> {
     match word {
         "railroad-beta" | "railroad" => Some(Dialect::Ir),
-        "railroad-ebnf-beta" => Some(Dialect::Ebnf),
-        "railroad-abnf-beta" => Some(Dialect::Abnf),
-        "railroad-peg-beta" => Some(Dialect::Peg),
+        "railroad-ebnf-beta" | "railroad-ebnf" => Some(Dialect::Ebnf),
+        "railroad-abnf-beta" | "railroad-abnf" => Some(Dialect::Abnf),
+        "railroad-peg-beta" | "railroad-peg" => Some(Dialect::Peg),
         _ => None,
     }
 }
@@ -74,7 +82,11 @@ fn title_value(text: &str, dialect: Option<Dialect>) -> Option<&str> {
     .then_some(value)
 }
 
-fn collect_body(source: &str) -> Result<(Dialect, Option<String>, String)> {
+/// The dialect, title and grammar, with the source line of each line of the grammar.
+fn collect_body(
+    source: &str,
+    numbers: &mut Vec<usize>,
+) -> Result<(Dialect, Option<String>, String)> {
     let (mut dialect, mut title, mut body) = (None, None, String::new());
     let (mut in_acc, mut acc_line) = (false, 0);
     super::mermaid_lines(source, |number, raw| {
@@ -111,6 +123,7 @@ fn collect_body(source: &str) -> Result<(Dialect, Option<String>, String)> {
         }
         body.push_str(text);
         body.push('\n');
+        numbers.push(number);
         Ok(())
     })?;
     let kind = dialect.ok_or_else(|| format!("Expected {}", HEADERS.join(" or ")))?;
@@ -137,7 +150,7 @@ impl Expr {
     fn check_nesting(&self, remaining: usize) -> Result<()> {
         let left = remaining
             .checked_sub(1)
-            .ok_or_else(|| format!("Railroad expression exceeds {MAX_DEPTH} nesting levels"))?;
+            .ok_or_else(|| format!("the railroad expression exceeds {MAX_DEPTH} nesting levels"))?;
         match self {
             Self::Seq(items) | Self::Choice(items) => {
                 items.iter().try_for_each(|item| item.check_nesting(left))
@@ -168,7 +181,7 @@ fn scan_token(dialect: Dialect, rest: &str, attached: bool) -> Result<(Tok, &str
     if b == b'?' && dialect == Dialect::Ebnf && !attached {
         let (label, tail) = rest[1..]
             .split_once('?')
-            .ok_or("Unclosed special sequence in railroad diagram")?;
+            .ok_or("unclosed special sequence in railroad diagram")?;
         return Ok((
             Tok::Special(super::decode_entities(&label.trim().replace('\n', " "))?),
             tail,
@@ -183,7 +196,7 @@ fn scan_token(dialect: Dialect, rest: &str, attached: bool) -> Result<(Tok, &str
         return Ok((Tok::Assign, tail));
     }
     if dialect == Dialect::Ebnf && b.is_ascii_digit() {
-        return Err("Quote numeric terminals. Counted EBNF repetition is not supported".into());
+        return Err("quote numeric terminals. Counted EBNF repetition is not supported".into());
     }
     if dialect == Dialect::Abnf && (b.is_ascii_digit() || b == b'*') {
         let digits = |c: char| c.is_ascii_digit();
@@ -210,7 +223,7 @@ fn abnf_code(rest: &str) -> Result<(Tok, &str)> {
         Some(b'b' | b'B') => 2,
         Some(b'd' | b'D') => 10,
         Some(b'x' | b'X') => 16,
-        _ => return Err("Only numeric ABNF % values are supported".into()),
+        _ => return Err("only numeric ABNF % values are supported".into()),
     };
     let tail =
         rest[2..].trim_start_matches(|c: char| c.is_ascii_alphanumeric() || matches!(c, '.' | '-'));
@@ -221,7 +234,7 @@ fn abnf_code(rest: &str) -> Result<(Tok, &str)> {
         None => code[2..].split('.').all(digits),
     };
     if !valid {
-        return Err("Invalid numeric ABNF value".into());
+        return Err("invalid numeric ABNF value".into());
     }
     Ok((Tok::Str(code.into()), tail))
 }
@@ -229,7 +242,9 @@ fn abnf_code(rest: &str) -> Result<(Tok, &str)> {
 // Bound the token buffer even for malformed input made entirely of punctuation.
 const MAX_TOKENS: usize = MAX_NODES * 8;
 
-fn tokenize(dialect: Dialect, mut input: &str) -> Result<Vec<Tok>> {
+/// The tokens of `input`, each with its line; `line` is left where reading stopped.
+fn tokenize(dialect: Dialect, mut input: &str, line: &mut usize) -> Result<Vec<(usize, Tok)>> {
+    let breaks = |text: &str| text.bytes().filter(|b| *b == b'\n').count();
     let mut out = Vec::new();
     let mut after_comment = false;
     while !input.is_empty() {
@@ -237,22 +252,24 @@ fn tokenize(dialect: Dialect, mut input: &str) -> Result<Vec<Tok>> {
         if rest.is_empty() {
             break;
         }
+        *line += breaks(&input[..input.len() - rest.len()]);
         if rest.starts_with("%%") || (dialect == Dialect::Peg && rest.starts_with('#')) {
-            input = rest.split_once('\n').map_or("", |(_, tail)| tail);
+            input = rest.find('\n').map_or("", |end| &rest[end..]);
             after_comment = true;
         } else if rest.starts_with("/*") || (dialect == Dialect::Ebnf && rest.starts_with("(*")) {
             let end = if rest.starts_with("/*") { "*/" } else { "*)" };
             input = rest[2..]
                 .split_once(end)
-                .ok_or("Unclosed railroad comment")?
+                .ok_or("unclosed railroad comment")?
                 .1;
+            *line += breaks(&rest[..rest.len() - input.len()]);
             after_comment = true;
         } else {
             if out.len() == MAX_TOKENS {
-                return Err(format!("Railroad diagram exceeds {MAX_TOKENS} tokens"));
+                return Err(format!("the railroad diagram exceeds {MAX_TOKENS} tokens"));
             }
             let attached = matches!(
-                out.last(),
+                out.last().map(|(_, token)| token),
                 Some(
                     Tok::Str(_)
                         | Tok::Ident(_)
@@ -262,7 +279,8 @@ fn tokenize(dialect: Dialect, mut input: &str) -> Result<Vec<Tok>> {
             ) && !after_comment
                 && input.len() == rest.len();
             let (tok, tail) = scan_token(dialect, rest, attached)?;
-            out.push(tok);
+            out.push((*line, tok));
+            *line += breaks(&rest[..rest.len() - tail.len()]);
             input = tail;
             after_comment = false;
         }
@@ -288,38 +306,43 @@ fn read_quoted(input: &str) -> Result<(Tok, &str)> {
             value.push(ch);
         }
     }
-    Err("Unterminated string literal in railroad diagram".into())
+    Err("unterminated string literal in railroad diagram".into())
 }
 
-struct Parser {
+struct Parser<'a> {
     dialect: Dialect,
-    toks: std::vec::IntoIter<Tok>,
+    toks: std::vec::IntoIter<(usize, Tok)>,
+    /// The line of the last token taken.
+    line: &'a mut usize,
     nodes: usize,
 }
 
-fn parse_rules(dialect: Dialect, body: &str) -> Result<Vec<(String, Expr)>> {
+/// The rules of `body`; `line` is left at the line of the last token read.
+fn parse_rules(dialect: Dialect, body: &str, line: &mut usize) -> Result<Vec<(String, Expr)>> {
+    let toks = tokenize(dialect, body, line)?.into_iter();
     let mut p = Parser {
         dialect,
-        toks: tokenize(dialect, body)?.into_iter(),
+        toks,
+        line,
         nodes: 0,
     };
     let mut rules = Vec::new();
     while p.peek().is_some() {
         if rules.len() == MAX_RULES {
-            return Err(format!("A railroad diagram has at most {MAX_RULES} rules"));
+            return Err(format!("a railroad diagram has at most {MAX_RULES} rules"));
         }
         let Some(Tok::Ident(name)) = p.next_tok() else {
-            return Err("Expected a rule name in railroad diagram".into());
+            return Err("expected a rule name in railroad diagram".into());
         };
-        if !matches!(p.next_tok(), Some(Tok::Assign)) {
-            return Err(format!("Expected assignment after rule `{name}`"));
+        if !p.take(&Tok::Assign) {
+            return Err(format!("expected assignment after rule `{name}`"));
         }
         let expr = match p.dialect {
             Dialect::Ir => p.parse_ir(0)?,
             _ => p.parse_choice(0)?,
         };
-        if !matches!(p.next_tok(), Some(Tok::Sym(';'))) {
-            return Err(format!("Expected `;` after rule `{name}`"));
+        if !p.take(&Tok::Sym(';')) {
+            return Err(format!("expected `;` after rule `{name}`"));
         }
         expr.check_nesting(MAX_DEPTH)?;
         rules.push((name, expr));
@@ -327,23 +350,34 @@ fn parse_rules(dialect: Dialect, body: &str) -> Result<Vec<(String, Expr)>> {
     Ok(rules)
 }
 
-impl Parser {
+impl Parser<'_> {
     fn peek(&self) -> Option<&Tok> {
-        self.toks.as_slice().first()
+        self.toks.as_slice().first().map(|(_, token)| token)
     }
 
     fn next_tok(&mut self) -> Option<Tok> {
-        self.toks.next()
+        let (line, token) = self.toks.next()?;
+        *self.line = line;
+        Some(token)
+    }
+
+    /// Take `token` if it is next.
+    fn take(&mut self, token: &Tok) -> bool {
+        let next = self.peek() == Some(token);
+        if next {
+            self.next_tok();
+        }
+        next
     }
 
     fn bump_node(&mut self, depth: usize) -> Result<()> {
         if depth >= MAX_DEPTH {
             return Err(format!(
-                "Railroad expression exceeds {MAX_DEPTH} nesting levels"
+                "the railroad expression exceeds {MAX_DEPTH} nesting levels"
             ));
         }
         if self.nodes == MAX_NODES {
-            return Err(format!("Railroad diagram exceeds {MAX_NODES} elements"));
+            return Err(format!("the railroad diagram exceeds {MAX_NODES} elements"));
         }
         self.nodes += 1;
         Ok(())
@@ -352,10 +386,10 @@ impl Parser {
     fn parse_ir(&mut self, depth: usize) -> Result<Expr> {
         self.bump_node(depth)?;
         let Some(Tok::Ident(name)) = self.next_tok() else {
-            return Err("Expected railroad IR constructor".into());
+            return Err("expected railroad IR constructor".into());
         };
-        if !matches!(self.next_tok(), Some(Tok::Sym('('))) {
-            return Err(format!("Expected `(` after `{name}`"));
+        if !self.take(&Tok::Sym('(')) {
+            return Err(format!("expected `(` after `{name}`"));
         }
         let child_depth = depth + 1;
         let expr = match name.as_str() {
@@ -367,10 +401,10 @@ impl Parser {
             "oneOrMore" => Expr::OneOrMore(Box::new(self.parse_ir(child_depth)?)),
             "sequence" => Expr::Seq(self.parse_ir_list(child_depth)?),
             "choice" => Expr::Choice(self.parse_ir_list(child_depth)?),
-            _ => return Err(format!("Unknown railroad IR constructor `{name}`")),
+            _ => return Err(format!("unknown railroad IR constructor `{name}`")),
         };
-        if !matches!(self.next_tok(), Some(Tok::Sym(')'))) {
-            return Err(format!("Expected `)` to close `{name}`"));
+        if !self.take(&Tok::Sym(')')) {
+            return Err(format!("expected `)` to close `{name}`"));
         }
         Ok(expr)
     }
@@ -378,7 +412,7 @@ impl Parser {
     fn expect_str(&mut self, name: &str) -> Result<String> {
         match self.next_tok() {
             Some(Tok::Str(s)) => Ok(s),
-            _ => Err(format!("Expected string argument to `{name}`")),
+            _ => Err(format!("expected string argument to `{name}`")),
         }
     }
 
@@ -422,7 +456,7 @@ impl Parser {
                 if op == '-' {
                     let left = items
                         .pop()
-                        .ok_or("Missing left operand in railroad exception")?;
+                        .ok_or("missing left operand in railroad exception")?;
                     let right = self.parse_atom(depth)?;
                     items.push(Expr::Seq(vec![
                         Expr::Special("match".into()),
@@ -434,13 +468,13 @@ impl Parser {
                     continue;
                 }
                 if items.is_empty() {
-                    return Err("Expected an expression before a railroad comma".into());
+                    return Err("expected an expression before a railroad comma".into());
                 }
             }
             items.push(self.parse_atom(depth)?);
         }
         if items.is_empty() {
-            return Err("Empty expression in railroad rule".into());
+            return Err("empty expression in railroad rule".into());
         }
         Ok(if items.len() == 1 {
             items.remove(0)
@@ -509,13 +543,13 @@ impl Parser {
                 self.close_group('}', inner)
                     .map(|e| Expr::ZeroOrMore(Box::new(e)))
             }
-            _ => Err("Unexpected token in railroad rule".into()),
+            _ => Err("unexpected token in railroad rule".into()),
         }
     }
 
     fn close_group(&mut self, close: char, inner: Expr) -> Result<Expr> {
-        if self.next_tok() != Some(Tok::Sym(close)) {
-            return Err(format!("Unclosed group before `{close}` in railroad rule"));
+        if !self.take(&Tok::Sym(close)) {
+            return Err(format!("unclosed group before `{close}` in railroad rule"));
         }
         Ok(inner)
     }

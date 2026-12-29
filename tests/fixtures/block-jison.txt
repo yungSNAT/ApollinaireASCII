@@ -2854,7 +2854,7 @@ block 1 "1"
 block-beta
 a["`md`"]
 @@@@ expected
-ERROR
+block a "md"
 @@@@ source
 block-beta
 a["x"] b("y") c(("z")) d{"w"}

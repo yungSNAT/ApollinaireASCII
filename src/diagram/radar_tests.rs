@@ -103,9 +103,7 @@ fn rejects_invalid_radar_inputs() {
     ] {
         assert!(radar(bad).is_err(), "{bad:?}");
     }
-    for body in
-        "axis A|title \"\"|axis A, A|axis [\"bad\"|axis \"\"|axis A[\"\"]|curve c1{1}".split('|')
-    {
+    for body in "title \"\"|axis A, A|axis [\"bad\"|axis \"\"|axis A[\"\"]|curve c1{1}".split('|') {
         assert!(radar(&format!("radar-beta\n{body}")).is_err(), "{body}");
     }
     for curve in "c1|c1{1}x|c1{1}}|c1{\n1|c1{}|c1{Z: 1}|c1{NaN}|c1{nope}".split('|') {
