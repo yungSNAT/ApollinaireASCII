@@ -4,7 +4,7 @@
 //! Mermaid sequence diagrams drawn as participant boxes over lifelines, with messages as
 //! arrows between them; see [`sequence`].
 
-use super::graph::{check_max_width, check_text_height, wrap_lines};
+use super::graph::{LayoutError, LayoutResult, check_max_width, check_text_height, wrap_lines};
 use crate::{Canvas, Frame, MAX_HEIGHT, MAX_INPUT_BYTES, MAX_WIDTH, Result};
 
 mod read;
@@ -241,6 +241,7 @@ pub(super) fn draw_fitted(diagram: &Diagram, max_width: Option<usize>) -> Result
     let Some(limit) = max_width else {
         // With its text wrapped, a drawing too wide to hold may fit.
         return layout(&WrappedDiagram::from_diagram(diagram, None), GAP)
+            .map_err(|err| err.message)
             .or_else(|error| draw_fitted(diagram, Some(MAX_WIDTH)).map_err(|_| error));
     };
     check_max_width(limit)?;
@@ -279,13 +280,13 @@ pub(super) fn draw_fitted(diagram: &Diagram, max_width: Option<usize>) -> Result
                 best = Some(frame);
                 lo = mid + 1;
             }
-            Ok(_) => {
+            Err(err) if err.too_tall => lo = mid.saturating_add(1),
+            _ => {
                 if mid == 1 {
                     break;
                 }
                 hi = mid - 1;
             }
-            Err(_) => lo = mid + 1,
         }
     }
     best.ok_or_else(|| format!("The sequence diagram cannot fit within {limit} columns"))
@@ -371,7 +372,7 @@ impl Arrow {
 
 /// Participants' columns left to right, then a frame around each block, 2 columns outside the
 /// frame or drawing inside it.
-fn layout(diagram: &WrappedDiagram, gap: usize) -> Result<Frame> {
+fn layout(diagram: &WrappedDiagram, gap: usize) -> LayoutResult<Frame> {
     let count = diagram.labels.len();
     let boxes: Vec<(usize, usize)> = diagram
         .labels
@@ -465,9 +466,7 @@ fn layout(diagram: &WrappedDiagram, gap: usize) -> Result<Frame> {
     let events = diagram.events.iter().map(|event| rows(event, box_height));
     let height = top + 2 * box_height + events.sum::<usize>().max(1) + top.min(1);
     if width > MAX_WIDTH || height > MAX_HEIGHT {
-        return Err(format!(
-            "The sequence diagram needs {width} columns by {height} rows; the limit is {MAX_WIDTH} by {MAX_HEIGHT}"
-        ));
+        return Err(LayoutError::bounds("sequence diagram", width, height));
     }
     let mut canvas = Canvas::new(width, height)?;
     let at = |value: usize| value as i32;

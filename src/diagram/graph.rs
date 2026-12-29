@@ -541,6 +541,35 @@ pub(super) fn check_max_width(max_width: usize) -> Result<()> {
     Ok(())
 }
 
+/// Typed layout failure distinguishing height overflow from width overflow or other errors.
+pub(super) struct LayoutError {
+    pub(super) message: String,
+    /// `true` when the layout exceeded `MAX_HEIGHT` without exceeding `MAX_WIDTH`.
+    pub(super) too_tall: bool,
+}
+
+pub(super) type LayoutResult<T> = std::result::Result<T, LayoutError>;
+
+impl LayoutError {
+    pub(super) fn bounds(kind: &str, width: usize, height: usize) -> Self {
+        Self {
+            message: format!(
+                "The {kind} needs {width} columns by {height} rows; the limit is {MAX_WIDTH} by {MAX_HEIGHT}"
+            ),
+            too_tall: width <= MAX_WIDTH,
+        }
+    }
+}
+
+impl From<String> for LayoutError {
+    fn from(message: String) -> Self {
+        Self {
+            message,
+            too_tall: false,
+        }
+    }
+}
+
 /// Lay out `graph`, optionally fitting its width within `max_width` columns.
 pub(super) fn layout_fitted(graph: &Graph, max_width: Option<usize>) -> Result<Frame> {
     layout_grouped(graph, &Groups::new(), max_width)
@@ -555,6 +584,7 @@ pub(super) fn layout_grouped(
     let Some(limit) = max_width else {
         // Turned or with its text wrapped, a drawing too wide to hold may fit.
         return layout(graph, groups, None, MAX_WIDTH)
+            .map_err(|err| err.message)
             .or_else(|error| layout_grouped(graph, groups, Some(MAX_WIDTH)).map_err(|_| error));
     };
     check_max_width(limit)?;
@@ -609,7 +639,7 @@ pub(super) fn layout_grouped(
                 best = Some(frame);
                 lo = mid + 1;
             }
-            Err(err) if !err.contains("columns") => lo = mid + 1,
+            Err(err) if err.too_tall => lo = mid.saturating_add(1),
             _ => {
                 if mid == 1 {
                     break;
@@ -621,7 +651,7 @@ pub(super) fn layout_grouped(
     best.ok_or_else(|| format!("The {} cannot fit within {limit} columns", graph.kind))
 }
 
-fn layout(graph: &Graph, groups: &Groups, gap: Option<i32>, limit: usize) -> Result<Frame> {
+fn layout(graph: &Graph, groups: &Groups, gap: Option<i32>, limit: usize) -> LayoutResult<Frame> {
     // Lanes spent on keeping links apart can take a drawing past a limit; packed, it may fit.
     match layout_lanes(graph, groups, gap, false) {
         Ok(frame) if frame.width() <= limit => Ok(frame),
@@ -629,7 +659,12 @@ fn layout(graph: &Graph, groups: &Groups, gap: Option<i32>, limit: usize) -> Res
     }
 }
 
-fn layout_lanes(graph: &Graph, groups: &Groups, gap: Option<i32>, pack: bool) -> Result<Frame> {
+fn layout_lanes(
+    graph: &Graph,
+    groups: &Groups,
+    gap: Option<i32>,
+    pack: bool,
+) -> LayoutResult<Frame> {
     if !groups.is_empty() {
         return group::layout_groups(graph, groups, gap, pack);
     }
@@ -643,7 +678,7 @@ fn layout_lanes(graph: &Graph, groups: &Groups, gap: Option<i32>, pack: bool) ->
     Ok(draw_level(&level, gap)?.frame)
 }
 
-fn draw_level(level: &Level<'_>, gap_override: Option<i32>) -> Result<Drawn> {
+fn draw_level(level: &Level<'_>, gap_override: Option<i32>) -> LayoutResult<Drawn> {
     let graph = level.graph;
     let across = graph.flow.across();
     let gap = gap_override.unwrap_or(if across { 1 } else { 2 });
@@ -752,9 +787,10 @@ fn draw_level(level: &Level<'_>, gap_override: Option<i32>) -> Result<Drawn> {
         (breadth, length)
     };
     if width > MAX_WIDTH as i32 || height > MAX_HEIGHT as i32 {
-        return Err(format!(
-            "The {} needs {width} columns by {height} rows; the limit is {MAX_WIDTH} by {MAX_HEIGHT}",
-            graph.kind
+        return Err(LayoutError::bounds(
+            graph.kind,
+            width as usize,
+            height as usize,
         ));
     }
 
@@ -793,8 +829,22 @@ fn draw_level(level: &Level<'_>, gap_override: Option<i32>) -> Result<Drawn> {
 
 #[cfg(test)]
 mod tests {
-    use super::{check_text_height, wrap_lines};
+    use super::{LayoutError, check_text_height, wrap_lines};
     use crate::MAX_HEIGHT;
+
+    #[test]
+    fn layout_error_classifies_height_and_width_bounds() {
+        let err = LayoutError::from("invalid text".to_owned());
+        assert_eq!(err.message, "invalid text");
+        assert!(!err.too_tall);
+
+        let tall = LayoutError::bounds("flowchart", crate::MAX_WIDTH, MAX_HEIGHT + 1);
+        assert!(tall.too_tall);
+        assert!(tall.message.contains("512 columns by 257 rows"));
+
+        let wide = LayoutError::bounds("flowchart", crate::MAX_WIDTH + 1, MAX_HEIGHT + 1);
+        assert!(!wide.too_tall);
+    }
 
     #[test]
     fn check_text_height_accepts_exact_limit_and_rejects_one_over() {

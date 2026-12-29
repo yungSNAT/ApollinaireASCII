@@ -246,3 +246,81 @@ fn render_markdown_widens_fences_past_backtick_and_tilde_runs_in_diagram() {
     assert!(rendered_mixed.ends_with("\n```\n"), "{rendered_mixed}");
     assert_eq!(fenced_blocks(&rendered_mixed).len(), 1);
 }
+
+fn repeated_words(count: usize) -> String {
+    let mut out = String::with_capacity(count * 5);
+    for i in 0..count {
+        if i > 0 {
+            out.push(' ');
+        }
+        out.push_str("word");
+    }
+    out
+}
+
+#[test]
+fn graph_and_sequence_fit_at_every_wider_max_width() {
+    let seq_msg = repeated_words(60);
+    let mut sequence = String::from("sequenceDiagram\n");
+    for i in 0..5 {
+        sequence.push_str(&format!("P{i}->>P{}: {seq_msg}\n", i + 1));
+    }
+
+    let node_text = repeated_words(750);
+    let mut graph = String::from("graph TD\n");
+    for name in ['A', 'B', 'C', 'D'] {
+        graph.push_str(&format!("{name}[\"{node_text}\"]\n"));
+    }
+    graph.push_str("A --> C\nA --> D\nB --> C\nB --> D\n");
+
+    for limit in [100, 120, 200, 400, 512] {
+        let seq_frame = mermaid_with_max_width(&sequence, limit)
+            .unwrap_or_else(|err| panic!("sequence failed at max-width {limit}: {err}"));
+        assert!(seq_frame.width() <= limit);
+
+        let graph_frame = mermaid_with_max_width(&graph, limit)
+            .unwrap_or_else(|err| panic!("graph failed at max-width {limit}: {err}"));
+        assert!(graph_frame.width() <= limit);
+    }
+}
+
+#[test]
+fn genuinely_overflowing_graph_and_sequence_still_refuse_at_max_width() {
+    let mut tall_graph = String::from("graph TD\n");
+    for i in 0..130 {
+        tall_graph.push_str(&format!("N{i} --> N{}\n", i + 1));
+    }
+    assert_eq!(
+        mermaid_with_max_width(&tall_graph, 80).unwrap_err(),
+        "The flowchart cannot fit within 80 columns"
+    );
+
+    let tall_sequence = format!("sequenceDiagram\n{}", "A->>B: hi\n".repeat(251));
+    assert_eq!(
+        mermaid_with_max_width(&tall_sequence, 80).unwrap_err(),
+        "The sequence diagram cannot fit within 80 columns"
+    );
+
+    let tall_fits = format!(
+        "sequenceDiagram\n{}",
+        format!("A->>B: {}\n", repeated_words(20)).repeat(100)
+    );
+    let frame = mermaid_with_max_width(&tall_fits, 200).expect("tall sequence fits at 200");
+    assert!(frame.width() <= 200);
+}
+
+#[test]
+fn graph_and_sequence_accept_exact_max_dimensions() {
+    let graph_max_w = format!("graph TD\nA[\"{}\"]", "x".repeat(MAX_WIDTH - 4));
+    assert_eq!(mermaid(&graph_max_w).unwrap().width(), MAX_WIDTH);
+
+    let graph_lines = vec!["x"; 254].join("<br>");
+    let graph_max_h = format!("graph TD\nA[\"{graph_lines}\"]");
+    assert_eq!(mermaid(&graph_max_h).unwrap().height(), 256);
+
+    let seq_max_w = format!("sequenceDiagram\nA->>B: {}", "x".repeat(MAX_WIDTH - 8));
+    assert_eq!(mermaid(&seq_max_w).unwrap().width(), MAX_WIDTH);
+
+    let seq_max_h = format!("sequenceDiagram\n{}", "A->>B: hi\n".repeat(125));
+    assert_eq!(mermaid(&seq_max_h).unwrap().height(), 256);
+}
