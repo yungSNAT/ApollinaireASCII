@@ -485,3 +485,57 @@ fn states_too_wide_with_their_loops_are_refused_before_they_are_drawn() {
         "The state diagram needs at least 564 columns; the limit is 512"
     );
 }
+
+#[test]
+fn a_quoted_description_stays_with_what_follows_it() {
+    for (written, plain) in [
+        // A class or another description may come between the name and what it holds.
+        (
+            "state \"Tt\" as D:::cls { B --> E }",
+            "state \"Tt\" as D {\nB --> E\n}",
+        ),
+        ("state A { B --> E:::cls }", "state A {\nB --> E\n}"),
+        ("state \"Tt\" as D : more", "state \"Tt\" as D\nD : more"),
+        (
+            "state \"Tt\" as D:::cls : more",
+            "state \"Tt\" as D\nD : more",
+        ),
+        // A second quoted description goes under the first.
+        (
+            "state \"One\" as A\nstate \"Two\" as A",
+            "state \"One\" as A\nA : Two",
+        ),
+        // An accented name is no description.
+        ("state É {\nB\n}\nÉ : hello", "state E {\nB\n}\nE : hello"),
+    ] {
+        let [written, plain] =
+            [written, plain].map(|body| drawn(&format!("stateDiagram-v2\n{body}")));
+        assert_eq!(written, plain);
+    }
+    for body in [
+        "state \"Tt\" as D : more {\nB\n}",
+        "state \"One\" as D\nstate \"Two\" as D {\nB\n}",
+    ] {
+        let line = body.lines().position(|line| line.ends_with('{')).unwrap() + 2;
+        assert_eq!(
+            state_diagram(&format!("stateDiagram-v2\n{body}")).unwrap_err(),
+            format!("Line {line}: composite state D has more than 1 description")
+        );
+    }
+}
+
+#[test]
+fn a_composite_opened_inside_itself_many_times_is_refused() {
+    let chart = |times: usize| {
+        format!(
+            "stateDiagram-v2\n{}B{}",
+            "state A {".repeat(times),
+            " }".repeat(times)
+        )
+    };
+    assert!(state_diagram(&chart(11)).is_ok());
+    assert_eq!(
+        state_diagram(&chart(20_000)).unwrap_err(),
+        "Line 2: composite states and their regions nest at most 11 deep"
+    );
+}

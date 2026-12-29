@@ -850,9 +850,28 @@ fn a_box_keeps_the_text_after_its_colour() {
         ("LightGray", ""),
         ("transparent Group", "Group"),
         ("rgb(1, 2, 3) Group", "Group"),
-        ("RGBA (1, 2, 3, 0.5) Group", "Group"),
+        ("rgba(1, 2, 3, 0.5) Group", "Group"),
+        ("rgb(10%,20%,30%)Group", "Group"),
+        ("rgb(1 2 3 / 0.5) Group", "Group"),
         ("hsl(1, 2%, 3%)", ""),
         ("hsla(1, 2%, 3%, 1) Group", "Group"),
+        ("hsl(120deg 2% 3%) Group", "Group"),
+        ("wrap: Core", "Core"),
+        ("Aqua nowrap:Core", "Core"),
+        ("#f0f Team", ""),
+        ("Team #1 now", "Team"),
+        ("Team #35; now", "Team # now"),
+        // Mermaid reads no colour in these.
+        ("RGB(1, 2, 3) Group", "RGB(1, 2, 3) Group"),
+        ("rgb (1, 2, 3) Group", "rgb (1, 2, 3) Group"),
+        ("rgb(1, 2) Group", "rgb(1, 2) Group"),
+        ("rgb(1, 2, 3, 4, 5) Group", "rgb(1, 2, 3, 4, 5) Group"),
+        ("rgb(1, 2, x) Group", "rgb(1, 2, x) Group"),
+        ("rgb(1, 2, 3) Group (core)", "rgb(1, 2, 3) Group (core)"),
+        ("hsl(120, 50, 50) Group", "hsl(120, 50, 50) Group"),
+        ("hsl(x, 5%, 5%) Group", "hsl(x, 5%, 5%) Group"),
+        ("hsla(1, 5%, 5%, x) Group", "hsla(1, 5%, 5%, x) Group"),
+        ("hue(1, 2, 3) Group", "hue(1, 2, 3) Group"),
         // Words that only start like a colour or a function are text.
         ("Redder Group", "\"Redder Group"),
         ("red_team", "\"red_team"),
@@ -874,6 +893,33 @@ fn a_box_keeps_the_text_after_its_colour() {
             );
         }
     }
+}
+
+#[test]
+fn a_zero_in_autonumber_changes_nothing() {
+    for (written, numbers) in [
+        ("0", ["1. x", "2. y"]),
+        ("0 10", ["1. x", "11. y"]),
+        ("5 0", ["5. x", "6. y"]),
+        ("5 2", ["5. x", "7. y"]),
+    ] {
+        let chart = drawn(&format!(
+            "sequenceDiagram\nautonumber {written}\nA->>B: x\nA->>B: y"
+        ));
+        for number in numbers {
+            assert!(chart.contains(number), "{written}: {chart}");
+        }
+    }
+}
+
+#[test]
+fn a_box_holds_only_lines_that_name_participants() {
+    let chart = drawn("sequenceDiagram\nbox T\nparticipant B\nparticipant B as Bee\nend\nB->>B: x");
+    assert!(chart.contains("| Bee |"), "{chart}");
+    assert_eq!(
+        refused("sequenceDiagram\nbox T\ncreate participant A\nend\nB->>A: x"),
+        "Line 3: only participants go in a box; put end before 'create participant A'"
+    );
 }
 
 #[test]

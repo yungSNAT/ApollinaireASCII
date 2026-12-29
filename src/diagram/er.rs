@@ -10,7 +10,7 @@ use super::graph::{
 };
 use super::{Accessibility, characters, keyword, split_statements, text_lines, timeline};
 use crate::{Frame, MAX_INPUT_BYTES, Result};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// How many of an entity a relationship joins, as drawn at its start and at its end.
 type Card = (&'static str, &'static str);
@@ -103,6 +103,9 @@ struct Reader {
     nodes: Vec<BoxNode>,
     links: Vec<Edge>,
     entries: usize,
+    /// The entities with an alias, and the id of each subgraph.
+    aliased: HashSet<usize>,
+    subgraphs: HashSet<String>,
     /// Currently open `ENTITY {` block: (entity id, opening line number).
     open_block: Option<(usize, usize)>,
     /// Subgraphs not yet ended, the outermost first, and those that are.
@@ -301,7 +304,10 @@ impl Reader {
                 let (word, quoted, more) = name(rest).ok_or_else(unread)?;
                 let mut lines = label(number, word, quoted)?.into_iter();
                 match (title.last_mut(), lines.next()) {
-                    (Some(last), Some(line)) => *last = format!("{last} {line}"),
+                    (Some(last), Some(line)) => {
+                        last.push(' ');
+                        last.push_str(&line);
+                    }
                     (_, line) => title.extend(line),
                 }
                 title.extend(lines);
@@ -311,6 +317,11 @@ impl Reader {
         }
         if title.is_empty() || !rest.trim().is_empty() {
             return Err(unread());
+        }
+        if !self.subgraphs.insert(id.to_owned()) {
+            return Err(format!(
+                "Line {number}: another subgraph has the id {id}; give this one an id of its own"
+            ));
         }
         self.open.push(Open {
             name: id.to_owned(),
@@ -350,7 +361,10 @@ impl Reader {
         };
         if rest.is_empty() || rest.starts_with('{') {
             let id = self.entity_id(number, first, quoted)?;
-            if let Some(alias) = alias {
+            // As in Mermaid, the first alias stays.
+            if let Some(alias) = alias
+                && self.aliased.insert(id)
+            {
                 self.nodes[id].sections[0] = alias;
             }
             if let Some(tail) = rest.strip_prefix('{') {

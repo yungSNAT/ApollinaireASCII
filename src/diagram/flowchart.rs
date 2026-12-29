@@ -293,6 +293,9 @@ const WORDS: [&str; 13] = [
 struct Parser {
     ids: HashMap<String, usize>,
     labels: Vec<Vec<String>>,
+    /// The nodes with a text of their own, and those whose shape shows none.
+    texts: HashSet<usize>,
+    textless: HashSet<usize>,
     links: Vec<Edge>,
     /// The links from a node to itself: the node, the text and the line.
     loops: Vec<(usize, String, usize)>,
@@ -363,6 +366,9 @@ impl Reader {
             .flow
             .ok_or("A flowchart starts with flowchart or graph")?;
         self.accessibility.finish()?;
+        for node in &self.parser.textless {
+            self.parser.labels[*node] = vec![String::new()];
+        }
         let groups = self.parser.groups()?;
         if self.parser.labels.is_empty() {
             return Err("A flowchart needs at least one node".into());
@@ -665,6 +671,11 @@ impl Parser {
         if link_name {
             return Err(c.error(&format!("the node name {name} can be a link's name")));
         }
+        if self.link_ids.contains(&name) {
+            return Err(c.error(&format!(
+                "{name} is the id of a link; name the node another way"
+            )));
+        }
         c.at += name.len();
         let index = self.named(name)?;
         if let Some(open) = self.open.last_mut() {
@@ -674,10 +685,23 @@ impl Parser {
             let start = c.at;
             c.at += open.len();
             self.labels[index] = text(c, closes, start)?;
+            self.texts.insert(index);
+            self.textless.remove(&index);
         }
         if c.rest().starts_with("@{") {
-            if let Some(label) = metadata(c)? {
+            let data = metadata(c)?;
+            if let Some(label) = data.label {
                 self.labels[index] = vec![label];
+                self.texts.insert(index);
+            } else if let Some(picture) = data.picture
+                && !self.texts.contains(&index)
+            {
+                self.labels[index] = vec![picture];
+            }
+            match data.textless {
+                Some(true) => _ = self.textless.insert(index),
+                Some(false) => _ = self.textless.remove(&index),
+                None => {}
             }
         } else if c.eat(":::") {
             c.at += c
@@ -888,10 +912,19 @@ const TEXTLESS_SHAPES: &[&str] = &[
     "collate",
 ];
 
-/// Node metadata such as `@{ shape: rect, label: Text }` at the cursor, consumed: the label, if
-/// any. Mermaid reads it as a YAML flow mapping, closed at the first `}` outside double quotes,
+/// What the metadata of a node says.
+#[derive(Default)]
+struct Metadata {
+    label: Option<String>,
+    /// The name of its icon or image.
+    picture: Option<String>,
+    /// Whether its shape shows no text, when it names a shape.
+    textless: Option<bool>,
+}
+
+/// Node metadata such as `@{ shape: rect, label: Text }` at the cursor, consumed. Mermaid reads it as a YAML flow mapping, closed at the first `}` outside double quotes,
 /// and draws its label as Markdown; only the forms below are proven to read the same here.
-fn metadata(c: &mut Cursor) -> Result<Option<String>> {
+fn metadata(c: &mut Cursor) -> Result<Metadata> {
     let open = c.at;
     let fault = |c: &Cursor, what: &str| {
         c.error(&format!(
@@ -919,7 +952,7 @@ fn metadata(c: &mut Cursor) -> Result<Option<String>> {
         return Err(c.error("text holds a tab"));
     }
     let mut seen: Vec<&str> = Vec::new();
-    let (mut label, mut picture, mut textless) = (None, None, false);
+    let (mut label, mut data) = (None, Metadata::default());
     for entry in entries(body) {
         let entry = entry.trim_matches(' ');
         if entry.is_empty() {
@@ -959,11 +992,12 @@ fn metadata(c: &mut Cursor) -> Result<Option<String>> {
         if key == "label" {
             label = Some(value.trim_matches(' '));
         } else if matches!(key, "icon" | "img") {
-            picture = Some(value.trim_matches(' ').to_owned());
-        } else if TEXTLESS_SHAPES.contains(&value) {
-            textless = true;
-        } else if !DRAWN_SHAPES.contains(&value) {
-            return Err(c.error(&format!("no such shape: {value}")));
+            data.picture = Some(characters::name(c.number, value.trim_matches(' '))?);
+        } else {
+            data.textless = Some(TEXTLESS_SHAPES.contains(&value));
+            if data.textless == Some(false) && !DRAWN_SHAPES.contains(&value) {
+                return Err(c.error(&format!("no such shape: {value}")));
+            }
         }
     }
     c.at = start + end + 1;
@@ -973,12 +1007,8 @@ fn metadata(c: &mut Cursor) -> Result<Option<String>> {
             "is on a line holding style or classDef before a #",
         ));
     }
-    if textless {
-        return Ok(Some(String::new()));
-    }
-    // A picture with no label is its name.
     let Some(label) = label else {
-        return Ok(picture);
+        return Ok(data);
     };
     let lower = label.to_ascii_lowercase();
     if label.contains(['*', '_', '`', '~', '\\', '<', '>', '&', '@'])
@@ -1009,7 +1039,8 @@ fn metadata(c: &mut Cursor) -> Result<Option<String>> {
             "has a label holding a decimal code that names no character",
         ));
     }
-    super::decode_unchecked(c.number, label).map(Some)
+    data.label = Some(super::decode_unchecked(c.number, label)?);
+    Ok(data)
 }
 
 #[cfg(test)]

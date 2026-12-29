@@ -989,3 +989,75 @@ fn text_breaks_at_a_written_newline_outside_maths() {
         assert_eq!(shown, lines, "{text}");
     }
 }
+
+#[test]
+fn only_the_written_form_of_a_setting_is_left_out() {
+    let class = |line: &str| class_diagram(&format!("classDiagram\n{line}\nX --> Y"));
+    let state = |line: &str| state_diagram(&format!("stateDiagram-v2\n{line}\nX --> Y"));
+    for line in [
+        "click X \"https://a.b\"",
+        "link X \"https://a.b\"",
+        "callback X \"run\"",
+        "style X fill:red",
+    ] {
+        assert_eq!(
+            class(line).unwrap().text(),
+            class("").unwrap().text(),
+            "{line}"
+        );
+    }
+    for line in [
+        "click X \"https://a.b\"",
+        "scale 350 width",
+        "note \"x\" as N",
+        "style X fill:red",
+    ] {
+        assert_eq!(
+            state(line).unwrap().text(),
+            state("").unwrap().text(),
+            "{line}"
+        );
+    }
+    for (line, name) in [
+        ("link <|-- B", "link"),
+        ("click --> B", "click"),
+        ("click .. B", "click"),
+        ("callback : foo()", "callback"),
+    ] {
+        assert!(class(line).unwrap().text().contains(name), "{line}");
+    }
+    for (line, name) in [
+        ("scale --> bandwidth", "bandwidth"),
+        ("scale : has width", "has width"),
+        ("click --> B", "click"),
+    ] {
+        assert!(state(line).unwrap().text().contains(name), "{line}");
+    }
+    for line in ["note \"x\"", "note \"x\" for N", "scale 1.5 width"] {
+        assert_eq!(
+            state(line).unwrap_err(),
+            format!("Line 2: '{line}' is not a state diagram statement this reads")
+        );
+    }
+}
+
+#[test]
+fn an_entity_keeps_its_first_alias_and_a_subgraph_its_id() {
+    let chart = er_diagram("erDiagram\nA[\"First\"]\nA[Second]\nA ||--|| B : x")
+        .unwrap()
+        .text();
+    assert!(
+        chart.contains("First") && !chart.contains("Second"),
+        "{chart}"
+    );
+    assert_eq!(
+        er_diagram("erDiagram\nsubgraph S [Red]\nA\nend\nsubgraph S [Blue]\nB\nend").unwrap_err(),
+        "Line 5: another subgraph has the id S; give this one an id of its own"
+    );
+}
+
+#[test]
+fn an_accented_namespace_is_drawn_in_ascii() {
+    let chart = class_diagram("classDiagram\nnamespace Fé {\nclass A\n}").unwrap();
+    assert!(chart.text().contains("+- Fe "), "{}", chart.text());
+}

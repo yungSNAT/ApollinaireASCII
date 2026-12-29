@@ -9,7 +9,9 @@ use super::graph::{
     BoxNode, Edge, EndMark, Flow, Graph, Group, Groups, MAX_DEPTH, MAX_LINKS, MAX_NODES, Note,
     block_part, count_entry, direction_statement, layout_grouped,
 };
-use super::{Accessibility, case_sensitive_accessibility, decode, split_statements, text_lines};
+use super::{
+    Accessibility, case_sensitive_accessibility, decode, names_target, split_statements, text_lines,
+};
 use crate::{Frame, MAX_INPUT_BYTES, Result};
 use std::collections::HashMap;
 
@@ -295,7 +297,10 @@ impl Reader {
             let key = (home, part.to_owned());
             let id = match self.namespaces.get(&key) {
                 Some(&id) => id,
-                None => self.add(number, home, vec![part.to_owned()])?,
+                None => {
+                    let label = super::characters::name(number, part)?;
+                    self.add(number, home, vec![label])?
+                }
             };
             self.namespaces.insert(key, id);
             home = Some(id);
@@ -380,7 +385,8 @@ impl Reader {
         if matches!(
             first,
             "classDef" | "style" | "cssClass" | "click" | "link" | "callback"
-        ) {
+        ) && names_target(stmt)
+        {
             return Ok(());
         }
         if first == "direction" {

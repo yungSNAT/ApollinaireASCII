@@ -8,9 +8,11 @@ use super::graph::{
     BoxNode, Edge, EndMark, Flow, Graph, Group, Groups, MAX_DEPTH, MAX_LINKS, MAX_NODES, Note,
     count_entry, direction_statement, layout_grouped,
 };
-use super::{Accessibility, characters, keyword, split_statements, text_lines, timeline};
+use super::{
+    Accessibility, characters, keyword, names_target, split_statements, text_lines, timeline,
+};
 use crate::{Frame, MAX_INPUT_BYTES, Result};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 /// Draw a Mermaid state diagram (`stateDiagram-v2` or `stateDiagram`) as boxes and arrows in
 /// printable ASCII.
@@ -82,6 +84,10 @@ struct Composite {
     line: usize,
 }
 
+fn too_deep(line: usize) -> String {
+    format!("Line {line}: composite states and their regions nest at most {MAX_DEPTH} deep")
+}
+
 #[derive(Default)]
 struct Reader {
     started: bool,
@@ -94,8 +100,10 @@ struct Reader {
     ids: HashMap<String, usize>,
     /// The composite or region each node is directly inside.
     homes: Vec<Option<usize>>,
-    /// How many descriptions each node has.
+    /// How many descriptions each node has under its title.
     described: Vec<usize>,
+    /// The nodes whose title is a description, not their name.
+    titled: HashSet<usize>,
     composites: BTreeMap<usize, Composite>,
     /// Each note and its state.
     notes: Vec<(usize, usize)>,
@@ -292,10 +300,7 @@ impl Reader {
     fn check_depth(&self, group: usize) -> Result<()> {
         let outer = std::iter::successors(Some(group), |&inner| self.homes[inner]);
         if outer.take(MAX_DEPTH + 1).count() > MAX_DEPTH {
-            let line = self.composites[&group].line;
-            return Err(format!(
-                "Line {line}: composite states and their regions nest at most {MAX_DEPTH} deep"
-            ));
+            return Err(too_deep(self.composites[&group].line));
         }
         Ok(())
     }
@@ -313,6 +318,10 @@ impl Reader {
             split: None,
             named: Vec::new(),
         });
+        // A composite opened again inside itself is no deeper, but is read as deep.
+        if self.scopes.len() > MAX_DEPTH {
+            return Err(too_deep(number));
+        }
         self.check_depth(node)
     }
 
@@ -408,7 +417,7 @@ impl Reader {
         {
             (inner, ends) = (text.trim_end(), ends + 1);
         }
-        if ends > 0 && !inner.contains(':') {
+        if ends > 0 && !inner.replace(":::", "").contains(':') {
             if !inner.is_empty() {
                 self.statement(number, inner)?;
             }
@@ -430,7 +439,9 @@ impl Reader {
             return self.after_open(number, rest);
         }
         if let Some(rest) = keyword(stmt, "note") {
-            if rest.starts_with('"') {
+            // Mermaid draws no note that stands alone.
+            let alone = rest.strip_prefix('"').and_then(|rest| rest.split_once('"'));
+            if alone.is_some_and(|(_, after)| keyword(after.trim_start(), "as").is_some()) {
                 return Ok(());
             }
             for (side, before) in [("left", true), ("right", false)] {
@@ -440,9 +451,11 @@ impl Reader {
             }
         }
         let first = stmt.split_whitespace().next().unwrap_or_default();
-        if matches!(first, "classDef" | "class" | "style")
-            || first.eq_ignore_ascii_case("click")
-            || keyword(stmt, "scale").is_some_and(|rest| rest.ends_with("width"))
+        let scale = keyword(stmt, "scale").and_then(|rest| rest.strip_suffix("width"));
+        let names =
+            matches!(first, "classDef" | "class" | "style") || first.eq_ignore_ascii_case("click");
+        if names && names_target(stmt)
+            || scale.is_some_and(|size| size.trim().parse::<u32>().is_ok())
             || stmt.eq_ignore_ascii_case("hide empty description")
         {
             return Ok(());
@@ -470,13 +483,7 @@ impl Reader {
                 let id = self.named(number, name)?;
                 let desc = desc.unwrap_or_default().trim();
                 if !desc.is_empty() {
-                    count_entry(&mut self.entries, number, "a state diagram", "descriptions")?;
-                    self.described[id] += 1;
-                    let lines = text_lines(number, desc)?;
-                    match self.nodes[id].sections.get_mut(1) {
-                        Some(section) => section.extend(lines),
-                        None => self.nodes[id].sections.push(lines),
-                    }
+                    self.describe(number, id, desc)?;
                 }
                 return Ok(());
             }
@@ -484,6 +491,18 @@ impl Reader {
         Err(format!(
             "Line {number}: '{stmt}' is not a state diagram statement this reads"
         ))
+    }
+
+    /// Add a description under the title of a state.
+    fn describe(&mut self, number: usize, id: usize, text: &str) -> Result<()> {
+        count_entry(&mut self.entries, number, "a state diagram", "descriptions")?;
+        self.described[id] += 1;
+        let lines = text_lines(number, text)?;
+        match self.nodes[id].sections.get_mut(1) {
+            Some(section) => section.extend(lines),
+            None => self.nodes[id].sections.push(lines),
+        }
+        Ok(())
     }
 
     /// Read what follows a composite's `{` on its line.
@@ -532,15 +551,22 @@ impl Reader {
             }
             return Ok(());
         }
-        if let Some(label) = label
-            && let Some((name, after)) = name.split_once(':')
-        {
-            self.state_decl(number, &format!("\"{label}\" as {name}"))?;
-            return self.statement(number, &format!("{name}:{after}"));
-        }
+        // A `:` after a quoted description starts another, but `:::` names a class.
+        let colon = |text: &str| text.replace(":::", "   ").find(':');
+        let (name, more) = match colon(name).filter(|_| label.is_some()) {
+            Some(at) => (name[..at].trim_end(), name[at + 1..].trim()),
+            None => (name, ""),
+        };
         let id = self.named(number, name)?;
         if let Some(label) = label {
-            self.nodes[id].sections[0] = text_lines(number, label)?;
+            if self.titled.insert(id) {
+                self.nodes[id].sections[0] = text_lines(number, label)?;
+            } else {
+                self.describe(number, id, label)?;
+            }
+        }
+        if !more.is_empty() {
+            self.describe(number, id, more)?;
         }
         let name = name.to_owned();
         if let Some(body) = body {
@@ -629,7 +655,7 @@ impl Reader {
             // A composite's description is its title.
             let sections = &mut self.nodes[node].sections;
             if sections.len() > 1 {
-                if self.described[node] > 1 || sections[0] != [name.as_str()] {
+                if self.described[node] > 1 || self.titled.contains(&node) {
                     return Err(format!(
                         "Line {line}: composite state {name} has more than 1 description"
                     ));

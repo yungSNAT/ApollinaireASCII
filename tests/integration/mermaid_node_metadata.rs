@@ -274,7 +274,7 @@ fn a_picture_is_its_label_or_its_name() {
             "A@{ icon: \"fa:user\", form: square, pos: t, label: Ann }",
             "A[Ann]",
         ),
-        ("A[Old]@{ icon: \"fa:user\" }", "A[\"fa:user\"]"),
+        ("A[Old]@{ icon: \"fa:user\" }", "A[Old]"),
         ("A@{ shape: icon, label: Ann }", "A[Ann]"),
         ("A@{ shape: note, label: Ann }", "A[Ann]"),
         ("A@{ shape: state }", "A"),
@@ -283,4 +283,37 @@ fn a_picture_is_its_label_or_its_name() {
     ] {
         assert_eq!(drawn(picture), drawn(plain), "{picture}");
     }
+}
+
+#[test]
+fn a_node_keeps_its_text_whatever_its_metadata_names() {
+    for (written, plain) in [
+        // A picture's name stands in only for a node with no text.
+        ("A[Hello]@{ icon: \"fa:user\" } --> B", "A[Hello] --> B"),
+        ("A[Hello] --> B\nA@{ img: \"a.png\" }", "A[Hello] --> B"),
+        ("A@{ icon: \"fa:user\" } --> B\nA[Later]", "A[Later] --> B"),
+        ("A@{ icon: \"fa:é\" } --> B", "A[fa:e] --> B"),
+        // The last shape decides whether the text is shown.
+        ("B@{ shape: choice } --> A\nB@{ shape: rect }", "B --> A"),
+        (
+            "B@{ shape: choice, label: Hi } --> A\nB@{ shape: rect }",
+            "B[Hi] --> A",
+        ),
+        ("B@{ shape: choice } --> A\nB[Text]", "B[Text] --> A"),
+        (
+            "B[Text] --> A\nB@{ shape: choice }",
+            "B@{ shape: choice } --> A",
+        ),
+    ] {
+        assert_eq!(drawn(written), drawn(plain), "{written}");
+    }
+}
+
+#[test]
+fn the_id_of_a_link_names_no_node() {
+    assert!(flowchart("flowchart LR\ne1 --> X\nA e1@--> B\ne1@{ animate: true }").is_ok());
+    assert_eq!(
+        flowchart("flowchart LR\nA e1@--> B\nB --> e1").unwrap_err(),
+        "Line 3: e1 is the id of a link; name the node another way"
+    );
 }

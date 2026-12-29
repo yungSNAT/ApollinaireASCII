@@ -731,6 +731,13 @@ fn split_statements(line: &str) -> Vec<&str> {
     parts
 }
 
+/// Whether the word after the first in `line` is a name, not the start of a link or of a label.
+fn names_target(line: &str) -> bool {
+    line.split_whitespace().nth(1).is_some_and(|word| {
+        !word.starts_with([':', '<']) && !word.contains("--") && !word.contains("..")
+    })
+}
+
 /// `text` without its first word when that word is `word` in any letter case.
 fn keyword<'a>(text: &'a str, word: &str) -> Option<&'a str> {
     let (first, rest) = text.split_once(char::is_whitespace).unwrap_or((text, ""));

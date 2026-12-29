@@ -115,23 +115,57 @@ const COLOURS: &str = "accentcolor accentcolortext activeborder activecaption ac
     threedlightshadow threedshadow transparent turquoise unset violet visitedtext wheat \
     white whitesmoke window windowframe windowtext yellow yellowgreen";
 
-/// The title of a `box`, without the colour Mermaid reads at its start.
+/// Whether `text` is a colour written as a CSS function, such as `rgb(33, 66, 99)`.
+fn colour_function(text: &str) -> bool {
+    let Some((name, inner)) = text.split_once('(') else {
+        return false;
+    };
+    let parts: Vec<&str> = inner
+        .trim_end_matches(')')
+        .split([',', ' ', '/'])
+        .filter(|part| !part.is_empty())
+        .collect();
+    let number = |part: &str| part.parse::<f64>().is_ok();
+    let percent = |part: &str| part.strip_suffix('%').is_some_and(number);
+    let angle = |part: &str| number(part.strip_suffix("deg").unwrap_or(part));
+    let any = |part: &&str| number(part) || percent(part);
+    matches!(parts.len(), 3 | 4)
+        && match name {
+            "rgb" | "rgba" => parts.iter().all(any),
+            "hsl" | "hsla" => {
+                angle(parts[0])
+                    && parts[1..3].iter().all(|part| percent(part))
+                    && parts[3..].iter().all(any)
+            }
+            _ => false,
+        }
+}
+
+/// The title of a `box`, without the colour Mermaid reads at its start, `wrap:` or a comment.
 fn box_title(text: &str) -> &str {
-    let lower = text.to_ascii_lowercase();
-    let function = ["rgba", "rgb", "hsla", "hsl"]
+    // The `#` of a code such as `#35;` is text.
+    let comment = text
+        .match_indices('#')
+        .find(|(at, _)| entity_length(&text[*at..]).is_none());
+    let text = text[..comment.map_or(text.len(), |(at, _)| at)].trim();
+    let title = match text.rfind(')') {
+        Some(end) if colour_function(&text[..=end]) => &text[end + 1..],
+        _ => {
+            let end = text.find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'));
+            let (word, rest) = text.split_at(end.unwrap_or(text.len()));
+            let word = word.to_ascii_lowercase().replace("grey", "gray");
+            if COLOURS.split(' ').any(|colour| colour == word) {
+                rest
+            } else {
+                text
+            }
+        }
+    };
+    let title = title.trim();
+    let wrapped = ["wrap:", "nowrap:"]
         .iter()
-        .find_map(|name| lower.strip_prefix(name))
-        .is_some_and(|rest| rest.trim_start().starts_with('('));
-    if let Some(end) = text.rfind(')').filter(|_| function) {
-        return text[end + 1..].trim();
-    }
-    let end = text.find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'));
-    let word = lower[..end.unwrap_or(text.len())].replace("grey", "gray");
-    if COLOURS.split(' ').any(|colour| colour == word) {
-        text[word.len()..].trim()
-    } else {
-        text
-    }
+        .find_map(|word| title.strip_prefix(word));
+    wrapped.unwrap_or(title).trim()
 }
 
 #[derive(Default)]
@@ -259,7 +293,7 @@ impl Reader {
         let rest = rest.trim();
         let word = word.to_ascii_lowercase();
         if self.blocks.last().is_some_and(|block| block.0 == "box")
-            && !matches!(word.as_str(), "participant" | "actor" | "create" | "end")
+            && !matches!(word.as_str(), "participant" | "actor" | "end")
         {
             return Err(format!(
                 "Line {number}: only participants go in a box; put end before '{statement}'"
@@ -292,9 +326,10 @@ impl Reader {
                 {
                     return Err(format!("Line {number}: as needs text for {name} after it"));
                 }
-                let known = self.labels.len();
                 let id = self.participant(number, name, label)?;
-                if id < known && self.blocks.last().is_some_and(|block| block.0 == "box") {
+                if self.blocks.last().is_some_and(|block| block.0 == "box")
+                    && self.lanes.last().is_some_and(|lane| id < lane.first)
+                {
                     return Err(format!(
                         "Line {number}: {} is in the diagram before this box; name it first here",
                         name.trim()
@@ -404,8 +439,16 @@ impl Reader {
         if self.numbered
             && let Some(start) = words.next()
         {
-            self.number = hundredths(start)?;
-            self.step = words.next().map_or(Some(100), hundredths)?;
+            let step = words.next().map_or(Some(100), hundredths)?;
+            // As in Mermaid, a 0 leaves the number or the step as it is.
+            for (value, new) in [
+                (&mut self.number, hundredths(start)?),
+                (&mut self.step, step),
+            ] {
+                if new > 0 {
+                    *value = new;
+                }
+            }
         }
         (!self.numbered || words.next().is_none()).then_some(())
     }
