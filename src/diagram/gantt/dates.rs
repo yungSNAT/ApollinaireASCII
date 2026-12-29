@@ -123,15 +123,10 @@ pub(super) fn parse_date(format: &str, text: &str) -> Option<i64> {
             continue;
         }
         let digits = t.bytes().take_while(u8::is_ascii_digit).count();
-        let (least, most) = match token {
-            "S" => (1, 1),
-            _ if token.len() == 1 => (1, 2),
-            _ => (token.len(), token.len()),
-        };
-        if digits < least {
+        if digits < token.len() {
             return None;
         }
-        let (digits, after) = t.split_at(digits.min(most));
+        let (digits, after) = t.split_at(digits.min(token.len().max(2)));
         t = after;
         let value: i64 = digits.parse().ok()?;
         let (unit, most) = match token {

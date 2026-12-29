@@ -140,6 +140,20 @@ fn segment_cost_handles_untitled_container_and_wide_unobstructed_direct_edge() {
 }
 
 #[test]
+fn rows_go_to_the_boxes_across_them_and_move_those_below() {
+    let mut scene = GridScene {
+        title: Vec::new(),
+        boxes: [(0, 5), (0, 6), (5, 3)]
+            .map(|(y, h)| box_at(0, y, 4, h, false, vec![]))
+            .to_vec(),
+        edges: Vec::new(),
+    };
+    scene.add_rows(5, 2);
+    let rows: Vec<_> = scene.boxes.iter().map(|b| (b.rect.y, b.rect.h)).collect();
+    assert_eq!(rows, [(0, 5), (0, 8), (7, 3)]);
+}
+
+#[test]
 fn place_label_scores_placed_label_overlaps_and_fit_width_covers_search_paths() {
     let boxes = vec![box_at(0, 0, 12, 5, false, vec!["Block"])];
     let placed = [Rect {
@@ -171,6 +185,41 @@ fn place_label_scores_placed_label_overlaps_and_fit_width_covers_search_paths() 
     let points = [(0, 2), (11, 2), (11, 5), (0, 5)];
     let inline = place_label(&points, &["tag".into()], &lenv);
     assert_eq!(inline, Some(((4, 5, 3), true)));
+
+    // Labels stand all along one side of each link and beside the first part of it on the other,
+    // which leaves 1 place where the rest starts.
+    let cells = CellGrid::new(&[], (0, 0, 40, 20));
+    let rect = |x, y, w, h| Rect { x, y, w, h };
+    for (link, placed, at) in [
+        (
+            [(10, 0), (10, 10)],
+            [rect(11, -10, 10, 30), rect(8, -10, 2, 18)],
+            (6, 8),
+        ),
+        (
+            [(10, 0), (10, 10)],
+            [rect(11, -10, 10, 18), rect(8, -10, 2, 30)],
+            (12, 8),
+        ),
+        (
+            [(0, 10), (30, 10)],
+            [rect(-60, -10, 100, 20), rect(-60, 10, 80, 20)],
+            (21, 11),
+        ),
+        (
+            [(0, 10), (30, 10)],
+            [rect(-60, 11, 100, 20), rect(-60, -10, 80, 21)],
+            (21, 9),
+        ),
+    ] {
+        let lenv = LabelEnv {
+            boxes: &[],
+            cells: &cells,
+            placed: &placed,
+        };
+        let free = place_label(&link, &["tag".into()], &lenv);
+        assert_eq!(free, Some(((at.0, at.1, 3), true)), "{link:?}");
+    }
 
     let empty = fit_width("test", None, 0, |_| {
         Ok(GridScene {

@@ -156,6 +156,26 @@ n1-- \"word word word word\" -->n2",
             "Line 3: ├ (U+251C) cannot be written in ASCII",
         ),
         (
+            "treeView-beta\na\n├──\n└── b",
+            "Line 3: ├ (U+251C) cannot be written in ASCII",
+        ),
+        (
+            "C4Context\nRelIndex(, a, b, \"x\")",
+            "Line 2: RelIndex requires an index",
+        ),
+        (
+            "C4Context\nRel(, b, \"x\")",
+            "Line 2: C4 element alias cannot be empty",
+        ),
+        (
+            "gantt\nA :2026-01-01, 999999999h",
+            "Line 2: a task lasts at most 100 years",
+        ),
+        (
+            "C4Context\nPerson(a, \"x (\") Person(b, \"y\")",
+            "Line 2: 'Person(b, \"y\")' follows a C4 statement; put it on a line of its own",
+        ),
+        (
             "mindmap\n  a├b",
             "Line 2: ├ (U+251C) cannot be written in ASCII",
         ),
@@ -297,6 +317,14 @@ fn charts_name_the_line_of_an_odd_mark_or_a_missing_part() {
             "zenuml\ntry foo { A.b() } catch { A.c() }",
             "Line 2: expected a { to start the block of try, not 'foo'",
         ),
+        (
+            "zenuml\nA -> <x>> B: hi",
+            "Line 2: expected a participant after the arrow, not '<'",
+        ),
+        (
+            "zenuml\nA - B: hi",
+            "Line 2: expected a message or another participant, not '-'",
+        ),
         // Only letters are in a name, not every character outside ASCII.
         (
             "zenuml\nA \u{2192} B: hi",
@@ -369,6 +397,10 @@ fn charts_name_the_line_of_an_odd_mark_or_a_missing_part() {
         (
             "railroad-ebnf\na = \"x\"\n\n  (* c\n  *) \"y\" ) ;",
             "Line 5: expected `;` after rule `a`",
+        ),
+        (
+            "railroad-ebnf\n\na = \"x\" ;\n\n   b = \"y\" ) ;",
+            "Line 5: expected `;` after rule `b`",
         ),
         (
             "railroad-ebnf\na = \"x\ny\"\n\"z\" ) ;",

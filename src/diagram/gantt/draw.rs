@@ -89,7 +89,7 @@ pub(super) fn draw(
         .map(|(task, &(start, end, _))| point(task, start, end) + 1)
         .max()
         .unwrap_or(0);
-    let columns = after(last).max(last_point.min(room)).max(1);
+    let columns = after(last).max(last_point).clamp(1, room);
 
     let mut lines: Vec<String> = Vec::new();
     if let Some(title) = &reader.title {

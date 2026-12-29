@@ -373,7 +373,7 @@ fn without_marks(text: &str) -> String {
                 if let (1, Some(length)) = (left, close) {
                     chars[start] = None;
                     chars[end + length] = None;
-                    read = end + length + 1;
+                    read = end + length;
                 }
                 continue;
             }
@@ -393,11 +393,13 @@ fn without_marks(text: &str) -> String {
             chars[opened + length - used..opened + length].fill(None);
             chars[end - left..end - left + used].fill(None);
             left -= used;
-            if length > used {
-                open[kind].push((opened, length - used));
-            }
             let other = &mut open[1 - kind];
-            other.truncate(other.partition_point(|run| run.0 < opened));
+            let (Ok(after) | Err(after)) = other.binary_search_by_key(&opened, |run| run.0);
+            other.truncate(after);
+            if let rest @ 1.. = length - used {
+                open[kind].push((opened, rest));
+                break;
+            }
             if left == 0 {
                 break;
             }
@@ -1764,6 +1766,18 @@ fn assert_grammar_fixture(fixture: &str, count: usize, structure: impl Fn(&str) 
 #[cfg(test)]
 mod streaming_and_chart_tests {
     use super::*;
+
+    #[test]
+    fn a_statement_after_a_diagram_type_stands_apart_from_it() {
+        for (line, after) in [
+            ("pied", None),
+            ("pie", Some("")),
+            ("pie; title A", Some("title A")),
+            ("pie%% title A", Some("")),
+        ] {
+            assert_eq!(after_kind(line, "pie"), after, "{line}");
+        }
+    }
 
     #[test]
     fn mermaid_dispatches_quadrant_and_xychart() {

@@ -307,6 +307,7 @@ test('bin/apollinaire.mjs matches native apollinaire diagram output and errors b
     { name: 'tab-in-error', args: ['diagram', '-'], input: 'classDiagram\n  a\tb\n' },
     { name: 'invalid-utf8-error', args: ['diagram', '-'], input: Buffer.from([0xff, 0xfd]) },
     { name: 'utf16', args: ['diagram', '-'], input: Buffer.from('\ufeffgraph LR\n  A --> B\n', 'utf16le') },
+    { name: 'utf16-bom-twice-markdown', args: ['diagram', '-', '--markdown'], input: Buffer.from('\ufeff\ufeff```mermaid\ngraph LR\n  A --> B\n```\n', 'utf16le') },
     { name: 'utf16-bom-twice-error', args: ['diagram', '-'], input: Buffer.from('\ufeff\ufeffgraph LR\n  A --> B\n', 'utf16le') },
     { name: 'utf16-big-endian', args: ['diagram', '-'], input: Buffer.from('\ufeffgraph LR\n  A --> B\n', 'utf16le').swap16() },
     { name: 'utf16-markdown', args: ['diagram', '-', '--markdown'], input: Buffer.from('\ufeff```mermaid\ngraph LR\n  A --> B\n```\n', 'utf16le') },

@@ -421,10 +421,7 @@ impl<'a> Reader<'a> {
     fn participant_as(&mut self, variable: Option<&str>, what: &str) -> Result<usize> {
         let (mut name, emoji) = self.name(what)?;
         if name.trim().is_empty() {
-            return Err(self.fault(
-                self.at - 1,
-                "a participant's name in quotes needs some text",
-            ));
+            return Err(self.fault(self.at, "a participant's name in quotes needs some text"));
         }
         if let Some(variable) = variable {
             name = format!("{variable}:{name}");

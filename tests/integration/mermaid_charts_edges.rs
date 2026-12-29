@@ -25,6 +25,8 @@ fn markdown_marks_pair_as_commonmark_pairs_them() {
         ("*a _b* c_", "a _b c_"),
         ("a `b * c` *d*", "a b * c d"),
         ("a `b *c*", "a `b c"),
+        ("*x `a*`", "*x a*"),
+        ("*a*b _c* d_", "ab c* d"),
         ("``a `b` c", "``a b c"),
     ] {
         let chart = mermaid(&format!("mindmap\n  a[\"`{text} .`\"]")).unwrap();
@@ -41,6 +43,13 @@ fn zenuml_reads_titles_and_names_where_they_stand() {
         (
             "zenuml\na_b->$c: x\n\u{e9}t\u{e9}->a_b",
             &["| a_b |", "| $c |", "| ete |"],
+        ),
+        ("zenuml\nA->B: a } b", &[" a } b "]),
+        ("zenuml\nA->B: x\nC as D\nE #fff", &["| D |", "| E |"]),
+        // Braces in a message's text do not close its block.
+        (
+            "zenuml\nif (x) { A->B: say {hi} }\nC->D: next",
+            &["alt x", " say {hi} ", " next "],
         ),
         // A string ends with its line, even after a `\\`.
         ("zenuml\nA->B: \"x\\\nB->A: y", &["\"x\\", " y "]),
@@ -80,10 +89,17 @@ fn charts_keep_marks_inside_names_and_values() {
         ("eventmodeling\ntf 01 /**/ ui a/b", &["  a/b  ", "!*"]),
         ("gitGraph\ncommit id: \"a\\\"b\"", &["o  a\"b"]),
         ("treeView-beta\na##b c", &["a##b c"]),
+        // Names a column out of line stay beside the one above.
+        (
+            "treeView-beta\na\n\u{251c}\u{2500}\u{2500} b\n\u{2502}   \u{251c}\u{2500}\u{2500} c\n\u{2502}  \u{251c}\u{2500}\u{2500} d\n\u{2502}    \u{251c}\u{2500}\u{2500} e",
+            &["`-- b", "    |-- c", "    |-- d", "    `-- e"],
+        ),
         (
             "usecase\nFoo--Bar\nMax--Baz",
             &["| Foo |", "| Bar |", "| Max |", "| Baz |"],
         ),
+        // Its colours come before the name they are for.
+        ("usecase\nclassDef A fill:#f00\nA", &["| A |"]),
         (
             "wardley\nevolution A -> B\ncomponent X [0.5, 0.5]",
             &["A | B ->"],
@@ -110,12 +126,21 @@ fn charts_keep_marks_inside_names_and_values() {
         ),
         ("gantt\nA :2026-01-01,\nB :2026-01-01, 2d", &["A =", "B =="]),
         ("gantt\ndateFormat X\nexcludes weekends\nA :0, 2", &["A =="]),
+        // A value past the last name is numbered by its place.
+        (
+            "xychart\nx-axis [a, b]\nbar [1, 2, 3]",
+            &["a | ", "b | ", "3 | "],
+        ),
         (
             "xychart\nbar [0.0000001, -0, 1]",
             &["0.0000001", ". 0\n", "!-0"],
         ),
         (
             "radar\naxis A, B, C\ncurve x{A 1, B:2, C: 3}",
+            &["| A=1", "| A=2", "| A=3"],
+        ),
+        (
+            "radar\naxis A, B, C\ncurve x{A:1,B:2,C:3}",
             &["| A=1", "| A=2", "| A=3"],
         ),
     ]);

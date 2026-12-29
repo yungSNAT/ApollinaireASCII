@@ -353,8 +353,10 @@ impl GridScene {
         }
         for (at, count) in counts.into_iter().enumerate() {
             let rect = self.boxes[at].rect;
-            let rows = count[0].max(count[1]).min(MAX_HEIGHT as i32) - (rect.h - 2);
-            if rows > 0 && !rect.is_junction() && !self.boxes[at].container {
+            if let rows @ 1.. = count[0].max(count[1]).min(MAX_HEIGHT as i32) - (rect.h - 2)
+                && !rect.is_junction()
+                && !self.boxes[at].container
+            {
                 self.add_rows(rect.bottom(), rows);
             }
         }

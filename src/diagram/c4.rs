@@ -126,7 +126,7 @@ struct Relation {
 }
 
 // One alias, one label and at most a diagram's worth of detail fields.
-const MAX_COMMAS: usize = super::graph::MAX_COMPARTMENT_ENTRIES + 1;
+const MAX_ARGS: usize = super::graph::MAX_COMPARTMENT_ENTRIES + 2;
 
 /// The arguments between the commas in no quotes. As in Mermaid, a `\` before a quote is only a `\`.
 fn split_args(number: usize, raw: &str) -> Result<Vec<&str>> {
@@ -136,10 +136,10 @@ fn split_args(number: usize, raw: &str) -> Result<Vec<&str>> {
             in_quote ^= c == '"';
             c == ',' && !in_quote
         })
-        .take(MAX_COMMAS + 2)
+        .take(MAX_ARGS + 1)
         .map(str::trim)
         .collect();
-    if args.len() > MAX_COMMAS + 1 {
+    if args.len() > MAX_ARGS {
         return Err(format!("Line {number}: too many C4 arguments"));
     }
     if in_quote {

@@ -359,9 +359,9 @@ fn draw(r: &Reader, max_width: Option<usize>) -> Result<Frame> {
         super::push_wrapped(&mut lines, &format!("{} ({lo}..{hi})", r.y.title), cap);
     }
     let marks = marks(&r.series);
-    let kinds = |line| r.series.iter().filter(|s| s.line == line).count();
-    let named = r.series.iter().any(|s| !s.name.is_empty());
-    if named || kinds(true) > 1 || kinds(false) > 1 {
+    let mut series = r.series.iter().enumerate();
+    // A bar and a line tell themselves apart; a name or another of either needs the key.
+    if series.any(|(at, s)| !s.name.is_empty() || r.series[..at].iter().any(|t| t.line == s.line)) {
         let mut key = String::from("Key:");
         for (at, (s, mark)) in r.series.iter().zip(&marks).enumerate() {
             let slash = if at == 0 { "" } else { " /" };

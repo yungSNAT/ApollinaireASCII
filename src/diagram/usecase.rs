@@ -315,8 +315,9 @@ impl Reader {
         let end = if data.is_some_and(|(_, data)| split_unquoted(data, "}").is_none()) {
             Some("}")
         } else {
-            let text = stmt.rfind("\"`").map(|at| &stmt[at + 2..]);
-            text.filter(|text| !text.contains("`\"")).map(|_| "`\"")
+            let text = stmt.rsplit_once("\"`");
+            text.filter(|(_, text)| !text.contains("`\""))
+                .map(|_| "`\"")
         };
         if let Some(end) = end {
             self.open = Some((number, stmt.to_owned(), end));

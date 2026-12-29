@@ -281,6 +281,22 @@ fn the_donut_meets_itself_where_it_loops() {
 }
 
 #[test]
+fn a_donut_turns_as_fast_however_long_it_is() {
+    let shown = |frames| {
+        let options = SceneOptions {
+            frames,
+            fps: 1,
+            ..SceneOptions::default()
+        };
+        generate("donut", &options).unwrap()
+    };
+    let (short, long) = (shown(4), shown(8));
+    for (a, b) in short.frames().iter().zip(long.frames()) {
+        assert_eq!(a.frame.cells(), b.frame.cells());
+    }
+}
+
+#[test]
 fn a_large_donut_has_no_holes() {
     for (width, height) in [(72, 24), (180, 55), (300, 80), (512, 256)] {
         let options = SceneOptions {

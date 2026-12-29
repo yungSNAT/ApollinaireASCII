@@ -196,15 +196,17 @@ function readFileBounded(filePath, limit) {
   }
 }
 
-export async function readBoundedText(inputPath, stdin, limit = MAX_INPUT_BYTES) {
+export async function readBoundedText(inputPath, stdin, limit = MAX_INPUT_BYTES, markdown = false) {
   const bytes =
     inputPath === '-'
       ? await readStreamBounded(stdin, limit, 'Standard input')
       : readFileBounded(inputPath, limit);
   // `>` in Windows PowerShell 5.1 writes UTF-16 with a byte order mark.
   const utf16 = UTF16_MARKS.get(bytes.toString('hex', 0, 2));
+  // Markdown is written back as UTF-8, so it keeps a UTF-8 mark and loses a UTF-16 one.
+  const ignoreBOM = !(utf16 && markdown);
   try {
-    return new TextDecoder(utf16 ?? 'utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
+    return new TextDecoder(utf16 ?? 'utf-8', { fatal: true, ignoreBOM }).decode(bytes);
   } catch {
     throw new Error(
       utf16
@@ -255,7 +257,7 @@ async function runDiagram(rest, { wasmLoader, stdin, stdout, stderr, limit }) {
   if (opts.input === null) {
     throw new Error('diagram requires an input file path or `-` for stdin');
   }
-  const source = await readBoundedText(opts.input, stdin, limit);
+  const source = await readBoundedText(opts.input, stdin, limit, opts.markdown);
   const wasm = await wasmLoader();
   const envelope = JSON.parse(
     wasm.render_diagram(source, opts.maxWidth, opts.strictBudget, opts.bestEffort, opts.markdown),

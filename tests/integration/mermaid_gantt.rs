@@ -1180,4 +1180,9 @@ fn gantt_keeps_every_row_within_any_width() {
         let drawn = mermaid_with_max_width(chart, width).unwrap();
         assert!(drawn.width() <= width, "{width}:\n{}", drawn.text());
     }
+    // The last label may end at the last column.
+    for (width, shown) in [(27, false), (28, true)] {
+        let drawn = mermaid_with_max_width("gantt\nA :2026-01-01, 3d", width).unwrap();
+        assert_eq!(drawn.text().contains(" 2026-01-03"), shown, "{width}");
+    }
 }

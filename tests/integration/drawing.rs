@@ -938,6 +938,10 @@ fn flowcharts_refuse_what_they_cannot_draw_with_its_line() {
             "Line 1: a flowchart starts with flowchart or graph and a direction",
         ),
         (
+            "pie LR",
+            "Line 1: a flowchart starts with flowchart or graph and a direction",
+        ),
+        (
             "graph TD\nA --> caf\u{e9}",
             "Line 2: a node is named with ASCII letters, digits and _; other letters go in its text",
         ),

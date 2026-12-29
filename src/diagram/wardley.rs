@@ -529,8 +529,9 @@ fn marker(at: usize) -> char {
 
 fn build_plot(r: &Reader, inner_w: usize) -> (Vec<Vec<char>>, Vec<String>) {
     let mut grid = vec![vec![' '; inner_w]; PLOT_H];
+    // A divider is a share of the width below 1.
     for divider in r.dividers() {
-        let col = ((divider * inner_w as f64) as usize).min(inner_w - 1);
+        let col = (divider * inner_w as f64) as usize;
         for row in &mut grid {
             row[col] = ':';
         }

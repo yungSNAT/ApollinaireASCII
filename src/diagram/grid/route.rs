@@ -379,7 +379,7 @@ struct PortRef {
 /// Where link `rank` of `count` meets a side `span` cells long: each its own cell, if they fit.
 fn port_offset(rank: usize, count: usize, span: usize) -> usize {
     let room = if span < 2 * count { span } else { span - 1 };
-    ((rank * 2 + 1) * room / (2 * count)).min(span - 1)
+    (rank * 2 + 1) * room / (2 * count)
 }
 
 pub(super) fn distribute_ports(
