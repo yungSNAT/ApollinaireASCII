@@ -484,11 +484,9 @@ impl Reader {
             if !interface {
                 return self.class_id(number, name);
             }
-            let label = vec![super::characters::name(
-                number,
-                Self::class_key(number, name)?.1,
-            )?];
-            self.add(number, None, label)
+            let (_, name) = Self::class_key(number, name)?;
+            let label = super::characters::name(number, name)?;
+            self.add(number, None, vec![label])
         };
         let from = end(left_name, ends == (true, false))?;
         let to = end(right_name, ends == (false, true))?;
