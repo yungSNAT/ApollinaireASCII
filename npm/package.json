@@ -1,6 +1,6 @@
 {
   "name": "apollinaire-ascii",
-  "version": "0.17.0",
+  "version": "0.18.0",
   "description": "Local Node/WASM CLI for ApollinaireASCII Mermaid diagrams",
   "license": "MIT",
   "type": "module",
