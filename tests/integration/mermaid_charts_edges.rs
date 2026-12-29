@@ -98,8 +98,12 @@ fn charts_keep_marks_inside_names_and_values() {
             "usecase\nFoo--Bar\nMax--Baz",
             &["| Foo |", "| Bar |", "| Max |", "| Baz |"],
         ),
-        // Its colours come before the name they are for.
-        ("usecase\nclassDef A fill:#f00\nA", &["| A |"]),
+        // Only a style for a link's name draws nothing.
+        ("usecase\nA e1@--> B\ne1", &["| A |", "| B |", "| e1 |"]),
+        (
+            "usecase\nA e1@--> B\ne1@{ animate: true }",
+            &["| A |", "| B |", "!e1"],
+        ),
         (
             "wardley\nevolution A -> B\ncomponent X [0.5, 0.5]",
             &["A | B ->"],

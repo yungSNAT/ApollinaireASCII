@@ -399,7 +399,7 @@ fn charts_name_the_line_of_an_odd_mark_or_a_missing_part() {
             "Line 5: expected `;` after rule `a`",
         ),
         (
-            "railroad-ebnf\n\na = \"x\" ;\n\n   b = \"y\" ) ;",
+            "railroad-ebnf\n\na = \"x\" ;\n\n   b = \"y\" ) ;\nc = \"z\" ;",
             "Line 5: expected `;` after rule `b`",
         ),
         (
