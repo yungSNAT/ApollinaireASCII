@@ -308,3 +308,19 @@ fn genuinely_overflowing_graph_and_sequence_still_refuse_at_max_width() {
     let frame = mermaid_with_max_width(&tall_fits, 200).expect("tall sequence fits at 200");
     assert!(frame.width() <= 200);
 }
+
+#[test]
+fn graph_and_sequence_accept_exact_max_dimensions() {
+    let graph_max_w = format!("graph TD\nA[\"{}\"]", "x".repeat(MAX_WIDTH - 4));
+    assert_eq!(mermaid(&graph_max_w).unwrap().width(), MAX_WIDTH);
+
+    let graph_lines = vec!["x"; 254].join("<br>");
+    let graph_max_h = format!("graph TD\nA[\"{graph_lines}\"]");
+    assert_eq!(mermaid(&graph_max_h).unwrap().height(), 256);
+
+    let seq_max_w = format!("sequenceDiagram\nA->>B: {}", "x".repeat(MAX_WIDTH - 8));
+    assert_eq!(mermaid(&seq_max_w).unwrap().width(), MAX_WIDTH);
+
+    let seq_max_h = format!("sequenceDiagram\n{}", "A->>B: hi\n".repeat(125));
+    assert_eq!(mermaid(&seq_max_h).unwrap().height(), 256);
+}
