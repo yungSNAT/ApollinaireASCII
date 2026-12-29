@@ -79,20 +79,139 @@ fn packet_settings_set_the_row_the_order_and_the_numbers() {
             "+---------------------------------------+-----------------------+",
         ]
     );
-    // A directive has the last word, and only its own section is read.
-    let directive = "%%{init: {'themeVariables': {'packet': {'a': 1}}, 'packet': {'bitsPerRow': 16}, 'x': {'showBits': false}}}%%";
-    let both = with_settings("    bitsPerRow: 8")
-        .replace("---\npacket", &format!("---\n{directive}\npacket"));
+}
+
+/// Each form was drawn with Mermaid 13.0.0.
+#[test]
+fn packet_settings_are_read_as_mermaid_reads_them() {
+    let sixteen = drawn(&with_settings("    bitsPerRow: 16"), None);
+    let hidden = drawn(&with_settings("    showBits: false"), None);
+    let plain = drawn(WORD, None);
+    for (settings, expected) in [
+        ("bitsPerRow: \"16\"", &sixteen),
+        ("bitsPerRow: 16.0", &sixteen),
+        ("bitsPerRow: 0", &plain),
+        ("bitsPerRow: -8", &plain),
+        ("bitsPerRow: 8.5", &plain),
+        ("bitsPerRow: wide", &plain),
+        ("bitsPerRow: ~", &plain),
+        ("showBits: False", &hidden),
+        ("showBits: 0", &hidden),
+        ("showBits: null", &plain),
+        ("showBits: true", &plain),
+        ("bitOrder: up", &plain),
+        ("rowHeight: 9", &plain),
+    ] {
+        let source = with_settings(&format!("    {settings}"));
+        assert_eq!(&drawn(&source, None), expected, "{settings}");
+    }
+    for (directives, expected) in [
+        ("{init: {'packet': {'bitsPerRow': 16}}}", &sixteen),
+        (
+            "{initialize {\"packet\": {\"bitsPerRow\": \" 16 \"}}}",
+            &sixteen,
+        ),
+        ("{init: {'config': {'bitsPerRow': 16}}}", &sixteen),
+        (
+            "{init: {'config': {'x': 1}, 'packet': {'bitsPerRow': 16}}}",
+            &sixteen,
+        ),
+        (
+            "{init: {'themeVariables': {'packet': {'bitsPerRow': 8}}, 'packet': {'bitsPerRow': 16}}}",
+            &sixteen,
+        ),
+        ("{init: {'packet': {'showBits': 0}}}", &hidden),
+        ("{init: {'packet': {'showBits': ''}}}", &hidden),
+        ("{init: {'packet': {'showBits': 'false'}}}", &plain),
+        ("{init: {'packet': {'bitsPerRow': true}}}", &plain),
+        ("{wrap: {'packet': {'bitsPerRow': 16}}}", &plain),
+        ("{init: {packet: {bitsPerRow: 16}}}", &plain),
+        ("{init: {'packet': {'bitsPerRow': 16,}}}", &plain),
+        ("{init: {'packet': {'bitsPerRow': 0}}}", &plain),
+        ("{init: {'packet': {'bitsPerRow': null}}}", &sixteen),
+    ] {
+        // Front matter comes first, so a directive has the last word.
+        let first = if directives.contains(": null") || directives.contains(": 0}") {
+            "    bitsPerRow: 16\n    showBits: true"
+        } else {
+            "    showBits: true"
+        };
+        let first = if expected == &hidden {
+            "    rowHeight: 9"
+        } else {
+            first
+        };
+        let source =
+            with_settings(first).replace("\npacket\n", &format!("\n%%{directives}%%\npacket\n"));
+        assert_eq!(&drawn(&source, None), expected, "{directives}");
+    }
+    // Forms that are not read are refused, as a chart without its settings would be wrong. Other
+    // types of chart pass over them.
+    for (config, line) in [
+        ("  packet: {bitsPerRow: 16}", 3),
+        ("  packet:\n    bitsPerRow:\n      16", 4),
+        ("  packet:\n    showBits: # none", 4),
+        (
+            "  packet:\n    rowHeight: 9\n    bitOrder: |\n      descending",
+            5,
+        ),
+    ] {
+        let source = |chart: &str| format!("---\nconfig:\n{config}\n---\n{chart}");
+        assert_eq!(
+            mermaid(&source(WORD)).unwrap_err(),
+            format!("Line {line}: front matter is read only as block key: value lines")
+        );
+        assert!(mermaid(&source("pie\n\"a\": 1")).is_ok(), "{config}");
+    }
+    for config in [
+        "  packet: {}",
+        "  packet:\n    paddingX:",
+        "  packet:\n    y: {a: 1}",
+    ] {
+        let source = format!("---\nconfig:\n{config}\n---\n{WORD}");
+        assert_eq!(drawn(&source, None), plain, "{config}");
+    }
+    // A label too long for a drawing is refused before it is wrapped.
     assert_eq!(
-        drawn(&both, None),
-        drawn(&with_settings("    bitsPerRow: 16"), None)
+        mermaid(&format!("packet\n0-1: \"{}\"", "a".repeat(800))).unwrap_err(),
+        "The packet diagram needs more than 256 rows; a drawing has at most 256"
     );
-    // Mermaid reads past a row length that is not a whole number above 0.
-    for bits in ["0", "-8", "8.5", "wide"] {
-        let source = with_settings(&format!(
-            "    bitsPerRow: {bits}\n    bitOrder: up\n    rowHeight: 9"
-        ));
-        assert_eq!(drawn(&source, None), drawn(WORD, None), "{bits}");
+}
+
+#[test]
+fn git_graph_directives_are_read_as_mermaid_reads_them() {
+    for (directive, name) in [
+        ("init: {'gitGraph': {'mainBranchName': 'trunk'}}", "trunk"),
+        ("init: {'config': {'mainBranchName': 'trunk'}}", "trunk"),
+        ("init: {'gitGraph': {'mainBranchName': 'a\\tb'}}", "a b"),
+        (
+            "init: {'gitGraph': {'mainBranchName': 'caf\u{e9}'}}",
+            "cafe",
+        ),
+        (
+            "init: {'gitGraph': {'mainBranchName': 'caf\\u00e9'}}",
+            "cafe",
+        ),
+        ("init: {'gitGraph': {'mainBranchName': 5}}", "main"),
+        ("init: {gitGraph: {mainBranchName: 'trunk'}}", "main"),
+        ("wrap: {'gitGraph': {'mainBranchName': 'trunk'}}", "main"),
+        (
+            "init: {'gitGraph': {'a': 1}, 'x': {'gitGraph': {'mainBranchName': 'trunk'}}}",
+            "main",
+        ),
+    ] {
+        let lines = drawn(&format!("%%{{{directive}}}%%\ngitGraph\ncommit"), None);
+        assert_eq!(lines[0], name, "{directive}");
+    }
+    // An escape may not bring in a character that cannot be drawn.
+    for name in ["", " ", "a\\nb", "\\u001e\\u0001"] {
+        let source = format!(
+            "%%{{init: {{'gitGraph': {{'mainBranchName': '{name}'}}}}}}%%\ngitGraph\ncommit"
+        );
+        assert_eq!(
+            mermaid(&source).unwrap_err(),
+            "Line 1: mainBranchName is read from a directive before gitGraph, as a quoted name"
+        );
     }
 }
 
@@ -147,18 +266,23 @@ fn quadrant_names_stand_in_their_quadrants_clear_of_points() {
     );
     // A name with no lines clear of points is listed.
     let points: String = (0..12)
-        .map(|row| format!("P: [0.9, {}]\n", f64::from(row) / 11.0))
+        .map(|row| f64::from(row) / 11.0)
+        .map(|y| format!("P: [0.9, {y}]\nP: [0.1, {y}]\n"))
         .collect();
     let full = drawn(
-        &format!("quadrantChart\nquadrant-1 Grow\nquadrant-3 Stop\n{points}"),
+        &format!("quadrantChart\nquadrant-1 Grow\nquadrant-2 \"\"\nquadrant-3 Stop\n{points}"),
         None,
     );
-    assert!(full.contains(&"Quadrant 1: Grow".to_owned()), "{full:?}");
-    assert!(
-        !full
-            .iter()
-            .any(|line| line.starts_with("Quadrant 3") || line.contains("Quadrant 2"))
-    );
+    let listed = |lines: &[String]| -> Vec<String> {
+        let names = lines.iter().filter(|line| line.starts_with("Quadrant"));
+        names.cloned().collect()
+    };
+    assert_eq!(listed(&full), ["Quadrant 1: Grow", "Quadrant 3: Stop"]);
+    // So is one with a word too long for its quadrant, rather than broken.
+    let narrow = "quadrantChart\nquadrant-1 Four by 4\nquadrant-2 Fives\nquadrant-3 Stop";
+    let lines = drawn(narrow, Some(11));
+    assert_eq!(lines[1..3], ["|    |Four|", "|    |by 4|"]);
+    assert_eq!(listed(&lines), ["Quadrant 2:"]);
 }
 
 #[test]

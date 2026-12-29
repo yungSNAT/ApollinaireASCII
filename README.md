@@ -149,7 +149,7 @@ ApollinaireASCII supports 34 Mermaid diagram families in pure Rust across the na
 | `xychart` | `xychart-beta`, `xychart` | Horizontal scaled bar and line rows with axis labels and values |
 | `kanban` | `kanban` | Multi-column board with wrapped cards and metadata lines |
 | `treemap` | `treemap-beta`, `treemap` | Nested proportional boxes with weights, shares and ASCII fill bars |
-| `packet` | `packet-beta`, `packet` | Header rows of 32 bits, or as many as `bitsPerRow` says, with the first and last bit of each field |
+| `packet` | `packet-beta`, `packet` | Header rows of 32 bits, or as many as `bitsPerRow` says and the width allows, with the first and last bit of each field |
 | `treeview` | `treeView-beta`, `treeView` | Hierarchical directory outline with `|--` and `` `-- `` connectors |
 | `sankey` | `sankey-beta`, `sankey` | Topological flow stages from 3-column CSV (`source,target,value`) with proportional flow bars |
 | `info` | `info` | Framed version and diagram capability summary box (`showInfo`) |

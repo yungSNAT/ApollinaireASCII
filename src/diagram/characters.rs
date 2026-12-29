@@ -163,7 +163,7 @@ pub(super) fn given_indices(held: &str) -> impl Iterator<Item = (usize, char)> {
 }
 
 /// Each character of held text as it was given.
-fn given(held: &str) -> impl Iterator<Item = char> {
+pub(super) fn given(held: &str) -> impl Iterator<Item = char> {
     given_indices(held).map(|(_, c)| c)
 }
 

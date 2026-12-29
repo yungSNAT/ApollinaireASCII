@@ -8,6 +8,7 @@ use super::{decode, decode_name};
 mod draw;
 use crate::{Frame, MAX_HEIGHT, MAX_INPUT_BYTES, MAX_WIDTH, Result};
 use draw::draw;
+use serde_json::Value;
 use std::collections::HashMap;
 
 /// Columns from one lane to the next.
@@ -324,17 +325,23 @@ impl Reader {
     /// Read `mainBranchName` from the `gitGraph` object of a `%%{init: ...}%%` directive, before
     /// the first commit.
     fn settings(&mut self, number: usize, text: &str) -> Result<()> {
-        let Some(name) = directive_value(text, "gitGraph", "mainBranchName") else {
+        let text = text.trim_start_matches("%%{");
+        let value = directive_value(text, "gitGraph", "mainBranchName");
+        let Some(name) = value.as_ref().and_then(Value::as_str) else {
             return Ok(());
         };
         // Mermaid decodes no entity code in a directive, so the name is drawn as written.
-        let name = name.trim().replace('\t', " ");
-        if name.is_empty() || self.started {
+        let mut held = String::new();
+        let typed = name
+            .trim()
+            .chars()
+            .all(|c| super::characters::hold(&mut held, c));
+        if held.is_empty() || !typed || self.started {
             return Err(format!(
                 "Line {number}: mainBranchName is read from a directive before gitGraph, as a quoted name"
             ));
         }
-        self.branches[0].name = super::characters::name(number, &name)?;
+        self.branches[0].name = super::characters::name(number, &held.replace('\t', " "))?;
         Ok(())
     }
 
@@ -615,22 +622,19 @@ impl Reader {
     }
 }
 
-/// What `key` is set to in a `section` object of a `%%{init: ...}%%` directive.
-pub(super) fn directive_value<'a>(text: &'a str, section: &str, key: &str) -> Option<&'a str> {
-    text.split(section).skip(1).find_map(|after| {
-        let value = after
-            .trim_start_matches(['\'', '"', ' '])
-            .strip_prefix(':')?;
-        let object = value.trim_start().strip_prefix('{')?;
-        let mut depth = 0;
-        let end = object.find(|c| {
-            depth += i32::from(c == '{') - i32::from(c == '}');
-            depth < 0
-        });
-        let (_, after) = object[..end.unwrap_or(object.len())].split_once(key)?;
-        let value = after.trim_start_matches(['\'', '"', ' ', ':']);
-        value.split(['\'', '"', ',', '}']).next()
-    })
+/// What `key` of a diagram's `section` is set to in the `init: ...` of a `%%{init: ...}%%`
+/// directive. As in Mermaid it is JSON in either quote, `config` stands for any diagram's section,
+/// and a directive that is not JSON sets nothing.
+pub(super) fn directive_value(text: &str, section: &str, key: &str) -> Option<Value> {
+    let text = text.trim_start().strip_prefix("init")?;
+    let text = text.strip_prefix("ialize").unwrap_or(text).trim_start();
+    let json = super::characters::given(text.strip_prefix(':').unwrap_or(text));
+    let json: String = json.map(|c| if c == '\'' { '"' } else { c }).collect();
+    let settings: Value = serde_json::from_str(&json).ok()?;
+    let value = ["config", section]
+        .iter()
+        .find_map(|at| settings.get(at)?.get(key))?;
+    (!value.is_null()).then(|| value.clone())
 }
 
 #[cfg(test)]

@@ -4,9 +4,12 @@
 //! Mermaid packet diagrams (`packet-beta` / `packet`) drawn as ASCII header grids; see
 //! [`packet`].
 
+use super::front_matter::NOT_READ;
 use super::{clean_quoted, split_unquoted, strip_inline_comment};
 use crate::{Frame, MAX_HEIGHT, Result};
+use serde_json::Value;
 
+const BITS_PER_ROW: usize = 32;
 const DEFAULT_WIDTH: usize = 80;
 /// The columns that the bits of a row share, room allowing.
 const PLOT_COLS: usize = 64;
@@ -100,7 +103,7 @@ pub(super) fn packet_fitted(source: &str, max_width: Option<usize>) -> Result<Fr
     if fields.is_empty() {
         return Err("A packet diagram needs at least one bit field".into());
     }
-    draw(title.as_deref(), &fields, &Look::read(source), max_width)
+    draw(title.as_deref(), &fields, &Look::read(source)?, max_width)
 }
 
 struct Field {
@@ -118,44 +121,65 @@ struct Look {
 
 impl Look {
     /// The settings in the front matter of `source`, and in its directives, which come after.
-    fn read(source: &str) -> Self {
+    fn read(source: &str) -> Result<Self> {
         let mut look = Self {
-            bits_per_row: 32,
+            bits_per_row: BITS_PER_ROW,
             numbers: true,
             descending: false,
         };
-        // The chart is read later, with its errors.
-        let _ = super::mermaid_lines_with(
+        // Only the front matter: the chart is read already.
+        let front = super::mermaid_lines_with(
             source,
-            |_, path, value| {
+            |number, path, text| {
+                let unread = match path {
+                    ["config", "packet"] => text.starts_with('{') && !text.starts_with("{}"),
+                    ["config", "packet", "bitsPerRow" | "showBits" | "bitOrder"] => {
+                        text.is_empty() || text.starts_with(['#', '{', '[', '|', '>'])
+                    }
+                    _ => false,
+                };
+                if unread {
+                    return Err(format!("Line {number}: {NOT_READ}"));
+                }
                 if let ["config", "packet", key] = path {
-                    look.set(key, value);
+                    match text {
+                        "false" | "False" | "FALSE" | "0" => look.set(key, &false.into()),
+                        _ => look.set(key, &text.into()),
+                    }
                 }
                 Ok(())
             },
             |_, _| Err(String::new()),
         );
+        if let Err(error) = front
+            && !error.is_empty()
+        {
+            return Err(error);
+        }
         for directive in source.split("%%{").skip(1) {
             let text = directive.split("}%%").next().unwrap_or_default();
             for key in ["bitsPerRow", "showBits", "bitOrder"] {
                 if let Some(value) = super::git_graph::directive_value(text, "packet", key) {
-                    look.set(key, value);
+                    look.set(key, &value);
                 }
             }
         }
-        look
+        Ok(look)
     }
 
-    /// As Mermaid does, a row length that is not a whole number above 0 is read past.
-    fn set(&mut self, key: &str, value: &str) {
-        let value = value.trim();
+    /// As Mermaid does, a row length that is not a whole number above 0 is 32, and numbers are
+    /// hidden by what JavaScript takes as false.
+    fn set(&mut self, key: &str, value: &Value) {
         match key {
             "bitsPerRow" => {
-                if let Ok(bits @ 1..) = value.parse() {
-                    self.bits_per_row = bits;
-                }
+                let text = value.as_str().and_then(|text| text.trim().parse().ok());
+                self.bits_per_row = value
+                    .as_f64()
+                    .or(text)
+                    .filter(|bits| *bits >= 1.0 && bits.fract() == 0.0)
+                    .map_or(BITS_PER_ROW, |bits| bits as usize);
             }
-            "showBits" => self.numbers = value != "false",
+            "showBits" => self.numbers = *value != false && *value != 0.0 && *value != "",
             "bitOrder" => self.descending = value == "descending",
             _ => {}
         }
@@ -226,7 +250,7 @@ fn draw(
             }
         }
         lines.push(rule.into_iter().collect());
-        push_labels(&mut lines, fields, &pieces, width, &mut shown);
+        push_labels(&mut lines, fields, &pieces, width, &mut shown)?;
         above = pieces;
     }
     lines.push(rule(width, above.iter()).into_iter().collect());
@@ -278,14 +302,14 @@ fn push_labels(
     pieces: &[Piece],
     width: usize,
     shown: &mut [(bool, bool)],
-) {
+) -> Result<()> {
     let mut labels = Vec::with_capacity(pieces.len());
     for piece in pieces {
         let inner = piece.right - piece.left - 1;
         let label = &fields[piece.field].label;
         shown[piece.field].1 |= label.split(' ').all(|word| word.len() <= inner);
         labels.push(if inner > 0 {
-            super::graph::wrap_lines(label, inner)
+            super::graph::wrap_lines_checked(label, inner, "packet diagram")?
         } else {
             Vec::new()
         });
@@ -307,6 +331,7 @@ fn push_labels(
         }
         lines.push(cells.into_iter().collect());
     }
+    Ok(())
 }
 
 fn push_packet_legend(lines: &mut Vec<String>, legend_fields: &[&Field], limit: usize) {

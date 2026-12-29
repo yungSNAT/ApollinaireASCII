@@ -197,8 +197,9 @@ fn build_quadrant_grid(points: &[Point], inner_w: usize) -> Result<Plot> {
     Ok((grid, legend))
 }
 
-/// Writes `name` across the top of quadrant `at`, on the first lines clear of points; Mermaid
-/// numbers the quadrants from the top right, anticlockwise.
+/// Writes `name` across the top of quadrant `at`, on the first lines clear of points, if there
+/// is room for it with no word broken. Mermaid numbers the quadrants from the top right,
+/// anticlockwise.
 fn write_name(grid: &mut [Vec<char>], at: usize, name: &str) -> bool {
     let (mid_x, mid_y) = (grid[0].len() / 2, PLOT_H / 2);
     let columns = if matches!(at, 0 | 3) {
@@ -206,8 +207,12 @@ fn write_name(grid: &mut [Vec<char>], at: usize, name: &str) -> bool {
     } else {
         0..mid_x
     };
-    let rows = if at < 2 { 0..mid_y } else { mid_y + 1..PLOT_H };
+    let rows = if at < 2 { 0..mid_y } else { mid_y..PLOT_H };
+    if name.split(' ').any(|word| word.len() > columns.len()) {
+        return false;
+    }
     let words = super::graph::wrap_lines(name, columns.len());
+    // The line across the middle is never clear.
     let clear = |row: &Vec<char>| row[columns.clone()].iter().all(|&cell| cell == ' ');
     let Some(top) = grid[rows.clone()]
         .windows(words.len())
@@ -230,7 +235,7 @@ fn draw(r: &Reader, max_width: Option<usize>) -> Result<Frame> {
     let (mut grid, mut legend) = build_quadrant_grid(&r.points, inner_w)?;
     for (at, name) in r.quadrants.iter().enumerate() {
         let name = name.as_deref().unwrap_or_default();
-        if !write_name(&mut grid, at, name) {
+        if !name.is_empty() && !write_name(&mut grid, at, name) {
             legend.push(format!("Quadrant {}: {name}", at + 1));
         }
     }
