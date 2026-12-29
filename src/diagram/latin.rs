@@ -153,7 +153,7 @@ pub(super) fn is_spelt(c: char) -> bool {
 
 /// Whether `text` holds a Greek word: 3 letters or more in a row. In any other text a Greek
 /// letter is a symbol, as in `Δθ`.
-pub(super) fn has_greek_word(mut text: impl Iterator<Item = char>) -> bool {
+pub(super) fn is_greek_text(mut text: impl Iterator<Item = char>) -> bool {
     let mut run = 0;
     text.any(|c| {
         run = if greek(small(c)).is_some() {
@@ -166,13 +166,13 @@ pub(super) fn has_greek_word(mut text: impl Iterator<Item = char>) -> bool {
 }
 
 /// Add `c`, which [`is_spelt`], to `text` in Latin letters, given the characters beside it and
-/// whether a Greek letter is one of a word or a symbol.
+/// whether they are from [`is_greek_text`].
 pub(super) fn spell(
     text: &mut String,
     c: char,
     before: Option<char>,
     after: Option<char>,
-    greek_word: bool,
+    greek_text: bool,
 ) {
     if let '가'..='힣' = c {
         return spell_hangul(text, c, before, after);
@@ -183,13 +183,23 @@ pub(super) fn spell(
     let letter = small(c);
     let latin = match (letter, greek(letter)) {
         // As in `ou`, `au` and `eu`.
-        ('υ', _) if greek_word && before.is_some_and(|c| "αεοΑΕΟ".contains(c)) => "u",
+        ('υ' | 'ύ', _) if greek_text && before.is_some_and(|c| "αεοΑΕΟ".contains(c)) => "u",
         // As in the unit `μs`.
         ('μ', _) if after.is_some_and(|c| c.is_ascii_alphabetic()) => "u",
         // Bulgarian has this letter for a vowel, and Russian only before a soft one.
         ('ъ', _) if after.is_none_or(|c| !"еёюяЕЁЮЯ".contains(c)) => "a",
-        (_, Some((in_word, _))) if greek_word => in_word,
-        (_, Some((_, name))) => name,
+        // In Greek text a letter alone is a symbol too, unless it is a word such as `ή`.
+        (_, Some((in_word, name))) => {
+            let is_greek = |c: Option<char>| c.is_some_and(|c| greek(small(c)).is_some());
+            let joined = is_greek(before) || is_greek(after);
+            if greek_text && (joined || "οόηή".contains(letter)) {
+                in_word
+            } else {
+                *text += &name[..1].to_ascii_uppercase()[..usize::from(letter != c)];
+                *text += &name[usize::from(letter != c)..];
+                return;
+            }
+        }
         _ => cyrillic(letter).unwrap_or_default(),
     };
     // A capital beside another is in a word written in capitals.
@@ -203,7 +213,34 @@ pub(super) fn spell(
     *text += &latin[capitals..];
 }
 
-/// Add a Korean syllable, joined to the next as it is read.
+/// The end of a Korean syllable, by its place in [`ENDS`], and the start of the next as they are
+/// read together.
+fn joined(end: usize, start: &'static str) -> (&'static str, &'static str) {
+    let (alone, linked) = ENDS[end];
+    match (alone, start) {
+        (_, "") => (linked, ""),
+        // An `h` at the end makes the next consonant a strong one.
+        (_, "g" | "d" | "j" | "s") if matches!(end, 6 | 15 | 27) => {
+            let strong = match start {
+                "g" => "k",
+                "d" => "t",
+                "j" => "ch",
+                _ => start,
+            };
+            (if end == 27 { "" } else { alone }, strong)
+        }
+        ("n" | "l", "r") | ("l", "n") => ("l", "l"),
+        ("k" | "ng", "r") => ("ng", "n"),
+        ("t", "r") => ("n", "n"),
+        ("p" | "m", "r") => ("m", "n"),
+        ("k", "n" | "m") => ("ng", start),
+        ("t", "n" | "m") => ("n", start),
+        ("p", "n" | "m") => ("m", start),
+        _ => (alone, start),
+    }
+}
+
+/// Add a Korean syllable, given the characters beside it.
 fn spell_hangul(text: &mut String, c: char, before: Option<char>, after: Option<char>) {
     let syllable = |c: Option<char>| {
         c.filter(|c| matches!(c, '가'..='힣'))
@@ -211,17 +248,10 @@ fn spell_hangul(text: &mut String, c: char, before: Option<char>, after: Option<
     };
     let place = place(c, '가');
     let start = STARTS[place / 588];
-    let after_l = syllable(before).is_some_and(|before| before % 28 == 8);
-    *text += if start == "r" && after_l { "l" } else { start };
+    *text += syllable(before).map_or(start, |before| joined(before % 28, start).1);
     *text += VOWELS[place / 28 % 21];
-    let (end, linked) = ENDS[place % 28];
-    *text += match (end, syllable(after).map(|after| STARTS[after / 588])) {
-        (_, Some("")) => linked,
-        ("k", Some("n" | "m")) => "ng",
-        ("t", Some("n" | "m")) => "n",
-        ("p", Some("n" | "m")) => "m",
-        _ => end,
-    };
+    let next = syllable(after).map(|after| STARTS[after / 588]);
+    *text += next.map_or(ENDS[place % 28].0, |next| joined(place % 28, next).0);
 }
 
 /// Add a kana, given the characters beside it.
@@ -239,14 +269,16 @@ fn spell_kana(text: &mut String, c: char, before: Option<char>, after: Option<ch
             let first = next.chars().next().filter(|c| !"aiueon".contains(*c));
             text.extend(first.map(|c| if next.starts_with("ch") { 't' } else { c }));
         }
-        // A small vowel takes the place of the one before it.
+        // A small vowel takes the place of another before it, as in `fa`, `kwa` and `ye`.
         'ぁ' | 'ぃ' | 'ぅ' | 'ぇ' | 'ぉ' | 'ァ' | 'ィ' | 'ゥ' | 'ェ' | 'ォ'
-            if joins && vowel(text).is_some() =>
+            if joins && vowel(text).is_some_and(|last| !sound.starts_with(last)) =>
         {
             text.pop();
-            if matches!(before, Some('う' | 'ウ')) {
-                text.push('w');
-            }
+            text.push_str(match before {
+                Some('う' | 'ウ' | 'く' | 'ク' | 'ぐ' | 'グ') => "w",
+                Some('い' | 'イ') => "y",
+                _ => "",
+            });
             *text += sound;
         }
         'ゃ' | 'ゅ' | 'ょ' | 'ャ' | 'ュ' | 'ョ' if joins && vowel(text).is_some() => {
@@ -283,7 +315,7 @@ mod tests {
             ("ΟΥΣΙΑ Θεός ΨΥΧΗ", "OUSIA Theos PSYCHI"),
             ("αβγδεζηθικλμνξοπρςστυφχψω", "avgdezithiklmnxoprsstyfchpso"),
             ("άέήίϊΐόύϋΰώ", "aeiiiioyyyo"),
-            ("α, β1 Δθ ΣΔ", "alpha, beta1 Deltatheta SIGMADELTA"),
+            ("α, β1 Δθ ΣΔ", "alpha, beta1 Deltatheta SigmaDelta"),
             ("γ ε ζ η ι κ λ", "gamma epsilon zeta eta iota kappa lambda"),
             ("ν ξ ο π ρ ς σ τ", "nu xi omicron pi rho sigma sigma tau"),
             (
@@ -291,6 +323,9 @@ mod tests {
                 "upsilon phi chi psi omega Omega epsilon theta phi",
             ),
             ("αυ, αβ", "alphaupsilon, alphabeta"),
+            ("ΔT 4.7 MΩ", "DeltaT 4.7 MOmega"),
+            ("ακούω τού αύριο εύρος άυλος", "akouo tou aurio euros aylos"),
+            ("ΤΟΎ ή ό η Ο β = Σ με", "TOU i o i O beta = Sigma me"),
             ("5 μs, μ = 0", "5 us, mu = 0"),
             ("5 μs και μέσος", "5 us kai mesos"),
             // Korean: each end before a pause and before a vowel, and the joins.
@@ -306,6 +341,14 @@ mod tests {
             ("강아 갖아 갗아 갘아 같아", "ganga gaja gacha gaka gata"),
             ("갚아 갛아 갈다", "gapa gaa galda"),
             ("알림 합니다 국민 받는", "allim hamnida gungmin banneun"),
+            ("관리 완료 종료 입력", "gwalli wallyo jongnyo imnyeok"),
+            (
+                "설날 담력 백령 몇리 앞날",
+                "seollal damnyeok baengnyeong myeonni amnal",
+            ),
+            ("놓고 좋다 놓지 좋습니다", "noko jota nochi joseumnida"),
+            ("많다 않고 잃지 않소 놓는", "manta anko ilchi anso nonneun"),
+            ("있다 닭도 놓아", "itda dakdo noa"),
             (
                 "개 갸 걔 거 게 겨 계 고 과 괘",
                 "gae gya gyae geo ge gyeo gye go gwa gwae",
@@ -324,6 +367,11 @@ mod tests {
             ("がっこう マッチ ロジック", "gakkou matchi rojikku"),
             ("きゃく しゅ ちょ ジャ", "kyaku shu cho ja"),
             ("ファイル ウィ ヴァ ティ シェ", "fairu wi va ti she"),
+            ("クォータ グァム イェ", "kwoota gwamu ye"),
+            ("うぇ くぁ ぐぁ いぇ", "we kwa gwa ye"),
+            ("ねぇ うぅ まぁ", "nee uu maa"),
+            ("ノード・エッジ、「はい」。", "noodo ejji,\"hai\"."),
+            ("Ａ１？（ア）", "A1?(a)"),
             ("アッ アッA ゃ ぁ ンー a ー b", "a aA ya a n a - b"),
             (
                 "あいうえおかがきぎくぐけげこご",

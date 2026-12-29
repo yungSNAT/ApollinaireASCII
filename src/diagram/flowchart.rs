@@ -83,8 +83,8 @@ use std::collections::{HashMap, HashSet};
 ///   group no such link reaches runs `LR` in a `TD` chart or group and `TB` in any other.
 ///
 /// `click`, `direction` outside a subgraph and a link's id (`A e1@--> B`) and settings change
-/// nothing drawn. A link with an arrowhead at its start only (`A <-- B`), Markdown and any other
-/// syntax are refused with their line number. Where links cross, the vertical line is kept,
+/// nothing drawn. A link with an arrowhead at its start only (`A <-- B`) and any other syntax
+/// are refused with their line number. Where links cross, the vertical line is kept,
 /// so `+` marks only a link's own bends and where it meets a box or a subgraph's frame. At most
 /// 1,024 nodes and 4,096 links, and the drawing must fit 512 columns by 256 rows.
 ///
@@ -509,9 +509,9 @@ impl Parser {
         // Mermaid's id for a title keeps the marks of its Markdown.
         let mut marked = false;
         let name = if c.eat("\"") {
-            let written = c.line[c.at..].trim_start_matches('`');
+            let written = &c.line[c.at..];
             let mut name = quoted(c, "the subgraph's title", start)?;
-            marked = !written.starts_with(&name);
+            marked = written.starts_with('`') && !written.starts_with(&format!("`{name}`\""));
             // Mermaid counts a space after the title as in it.
             if matches!(c.peek(), Some(b' ' | b'\t')) {
                 name.push(' ');
@@ -660,16 +660,16 @@ impl Parser {
     }
     fn node(&mut self, c: &mut Cursor) -> Result<usize> {
         let name = c.name().to_string();
+        if c.rest()[name.len()..].starts_with(characters::HELD) {
+            return Err(c.error(
+                "a node is named with ASCII letters, digits and _; other letters go in its text",
+            ));
+        }
         if name.is_empty() {
             return Err(c.error(&format!(
                 "expected a node name at column {}",
                 c.column(c.at)
             )));
-        }
-        if c.rest()[name.len()..].starts_with(characters::HELD) {
-            return Err(c.error(
-                "a node is named with ASCII letters, digits and _; other letters go in its text",
-            ));
         }
         // Digits before the word are a name of their own to Mermaid.
         let word = name.split(|c: char| !c.is_ascii_alphanumeric() && c != '_');
@@ -736,7 +736,7 @@ impl Parser {
         let named = !c.line[..c.at].ends_with([']', ')', '}']);
         if named && c.peek() == Some(b'.') {
             return Err(c.error(
-                "Mermaid reads a . straight after a name as part of it; put a space before a link",
+                "Mermaid reads a . straight after a name as part of it; a link starts after a space",
             ));
         }
         Ok(index)
@@ -1192,6 +1192,11 @@ fn quoted(c: &mut Cursor, what: &str, start: Spot) -> Result<String> {
     }
 }
 
+/// The HTML tags Mermaid 13 draws as more than text, but for `br`.
+const TAGS: [&str; 13] = [
+    "a", "b", "del", "em", "i", "img", "ins", "s", "strike", "strong", "sub", "sup", "u",
+];
+
 /// The text Mermaid 13 draws for a Markdown string, given from after its first backtick.
 fn markdown(start: Spot, text: &str) -> Result<String> {
     let text = text.strip_suffix('`').map(str::trim);
@@ -1199,11 +1204,14 @@ fn markdown(start: Spot, text: &str) -> Result<String> {
         .filter(|text| !text.is_empty() && !text.contains('`'))
         .ok_or_else(|| start.error("a Markdown string is text between 2 backticks"))?;
     let tag = |(at, _): (usize, &str)| {
-        let tag = text[at + 1..].trim_start_matches('/');
-        let name = tag.split(|c: char| !c.is_ascii_alphanumeric()).next();
-        name.is_some_and(|name| {
-            name.starts_with(|c: char| c.is_ascii_alphabetic()) && !name.eq_ignore_ascii_case("br")
-        })
+        let text = &text[at + 1..];
+        let tag = text
+            .find(['<', '>'])
+            .filter(|end| text[*end..].starts_with('>'));
+        let tag = text[..tag.unwrap_or(0)].trim_start_matches('/');
+        let name = tag.split(|c: char| c.is_whitespace() || c == '/').next();
+        TAGS.iter()
+            .any(|tag| name.is_some_and(|name| name.eq_ignore_ascii_case(tag)))
     };
     if ["](", "\\#", "\\&"].iter().any(|mark| text.contains(mark))
         || text.match_indices('<').any(tag)

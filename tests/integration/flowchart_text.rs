@@ -25,6 +25,10 @@ fn markdown_strings_lose_the_marks_round_bold_and_italic_words() {
         ("*x* > y < z & #quot;w#quot;", "x > y < z & #quot;w#quot;"),
         ("2 * 3 * 4 and a*b*c", "2 * 3 * 4 and abc"),
         ("a_b_c **un closed", "a_b_c **un closed"),
+        (
+            "x<y List<String> <BRx> a <b c <b<i",
+            "x<y List<String> <BRx> a <b c <b<i",
+        ),
         (r"\*x\* a\b", r"*x* a\b"),
         ("*Basic\nStory*", "*Basic<br>Story*"),
         ("*one*<br/>\n\n  **two**\\n_three_", "one<br>two<br>three"),
@@ -64,6 +68,13 @@ fn markdown_strings_lose_the_marks_round_bold_and_italic_words() {
         draw("subgraph \"`G`\"\nX\nend\nB --> G"),
         draw("subgraph G\nX\nend\nB --> G")
     );
+    for title in ["G ", "G<br>", "G\n", " G"] {
+        assert_eq!(
+            draw(&format!("subgraph \"`{title}`\"\nX\nend\nB --> G")),
+            draw("subgraph s [G]\nX\nend\nB --> G"),
+            "{title:?}"
+        );
+    }
     // Without double quotes the backticks are text.
     assert!(draw("A[`*x*`]")[1].contains("| `*x*` |"));
 }
@@ -81,8 +92,9 @@ fn markdown_strings_that_mermaid_draws_as_more_than_text_are_refused() {
         "[a](b)",
         "<b>x</b>",
         "x</i>",
-        "<BRx>",
-        "<img src='x'>",
+        "<SUB >x",
+        "<img src='x'/>",
+        "<a\nhref='x'>",
         "a \\#35;",
         "a \\&lt;",
     ] {
@@ -168,11 +180,11 @@ fn a_dotted_link_may_leave_out_its_first_dash() {
         ),
         (
             "A.->B",
-            "Mermaid reads a . straight after a name as part of it; put a space before a link",
+            "Mermaid reads a . straight after a name as part of it; a link starts after a space",
         ),
         (
             "A[a]:::c.-> B",
-            "Mermaid reads a . straight after a name as part of it; put a space before a link",
+            "Mermaid reads a . straight after a name as part of it; a link starts after a space",
         ),
     ] {
         assert_eq!(refused(body), format!("Line 2: {error}"), "{body}");

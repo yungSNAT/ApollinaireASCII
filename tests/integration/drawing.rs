@@ -1354,7 +1354,7 @@ fn flowcharts_draw_loops_joined_names_and_links_that_only_place() {
     assert_eq!(drawn("graph TD\nA-.->B"), drawn("graph TD\nA --> B"));
     assert_eq!(
         flowchart("graph TD\nA. --> B").unwrap_err(),
-        "Line 2: Mermaid reads a . straight after a name as part of it; put a space before a link"
+        "Line 2: Mermaid reads a . straight after a name as part of it; a link starts after a space"
     );
     // A link that only places a node takes no port and no row, and may cross a frame.
     let place = drawn("graph TD\nA ~~~ B\nB ~~~ B");

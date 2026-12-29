@@ -10,7 +10,11 @@
 
 use super::{front_lines, latin, numbered_lines};
 use crate::{Result, lettering::typed};
-use std::{borrow::Cow, cell::RefCell, collections::HashMap};
+use std::{
+    borrow::Cow,
+    cell::{Cell, RefCell},
+    collections::HashMap,
+};
 
 /// Starts a held character. Its code follows in base 16, as [`DIGITS`] digits from [`ZERO`] up.
 pub(super) const HELD: char = '\u{1e}';
@@ -29,6 +33,10 @@ const LATIN_ADDITIONAL: &str = "AaBbBbBbCcDdDdDdDdDdEeEeEeEeEeFfGgHhHhHhHhHhIiIi
     htwyas????AaAaAaAaAaAaAaAaAaAaAaAaEeEeEeEeEeEeEeEeIiIiOoOoOoOoOoOoOoOoOoOoOoOoUuUuUuUuUuUu\
     UuYyYyYyYy??????";
 
+/// The full-width forms from U+FF01.
+const WIDE: &str = "!\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`\
+    abcdefghijklmnopqrstuvwxyz{|}~";
+
 /// Other characters and the ASCII for them. Nothing is written for the first: a soft hyphen,
 /// joiners, direction marks and what turns a character into an emoji.
 const MARKS: &[(&str, &str)] = &[
@@ -36,7 +44,10 @@ const MARKS: &[(&str, &str)] = &[
         "\u{ad}\u{200b}\u{200c}\u{200d}\u{200e}\u{200f}\u{2060}\u{20e3}\u{fe0e}\u{fe0f}¿¡",
         "",
     ),
-    ("„″", "\""),
+    ("„″「」『』", "\""),
+    ("、", ","),
+    ("。", "."),
+    ("・", " "),
     ("«", "<<"),
     ("»", ">>"),
     ("‚‹›′", "'"),
@@ -67,7 +78,7 @@ const MARKS: &[(&str, &str)] = &[
     ("ℹ", "[i]"),
     ("⚠", "[!]"),
     ("❗", "!"),
-    ("❓", "?"),
+    ("❓？", "?"),
     ("‼", "!!"),
     ("⁉", "!?"),
     ("©", "(c)"),
@@ -98,6 +109,8 @@ const MARKS: &[(&str, &str)] = &[
 thread_local! {
     /// In a diagram whose things are named by their text, the held text behind each text drawn.
     static NAMES: RefCell<Option<HashMap<String, String>>> = const { RefCell::new(None) };
+    /// Whether the diagram being read is in Greek, so its shortest words are no symbols.
+    static GREEK: Cell<bool> = const { Cell::new(false) };
 }
 
 /// The diagram being read names things by their text, so no 2 of its texts may be drawn alike.
@@ -117,6 +130,7 @@ fn written(c: char) -> Option<&'static str> {
     }
     letter(LATIN, 0xc0)
         .or_else(|| letter(LATIN_ADDITIONAL, 0x1e00))
+        .or_else(|| letter(WIDE, 0xff01))
         .or_else(|| typed(c))
         .or_else(|| MARKS.iter().find(|mark| mark.0.contains(c)).map(|m| m.1))
 }
@@ -124,6 +138,11 @@ fn written(c: char) -> Option<&'static str> {
 /// Whether a character is an accent written after its letter.
 fn accent(c: char) -> bool {
     ('\u{300}'..='\u{333}').contains(&c)
+}
+
+/// Whether text is in Greek, its accents aside.
+fn is_greek(text: impl Iterator<Item = char>) -> bool {
+    latin::is_greek_text(text.filter(|c| !accent(*c)))
 }
 
 /// Whether a character is a picture, such as an emoji.
@@ -199,6 +218,7 @@ pub(super) fn syntax<'a>(raw: &'a str, text: &'a str) -> &'a str {
 pub(super) fn held<T>(source: &str, draw: impl FnOnce(&str) -> Result<T>) -> Result<T> {
     NAMES.set(None);
     let source = super::treeview::unboxed(source);
+    GREEK.set(!source.is_ascii() && is_greek(source.chars()));
     draw(&encode(&source)?).map_err(|error| restored(&error))
 }
 
@@ -263,7 +283,7 @@ pub(super) fn plain(held: &str) -> Option<String> {
     let mut text = String::with_capacity(held.len());
     // Whether a picture was the last thing read, after a space or at the start.
     let mut gap = false;
-    let greek_word = latin::has_greek_word(given(held).filter(|c| !accent(*c)));
+    let greek_text = GREEK.get() || is_greek(given(held));
     let mut before = None;
     let mut chars = given(held).peekable();
     while let Some(c) = chars.next() {
@@ -273,7 +293,7 @@ pub(super) fn plain(held: &str) -> Option<String> {
             text.push(c);
             gap = false;
         } else if latin::is_spelt(c) {
-            latin::spell(&mut text, c, before, chars.peek().copied(), greek_word);
+            latin::spell(&mut text, c, before, chars.peek().copied(), greek_text);
             gap = false;
         } else {
             let ascii = written(c).unwrap_or_default();

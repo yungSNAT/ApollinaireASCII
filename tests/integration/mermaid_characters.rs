@@ -394,7 +394,7 @@ fn errors_show_the_text_and_its_column_as_given() {
         ),
         (
             "graph TD\n\u{e9} --> A",
-            "Line 2: expected a node name at column 1",
+            "Line 2: a node is named with ASCII letters, digits and _; other letters go in its text",
         ),
         (
             "sequenceDiagram\nparticipant Usu\u{e1}rio\nUsuario->>B: x",
@@ -441,4 +441,18 @@ fn a_front_matter_title_is_written_in_ascii() {
     assert_eq!(text.lines().next().map(str::trim), Some("Cafe - menu"));
     let narrow = mermaid_with_max_width(source, 14).unwrap().text();
     assert!(narrow.starts_with("Cafe - menu"), "{narrow}");
+}
+
+#[test]
+fn a_greek_diagram_has_short_greek_words_and_symbols() {
+    let draw = |text: &str| draw(&format!("graph LR\nA[\"{text}\"] -->|\u{3ae}| B[\u{3b2}]"));
+    // `\u{3ae}` is a word beside other words, and a symbol with none in the diagram.
+    let text = draw("\u{3a0}\u{3bb}\u{3b7}\u{3c1}\u{3c9}\u{3bc}\u{3ae}<br>\u{3bc}\u{3b5}");
+    for word in ["Pliromi", " me ", "-i>", " beta "] {
+        assert!(text.contains(word), "{word}:\n{text}");
+    }
+    let text = draw("\u{3bc}\u{3b5}");
+    for word in ["muepsilon", "-eta>", " beta "] {
+        assert!(text.contains(word), "{word}:\n{text}");
+    }
 }
