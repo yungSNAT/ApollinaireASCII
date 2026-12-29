@@ -41,7 +41,6 @@ mod mermaid_git_graph;
 mod mermaid_journey;
 mod mermaid_labels;
 mod mermaid_layout;
-mod mermaid_max_width_monotonic;
 mod mermaid_mindmap;
 mod mermaid_narrow_width;
 mod mermaid_node_metadata;
