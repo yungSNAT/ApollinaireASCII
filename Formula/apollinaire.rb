@@ -1,27 +1,27 @@
 class Apollinaire < Formula
   desc "Static art, block lettering and animation as real ASCII text"
   homepage "https://yungsnat.github.io/ApollinaireASCII/"
-  version "0.15.0"
+  version "0.16.0"
   license "MIT"
 
   on_macos do
     on_arm do
-      url "https://github.com/yungSNAT/ApollinaireASCII/releases/download/v0.15.0/apollinaire-v0.15.0-aarch64-apple-darwin.tar.gz"
-      sha256 "ccec9cad87be7c8b8d3f47d5e4995612806392efdc7c430d90549dda98c65d37"
+      url "https://github.com/yungSNAT/ApollinaireASCII/releases/download/v0.16.0/apollinaire-v0.16.0-aarch64-apple-darwin.tar.gz"
+      sha256 "8772abd264a32cb539ecb881f27be391a6904900498d522ec3803218e7ccc9f4"
     end
     on_intel do
-      url "https://github.com/yungSNAT/ApollinaireASCII/releases/download/v0.15.0/apollinaire-v0.15.0-x86_64-apple-darwin.tar.gz"
-      sha256 "6702226eaaaf3f8138fe07fa7689d3aca69171b31b09a513e6431d06ead12cd2"
+      url "https://github.com/yungSNAT/ApollinaireASCII/releases/download/v0.16.0/apollinaire-v0.16.0-x86_64-apple-darwin.tar.gz"
+      sha256 "f9937eb5a939175c72c4f22c904f6a30fbc77b64b530bd965d54b5f28c8af1d9"
     end
   end
   on_linux do
     on_arm do
-      url "https://github.com/yungSNAT/ApollinaireASCII/releases/download/v0.15.0/apollinaire-v0.15.0-aarch64-unknown-linux-musl.tar.gz"
-      sha256 "74d360d5b8879f5e5905a9dfd6cab9f8e90b9d3183e65331ad04334f73fc143a"
+      url "https://github.com/yungSNAT/ApollinaireASCII/releases/download/v0.16.0/apollinaire-v0.16.0-aarch64-unknown-linux-musl.tar.gz"
+      sha256 "d05a4d21122e596f3f988783542961e7a0afadee75a26bc5c9e2879d2dc5557a"
     end
     on_intel do
-      url "https://github.com/yungSNAT/ApollinaireASCII/releases/download/v0.15.0/apollinaire-v0.15.0-x86_64-unknown-linux-musl.tar.gz"
-      sha256 "39dd083f55a000b21bc2e1d1932cab1153f0f9dfc9f0425fd1b3930372ce5fb3"
+      url "https://github.com/yungSNAT/ApollinaireASCII/releases/download/v0.16.0/apollinaire-v0.16.0-x86_64-unknown-linux-musl.tar.gz"
+      sha256 "6489a0eb75a871eed43546392735958fe24405f0a43723ef65b399f1abda8d1e"
     end
   end
 
