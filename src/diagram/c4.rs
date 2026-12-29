@@ -11,7 +11,7 @@ use super::graph::{
     count_link, direction_statement, layout_grouped,
 };
 use super::{
-    clean_quoted_span, decode_span, parse_title, prepend_title, split_breaks, strip_inline_comment,
+    clean_quoted, decode_span, parse_title, prepend_title, split_breaks, strip_inline_comment,
     unquoted,
 };
 use crate::{Frame, Result};
@@ -168,29 +168,28 @@ impl<'a> Args<'a> {
         })
     }
 
-    /// The argument called `name`, or the one in place `at`, and the source it is from.
-    fn get(&self, at: usize, name: &str) -> Option<(&'a str, &'a str)> {
+    /// The argument called `name`, or the one in place `at`.
+    fn get(&self, at: usize, name: &str) -> Option<&'a str> {
         let named = self.named.iter().rev().find_map(|text| {
             let (key, value) = text[1..].split_once('=')?;
-            (key.trim() == name).then_some((value, *text))
+            (key.trim() == name).then_some(value)
         });
-        named.or_else(|| self.placed.get(at).map(|text| (*text, *text)))
+        named.or_else(|| self.placed.get(at).copied())
     }
 
     fn alias(&self, at: usize, name: &str) -> Result<Option<String>> {
-        let Some((text, source)) = self.get(at, name) else {
-            return Ok(None);
-        };
-        clean_quoted_span(self.number, text, source).map(Some)
+        self.get(at, name)
+            .map(|text| clean_quoted(self.number, text))
+            .transpose()
     }
 
     /// The lines of an argument, none when it is blank or not given.
     fn lines(&self, at: usize, name: &str) -> Result<Vec<String>> {
-        let Some((text, source)) = self.get(at, name) else {
+        let Some(source) = self.get(at, name) else {
             return Ok(Vec::new());
         };
         // Mermaid has no way to write a quote in an argument; `\"` is drawn as the one it stands for.
-        let text = &unquoted(text).replace("\\\"", "\"");
+        let text = &unquoted(source).replace("\\\"", "\"");
         if text.trim().is_empty() {
             return Ok(Vec::new());
         }

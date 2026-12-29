@@ -950,7 +950,7 @@ fn entity_length(text: &str) -> Option<usize> {
 /// the drawing is ASCII, one column a character.
 /// Strip optional surrounding single or double quotes, trim, and decode Mermaid entities.
 pub(super) fn clean_quoted(number: usize, raw: &str) -> Result<String> {
-    clean_quoted_span(number, raw, raw)
+    decode(number, unquoted(raw))
 }
 
 /// `raw` without the white space and then the quotes round it.
@@ -958,16 +958,6 @@ pub(super) fn unquoted(raw: &str) -> &str {
     let raw = raw.trim();
     let within = |quote| raw.strip_prefix(quote)?.strip_suffix(quote);
     within('"').or_else(|| within('\'')).unwrap_or(raw)
-}
-
-pub(super) fn clean_quoted_span(number: usize, raw: &str, source: &str) -> Result<String> {
-    let unquoted = unquoted(raw);
-    let source = if std::ptr::eq(raw, source) {
-        unquoted
-    } else {
-        source
-    };
-    decode_span(number, unquoted, source)
 }
 
 fn decode(number: usize, text: &str) -> Result<String> {
