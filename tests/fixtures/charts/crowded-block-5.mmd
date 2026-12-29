@@ -1,12 +1,15 @@
 block
 columns 3
 Shop Bank Till
-Post
-Post-- "reads" -->Shop
-Bank-- "writes" -->Till
-Shop-- "pays" -->Till
-Shop-- "asks" -->Bank
-Till-- "ships sends" -->Post
-Bank-- "signs checks" -->Post
-Post-- "writes" -->Till
-Till-- "ships writes" -->Bank
+Post Desk Mill
+Yard
+Bank-- "sends writes" -->Yard
+Desk-- "logs stores" -->Bank
+Shop-- "pays reads" -->Bank
+Mill-- "writes stores" -->Till
+Yard-- "loads sends" -->Till
+Till-- "pays" -->Yard
+Till-- "stores checks" -->Bank
+Mill-- "reads" -->Bank
+Shop-- "loads writes" -->Desk
+Shop-- "stores" -->Till

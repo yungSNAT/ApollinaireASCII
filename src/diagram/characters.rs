@@ -148,16 +148,23 @@ pub(super) fn hold(text: &mut String, c: char) -> bool {
     true
 }
 
+/// Each character of held text as it was given, and where it is held.
+pub(super) fn given_indices(held: &str) -> impl Iterator<Item = (usize, char)> {
+    let mut held = held.char_indices();
+    std::iter::from_fn(move || {
+        let (at, first) = held.next()?;
+        if first != HELD {
+            return Some((at, first));
+        }
+        let digits = held.by_ref().take(DIGITS as usize);
+        let code = digits.fold(0, |code, (_, digit)| code * 16 + digit as u32 - ZERO);
+        Some((at, char::from_u32(code)?))
+    })
+}
+
 /// Each character of held text as it was given.
 fn given(held: &str) -> impl Iterator<Item = char> {
-    let mut held = held.chars();
-    std::iter::from_fn(move || match held.next()? {
-        HELD => {
-            let digits = held.by_ref().take(DIGITS as usize);
-            char::from_u32(digits.fold(0, |code, digit| code * 16 + digit as u32 - ZERO))
-        }
-        c => Some(c),
-    })
+    given_indices(held).map(|(_, c)| c)
 }
 
 /// Whether `c` is part of a held character.

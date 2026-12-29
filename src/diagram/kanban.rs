@@ -68,7 +68,6 @@ struct Open {
     number: usize,
     indent: usize,
     text: String,
-    rows: usize,
     within: Option<Within>,
     /// Where the `@{` starts.
     data: Option<usize>,
@@ -122,7 +121,6 @@ impl Open {
             rest = &from[taken..];
         }
         self.text.push_str(line);
-        self.rows += 1;
     }
 }
 
@@ -151,7 +149,6 @@ impl Reader {
                 number,
                 indent,
                 text: String::new(),
-                rows: 0,
                 within: None,
                 data: None,
             },
@@ -159,9 +156,6 @@ impl Reader {
         open.read(line);
         if open.within.is_none() {
             return self.node(&open);
-        }
-        if open.rows == crate::MAX_HEIGHT {
-            return Err(unclosed(open.number));
         }
         self.open = Some(open);
         Ok(())

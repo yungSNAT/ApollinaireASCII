@@ -238,15 +238,15 @@ fn marks(series: &[Series]) -> Vec<char> {
 fn push_xy_row(
     lines: &mut Vec<String>,
     (series, marks): (&[Series], &[char]),
-    idx: usize,
+    points: &[Option<&(f64, String)>],
     lbl: &str,
     lay: RowLayout,
 ) {
     let mut bar_buf = vec!['.'; lay.bar_w];
     let mut vals = Vec::new();
     let mut drawn = Vec::new();
-    for (s, &mark) in series.iter().zip(marks) {
-        let Some((value, label)) = s.points.get(idx) else {
+    for ((s, &mark), point) in series.iter().zip(marks).zip(points) {
+        let Some((value, label)) = point else {
             if series.len() > 1 {
                 vals.push("-".to_owned());
             }
@@ -304,17 +304,33 @@ fn draw(r: &Reader, max_width: Option<usize>) -> Result<Frame> {
     if !hi.is_finite() || hi <= lo {
         hi = lo + 1.0;
     }
-    let longest = r.series.iter().map(|s| s.points.len()).max().unwrap_or(0);
-    let count = longest.max(r.x.names.len());
-    let labels: Vec<String> = (0..count)
-        .map(|i| match (r.x.names.get(i), r.x.range) {
-            (Some(name), _) => name.clone(),
-            // The points stand evenly from one end of the range to the other.
-            (None, Some((from, to))) => {
-                let step = (to - from) / (count.max(2) - 1) as f64;
-                number_text(from + step * i as f64)
-            }
-            _ => (i + 1).to_string(),
+    // As in Mermaid, a series has 1 point for each name, or stands evenly from one end of the axis
+    // to the other. An axis not given ends at the length of the first series.
+    let first = r.series.first().map_or(1, |s| s.points.len());
+    let (from, to) = r.x.range.unwrap_or((1.0, first as f64));
+    let place = |at: usize, gaps: usize| {
+        if r.x.names.is_empty() {
+            let share = |whole: f64| whole * at as f64 / gaps as f64;
+            (share(1.0), from + share(to - from))
+        } else {
+            (at as f64, at as f64 + 1.0)
+        }
+    };
+    let placed: Vec<Vec<(f64, f64)>> = (r.series.iter())
+        .map(|s| {
+            let gaps = s.points.len().max(2) - 1;
+            (0..s.points.len()).map(|at| place(at, gaps)).collect()
+        })
+        .collect();
+    let mut rows: Vec<(f64, f64)> = placed.concat();
+    rows.extend((0..r.x.names.len()).map(|at| (at as f64, 0.0)));
+    rows.sort_by(|a, b| a.0.total_cmp(&b.0));
+    rows.dedup_by_key(|row| row.0);
+    let labels: Vec<String> = rows
+        .iter()
+        .map(|&(place, x)| match r.x.names.get(place as usize) {
+            Some(name) => name.clone(),
+            None => number_text(x),
         })
         .collect();
     let max_label_w = (cap - 10).clamp(1, 16);
@@ -363,8 +379,11 @@ fn draw(r: &Reader, max_width: Option<usize>) -> Result<Frame> {
             lines.push(format!("{part:>label_w$} |"));
         }
     }
-    for (idx, lbl) in labels.iter().enumerate() {
-        push_xy_row(&mut lines, (&r.series, &marks), idx, lbl, lay);
+    for ((place, _), lbl) in rows.iter().zip(&labels) {
+        let points: Vec<_> = (r.series.iter().zip(&placed))
+            .map(|(s, places)| Some(&s.points[places.iter().position(|(at, _)| at == place)?]))
+            .collect();
+        push_xy_row(&mut lines, (&r.series, &marks), &points, lbl, lay);
         // Too many already, which is refused below.
         if lines.len() > crate::MAX_HEIGHT {
             break;

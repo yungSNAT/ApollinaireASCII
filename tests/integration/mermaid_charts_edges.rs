@@ -42,6 +42,8 @@ fn zenuml_reads_titles_and_names_where_they_stand() {
             "zenuml\na_b->$c: x\n\u{e9}t\u{e9}->a_b",
             &["| a_b |", "| $c |", "| ete |"],
         ),
+        // A string ends with its line, even after a `\\`.
+        ("zenuml\nA->B: \"x\\\nB->A: y", &["\"x\\", " y "]),
         (
             "zenuml\n@_a B #fff C 5",
             &["@_a", "|  B  |", "| C |", "!fff", "!5"],
@@ -67,6 +69,14 @@ fn charts_keep_marks_inside_names_and_values() {
             "kanban\n  t[Todo]\n    a[\"x]\n    y\"]\n    :::big",
             &["x]", "| y ", "!big"],
         ),
+        // Data over more lines than a drawing has rows.
+        (
+            &*format!(
+                "kanban\n  t[Todo]\n    a[Do]@{{\n{}priority: High }}",
+                "# note\n".repeat(300)
+            ),
+            &["Do", "High"],
+        ),
         ("eventmodeling\ntf 01 /**/ ui a/b", &["  a/b  ", "!*"]),
         ("gitGraph\ncommit id: \"a\\\"b\"", &["o  a\"b"]),
         ("treeView-beta\na##b c", &["a##b c"]),
@@ -77,6 +87,26 @@ fn charts_keep_marks_inside_names_and_values() {
         (
             "wardley\nevolution A -> B\ncomponent X [0.5, 0.5]",
             &["A | B ->"],
+        ),
+        // Equal stages when 1 end is not given, even the last.
+        (
+            "wardley\nevolution A@0.1 -> B@0.2 -> C\ncomponent X [0.5, 0.5]",
+            &["|               :                :               |"],
+        ),
+        // Every series spans the axis, which the first sets when it is not given.
+        (
+            "xychart\nx-axis 0 --> 6\nline [3, 2, 5]\nline [1, 4, 2, 6]",
+            &[
+                "0 | ", " 3/1", "2 | ", " -/4", "3 | ", " 2/-", "4 | ", " -/2", "6 | ", " 5/6",
+            ],
+        ),
+        (
+            "xychart\nline [3]\nline [1, 4]",
+            &["1 | ", " 3/1", " -/4", "!2 | "],
+        ),
+        (
+            "xychart\nline [3, 2]\nline [1, 4, 2]",
+            &[" 3/1", "1.5 | ", " -/4", "2 | ", " 2/2"],
         ),
         ("gantt\nA :2026-01-01,\nB :2026-01-01, 2d", &["A =", "B =="]),
         ("gantt\ndateFormat X\nexcludes weekends\nA :0, 2", &["A =="]),

@@ -306,14 +306,15 @@ impl Reader {
         Ok(())
     }
 
-    /// Where 1 stage gives way to the next, from 0 to 1; equal stages if any end is not given.
+    /// Where 1 stage gives way to the next, from 0 to 1. The stages are equal if any end is not
+    /// given, even the last one's.
     fn dividers(&self) -> Vec<f64> {
-        let inner = &self.stages[..self.stages.len() - 1];
-        let given: Option<Vec<f64>> = inner.iter().map(|stage| stage.end).collect();
-        given.unwrap_or_else(|| {
-            let count = self.stages.len() as f64;
-            (1..self.stages.len()).map(|at| at as f64 / count).collect()
-        })
+        let given: Option<Vec<f64>> = self.stages.iter().map(|stage| stage.end).collect();
+        let last = self.stages.len() - 1;
+        given.map_or_else(
+            || (1..=last).map(|at| at as f64 / (last + 1) as f64).collect(),
+            |ends| ends[..last].to_vec(),
+        )
     }
 
     fn open_pipe(&mut self, number: usize, rest: &str) -> Result<()> {

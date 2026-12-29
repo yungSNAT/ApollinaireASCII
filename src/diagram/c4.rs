@@ -128,59 +128,39 @@ struct Relation {
 // One alias, one label and at most a diagram's worth of detail fields.
 const MAX_COMMAS: usize = super::graph::MAX_COMPARTMENT_ENTRIES + 1;
 
-fn split_args(number: usize, raw: &str) -> Result<Vec<(String, &str)>> {
-    let mut args = Vec::new();
-    let mut cur = String::new();
-    let mut seg_start = 0;
+/// The arguments between the commas in no quotes. As in Mermaid, a `\` before a quote is only a `\`.
+fn split_args(number: usize, raw: &str) -> Result<Vec<&str>> {
     let mut in_quote = false;
-    let mut escaped = false;
-    for (at, ch) in raw.char_indices() {
-        if escaped {
-            if !matches!(ch, '"' | '\\') {
-                cur.push('\\');
-            }
-            cur.push(ch);
-            escaped = false;
-            continue;
-        }
-        match ch {
-            '\\' if in_quote => escaped = true,
-            '"' => {
-                in_quote = !in_quote;
-                cur.push(ch);
-            }
-            ',' if !in_quote => {
-                if args.len() == MAX_COMMAS {
-                    return Err(format!("Line {number}: too many C4 arguments"));
-                }
-                args.push((cur.trim().to_string(), raw[seg_start..at].trim()));
-                cur.clear();
-                seg_start = at + 1;
-            }
-            _ => cur.push(ch),
-        }
+    let mut args: Vec<&str> = raw
+        .split(|c| {
+            in_quote ^= c == '"';
+            c == ',' && !in_quote
+        })
+        .take(MAX_COMMAS + 2)
+        .map(str::trim)
+        .collect();
+    if args.len() > MAX_COMMAS + 1 {
+        return Err(format!("Line {number}: too many C4 arguments"));
     }
     if in_quote {
         return Err(format!("Line {number}: unclosed quoted C4 argument"));
     }
-    if !cur.trim().is_empty() {
-        args.push((cur.trim().to_string(), raw[seg_start..].trim()));
-    }
+    args.pop_if(|last| last.is_empty());
     Ok(args)
 }
 
 /// The arguments of a call: those written in order, and those written `$name=value`.
 struct Args<'a> {
     number: usize,
-    placed: Vec<(String, &'a str)>,
-    named: Vec<(String, &'a str)>,
+    placed: Vec<&'a str>,
+    named: Vec<&'a str>,
 }
 
 impl<'a> Args<'a> {
     fn read(number: usize, raw: &'a str) -> Result<Self> {
         let (named, placed) = split_args(number, raw)?
             .into_iter()
-            .partition(|(text, _)| text.starts_with('$'));
+            .partition(|text| text.starts_with('$'));
         Ok(Self {
             number,
             placed,
@@ -189,15 +169,12 @@ impl<'a> Args<'a> {
     }
 
     /// The argument called `name`, or the one in place `at`, and the source it is from.
-    fn get(&self, at: usize, name: &str) -> Option<(&str, &'a str)> {
-        let named = self.named.iter().rev().find_map(|(text, source)| {
+    fn get(&self, at: usize, name: &str) -> Option<(&'a str, &'a str)> {
+        let named = self.named.iter().rev().find_map(|text| {
             let (key, value) = text[1..].split_once('=')?;
-            (key.trim() == name).then_some((value, *source))
+            (key.trim() == name).then_some((value, *text))
         });
-        named.or_else(|| {
-            let (text, source) = self.placed.get(at)?;
-            Some((text, *source))
-        })
+        named.or_else(|| self.placed.get(at).map(|text| (*text, *text)))
     }
 
     fn alias(&self, at: usize, name: &str) -> Result<Option<String>> {
@@ -212,7 +189,8 @@ impl<'a> Args<'a> {
         let Some((text, source)) = self.get(at, name) else {
             return Ok(Vec::new());
         };
-        let text = unquoted(text);
+        // Mermaid has no way to write a quote in an argument; `\"` is drawn as the one it stands for.
+        let text = &unquoted(text).replace("\\\"", "\"");
         if text.trim().is_empty() {
             return Ok(Vec::new());
         }
@@ -418,7 +396,7 @@ impl Reader {
     fn add_relation(&mut self, kind: RelKind, args: &Args) -> Result<()> {
         let number = args.number;
         let at = usize::from(kind == RelKind::Indexed);
-        if at == 1 && args.placed.first().is_none_or(|index| index.0.is_empty()) {
+        if at == 1 && args.placed.first().is_none_or(|index| index.is_empty()) {
             return Err(format!("Line {number}: RelIndex requires an index"));
         }
         let ends = (args.alias(at, "from")?, args.alias(at + 1, "to")?);
@@ -636,17 +614,18 @@ C4Deployment
         assert!(c4(&full).is_ok());
         let extra = format!("C4Context\nSystem(s,S{fields},last)");
         assert!(c4(&extra).unwrap_err().contains("too many C4 arguments"));
+        // An empty last argument counts, and so does all that is after it.
+        for more in ["", ",last"] {
+            let extra = format!("C4Context\nSystem(s,S{fields},{more})");
+            assert!(c4(&extra).unwrap_err().contains("too many C4 arguments"));
+        }
     }
 
     #[test]
     fn preserves_paths_alongside_escaped_quotes() {
         assert_eq!(
             split_args(1, r"s, \\server\share, app").unwrap(),
-            [
-                ("s".to_owned(), "s"),
-                (r"\\server\share".to_owned(), r"\\server\share"),
-                ("app".to_owned(), "app"),
-            ]
+            ["s", r"\\server\share", "app"]
         );
         assert_eq!(strip_inline_comment("Bob's %% gone"), "Bob's");
         assert_eq!(strip_inline_comment("A '50%%' %% gone"), "A '50%%'");
@@ -656,7 +635,15 @@ C4Deployment
         .unwrap()
         .text();
         assert!(text.contains(r"Core\DB"));
-        assert!(text.contains(r#"One \ and "two""#));
+        assert!(text.contains(r#"One \\ and "two""#));
+        // A `\` before the quote that ends an argument is its last character.
+        let text = c4("C4Context\nPerson(a, \"C:\\\", \"b, c\", \"d\")")
+            .unwrap()
+            .text();
+        assert!(
+            text.contains(r" C:\ ") && text.contains(" b, c ") && text.contains(" d "),
+            "{text}"
+        );
     }
 
     #[test]

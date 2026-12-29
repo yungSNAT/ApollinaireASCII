@@ -204,7 +204,7 @@ export async function readBoundedText(inputPath, stdin, limit = MAX_INPUT_BYTES)
   // `>` in Windows PowerShell 5.1 writes UTF-16 with a byte order mark.
   const utf16 = UTF16_MARKS.get(bytes.toString('hex', 0, 2));
   try {
-    return new TextDecoder(utf16 ?? 'utf-8', { fatal: true, ignoreBOM: !utf16 }).decode(bytes);
+    return new TextDecoder(utf16 ?? 'utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
   } catch {
     throw new Error(
       utf16

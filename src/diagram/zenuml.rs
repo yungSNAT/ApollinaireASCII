@@ -6,7 +6,7 @@
 
 use std::collections::HashMap;
 
-use super::characters::is_held;
+use super::characters::given_indices;
 use super::sequence::{
     Arrow, Diagram, Event, Lane, MAX_EVENTS, MAX_PARTICIPANTS, Place, draw_fitted,
 };
@@ -146,6 +146,9 @@ fn quoted_end(text: &str, open: usize) -> Option<usize> {
     let bytes = text.as_bytes();
     let mut taken = false;
     for at in open + 1..bytes.len() {
+        if bytes[at] == b'\n' {
+            break;
+        }
         if std::mem::take(&mut taken) {
             continue;
         }
@@ -153,7 +156,6 @@ fn quoted_end(text: &str, open: usize) -> Option<usize> {
             b'\\' => taken = true,
             b'"' if at > open + 1 && bytes.get(at + 1) == Some(&b'"') => taken = true,
             b'"' => return Some(at + 1),
-            b'\n' => return None,
             _ => {}
         }
     }
@@ -198,7 +200,7 @@ fn headed(kind: &str, text: &str) -> String {
 }
 
 fn is_name(c: char) -> bool {
-    c.is_ascii_alphanumeric() || matches!(c, '_' | '$') || is_held(c)
+    c.is_alphabetic() || c.is_ascii_digit() || matches!(c, '_' | '$')
 }
 
 impl<'a> Reader<'a> {
@@ -219,7 +221,8 @@ impl<'a> Reader<'a> {
             }
         }
         let start = text.len() - rest.len();
-        let Some(first) = rest.chars().next() else {
+        let mut given = given_indices(rest);
+        let Some((_, first)) = given.next() else {
             return Token {
                 kind: Kind::End,
                 start,
@@ -247,16 +250,18 @@ impl<'a> Reader<'a> {
             '-' if rest.starts_with("->") => (Kind::Arrow, 2),
             _ if is_name(first) => {
                 // A `-` before more of a name is part of it.
-                let mut parts = rest.char_indices();
-                let end = parts.find(|&(i, c)| {
-                    !(is_name(c) || c == '-' && rest[i + 1..].starts_with(is_name))
+                let more = |at: usize| given_indices(&rest[at..]).next();
+                let end = given_indices(rest).find(|&(i, c)| {
+                    !(is_name(c) || c == '-' && more(i + 1).is_some_and(|(_, c)| is_name(c)))
                 });
                 let end = end.map_or(rest.len(), |(i, _)| i);
                 let digits = rest[..end].bytes().all(|b| b.is_ascii_digit());
                 (if digits { Kind::Number } else { Kind::Name }, end)
             }
-            // Every other character is ASCII.
-            _ => (Kind::Mark(first as u8), 1),
+            _ => {
+                let length = given.next().map_or(rest.len(), |(next, _)| next);
+                (Kind::Mark(rest.as_bytes()[0]), length)
+            }
         };
         Token {
             kind,
@@ -853,7 +858,10 @@ impl<'a> Reader<'a> {
             "frame" | "{" => "section",
             _ => kind,
         };
-        let text = self.heading()?;
+        let text = match kind {
+            "try" => String::new(),
+            _ => self.heading()?,
+        };
         self.step(Step::Block(Event::Open(headed(drawn, &text))))?;
         self.braces(kind, caller, parent, depth)?;
         while kind == "if" && self.follows("else") {

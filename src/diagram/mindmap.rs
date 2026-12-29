@@ -223,8 +223,15 @@ pub(super) fn label(number: usize, text: &str) -> Result<Vec<String>> {
     if !after.trim_start().is_empty() && !after.trim_start().starts_with("%%") {
         return Err(format!("Line {number}: '{after}' follows the node's shape"));
     }
+    let inner = inner.trim_matches('\n');
+    let rows = inner.split('\n').count();
+    if rows > MAX_HEIGHT {
+        return Err(format!(
+            "Line {number}: the node's text has {rows} rows; a drawing has at most {MAX_HEIGHT}"
+        ));
+    }
     let mut lines = Vec::new();
-    for row in inner.trim_matches('\n').split('\n') {
+    for row in inner.split('\n') {
         lines.extend(super::split_breaks(number, row)?);
     }
     if lines.iter().all(|line| line.trim().is_empty()) {

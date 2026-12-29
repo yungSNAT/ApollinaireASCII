@@ -21,7 +21,12 @@ fn charts_refuse_what_they_cannot_read_with_the_line() {
         ),
         (
             &*format!("mindmap\n  root[\"{}\"]", "x\n".repeat(260)),
-            "The mindmap needs 260 rows; a drawing has at most 256",
+            "Line 2: the node's text has 260 rows; a drawing has at most 256",
+        ),
+        // Strings that do not close, each on a line that ends in a `\\`.
+        (
+            &*format!("zenuml\na(\n{}", "\\\"\\\n".repeat(200_000)),
+            "Line 2: the ( here is not closed",
         ),
         (
             &*format!("agentflow\n{flows}"),
@@ -56,8 +61,8 @@ fn charts_refuse_what_they_cannot_read_with_the_line() {
             "Line 2: the shape or @{ } opened here is not closed",
         ),
         (
-            &*format!("kanban\na[x]@{{\n{}}}", "k: v\n".repeat(260)),
-            "Line 2: the shape or @{ } opened here is not closed",
+            &*format!("kanban\na[\"{}\"]", "x\n".repeat(260)),
+            "Line 2: the node's text has 260 rows; a drawing has at most 256",
         ),
         (
             "kanban\na[x]@{ ticket: 1 } b",
@@ -286,6 +291,24 @@ fn charts_name_the_line_of_an_odd_mark_or_a_missing_part() {
         (
             "zenuml\nif(x) { A }; else { B }",
             "Line 2: else follows no if",
+        ),
+        ("zenuml\nA.f(\"x", "Line 2: the ( here is not closed"),
+        (
+            "zenuml\ntry foo { A.b() } catch { A.c() }",
+            "Line 2: expected a { to start the block of try, not 'foo'",
+        ),
+        // Only letters are in a name, not every character outside ASCII.
+        (
+            "zenuml\nA \u{2192} B: hi",
+            "Line 2: expected a message or another participant, not '\u{2192}'",
+        ),
+        (
+            "zenuml\nA\u{2192}B: hi",
+            "Line 2: expected a message or another participant, not '\u{2192}'",
+        ),
+        (
+            "zenuml\n\u{1f47b}->B: x",
+            "Line 2: expected a statement, not '\u{1f47b}'",
         ),
         (
             "eventmodeling\nfoo bar",

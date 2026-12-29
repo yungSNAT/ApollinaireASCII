@@ -8,7 +8,7 @@ use apollinaire_ascii::diagram::mermaid;
 
 #[test]
 fn the_charts_match_their_drawings() {
-    mermaid_support::golden("charts", 47, None);
+    mermaid_support::golden("charts", 46, None);
 }
 
 fn rows(source: &str) -> Vec<String> {
@@ -47,6 +47,9 @@ fn text_over_several_lines_keeps_its_lines() {
         rows("mindmap\n  root[\"one\n  two\n  three\"]\n    b"),
         ["one", "two", "three", "`-- b"]
     );
+    // As many rows as a drawing has.
+    let tall = format!("mindmap\n  root[\"{}\"]", "x\n".repeat(256));
+    assert_eq!(rows(&tall).len(), 256);
     assert_eq!(
         rows("block\n  a[\"one\n  two\n  three\"] b[\"x <br> y\"]"),
         [
