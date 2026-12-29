@@ -5,12 +5,12 @@
 //! transitions; see [`state_diagram`].
 
 use super::graph::{
-    BoxNode, Edge, EndMark, Flow, Graph, MAX_DEPTH, MAX_LINKS, MAX_NODES, Note, count_entry,
-    direction_statement, layout_fitted,
+    BoxNode, Edge, EndMark, Flow, Graph, Group, Groups, MAX_DEPTH, MAX_LINKS, MAX_NODES, Note,
+    count_entry, direction_statement, layout_grouped,
 };
-use super::{Accessibility, decode, keyword, split_statements, timeline};
+use super::{Accessibility, characters, decode, keyword, split_statements, timeline};
 use crate::{Frame, MAX_INPUT_BYTES, Result};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap};
 
 /// Draw a Mermaid state diagram (`stateDiagram-v2` or `stateDiagram`) as boxes and arrows in
 /// printable ASCII.
@@ -25,18 +25,20 @@ use std::collections::{HashMap, HashSet};
 ///   `A --> A : label` loops back to the state box.
 /// - `state "Display text" as Id`, `state Id` and `Id : description` name and describe states.
 /// - `direction TD|TB|BT|LR|RL` chooses the flow direction (default `TD`).
-/// - `state Id {` (or `state "Display text" as Id {`), statements on the lines after it and `}`
-///   make a composite state, drawn as Mermaid lays out one with no transition across its
-///   border: its states, with their own `[*]`, laid out on their own (top to bottom unless its
-///   own `direction` says otherwise) inside a box titled with its name, which transitions to
-///   `Id` meet. Composites nest up to 11 deep, as far as Mermaid lays them out on their own. A
-///   statement naming a state of another composite or of the top level, concurrent regions
-///   (`--`) and a description or self-transition on a composite are refused.
+/// - `state Id <<choice>>`, `<<fork>>` or `<<join>>` (or `[[fork]]` and so on) draws a box holding
+///   that word, unless the state is named before it.
+/// - `state Id {` (or `state "Display text" as Id {`), its statements and `}` make a composite
+///   state: a frame round its states and its own `[*]`, titled with its description if it has 1,
+///   or its name. As in Mermaid, a state belongs to the last composite that names it, and a
+///   composite is laid out top to bottom unless its own `direction` says otherwise or a transition
+///   crosses its border. Composites nest up to 11 deep.
+/// - `--` in a composite splits it into concurrent regions, each in a frame of its own.
 /// - `note right of Id : text`, or `note right of Id` with the text on the lines after it up to
 ///   `end note`, draws the note in a box after the state, joined to it by a dotted line;
 ///   `left of` draws it before the state. Markdown marks in it stay as written.
-/// - `classDef`, `class` and `style` statements are skipped because the output has no colour, as
-///   are `accTitle` and `accDescr`.
+/// - `classDef`, `class`, `style`, `:::`, `click`, `hide empty description` and `scale` change
+///   nothing drawn and are skipped, as are `accTitle`, `accDescr`, a note with no state and a
+///   comment after `%%` or ` #`.
 ///
 /// ```
 /// use apollinaire_ascii::diagram::state_diagram;
@@ -54,66 +56,106 @@ pub(super) fn state_diagram_fitted(source: &str, max_width: Option<usize>) -> Re
     if source.len() > MAX_INPUT_BYTES {
         return Err("The state diagram exceeds the 16 MiB input limit".into());
     }
-    let mut reader = Reader {
-        max_width,
-        scopes: vec![Scope::default()],
-        ..Reader::default()
-    };
+    let mut reader = Reader::default();
     super::mermaid_lines(source, |number, line| reader.line(number, line))?;
-    layout_fitted(&reader.finish()?, max_width)
+    let (graph, groups) = reader.finish()?;
+    layout_grouped(&graph, &groups, max_width)
 }
 
-/// The states and transitions of the top level or of one composite state.
-#[derive(Default)]
+/// A composite state being read.
 struct Scope {
+    node: usize,
+    line: usize,
+    /// The region being read, once `--` has split the composite.
+    region: Option<usize>,
+    /// The line of a `--` with nothing after it yet.
+    split: Option<usize>,
+    /// The states named so far, until a `--` puts them in the first region.
+    named: Vec<usize>,
+}
+
+/// A composite state or one of its regions.
+struct Composite {
     flow: Option<Flow>,
-    ids: HashMap<String, usize>,
-    nodes: Vec<BoxNode>,
-    links: Vec<Edge>,
-    /// The composite state this scope draws: its node in the parent scope, name and line.
-    owner: Option<(usize, String, usize)>,
+    /// Empty for a region.
+    name: String,
+    line: usize,
 }
 
 #[derive(Default)]
 struct Reader {
     started: bool,
-    max_width: Option<usize>,
-    /// Open scopes, the top level first.
+    flow: Option<Flow>,
+    /// Open composites, the outermost first.
     scopes: Vec<Scope>,
-    /// The composite state each named state belongs to, `None` for the top level.
-    homes: HashMap<String, Option<String>>,
-    /// The ids Mermaid gives the `[*]` states drawn so far.
-    pseudo: HashSet<String>,
-    states: usize,
-    transitions: usize,
+    nodes: Vec<BoxNode>,
+    links: Vec<Edge>,
+    /// Each state's node by its name, and each `[*]`'s by `[*]` and the id Mermaid gives it.
+    ids: HashMap<String, usize>,
+    /// The composite or region each node is directly inside.
+    homes: Vec<Option<usize>>,
+    composites: BTreeMap<usize, Composite>,
+    /// Each note and its state.
+    notes: Vec<(usize, usize)>,
     entries: usize,
     /// The note being read, its state and whether it comes before that state.
     note: Option<(Note, usize, bool)>,
+    /// The state `state Id` named in the last statement, which `{` may open.
+    declared: Option<(usize, String)>,
     accessibility: Accessibility,
 }
 
-const COMPOSITE_PLAIN: &str =
-    "is a composite state, which is drawn without descriptions or transitions to itself";
-
-fn valid_id(name: &str) -> bool {
-    !name.is_empty() && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+/// The name `text` starts with and what follows it and its `:::` class.
+fn state_id(text: &str) -> Option<(&str, &str)> {
+    let name = |text: &str| {
+        let end = text.find(|c: char| {
+            !(c.is_ascii_alphanumeric() || "_./()+=',?!@$|".contains(c) || characters::is_held(c))
+        });
+        end.unwrap_or(text.len())
+    };
+    let text = text.trim_start();
+    let end = if text.starts_with("[*]") {
+        3
+    } else {
+        name(text)
+    };
+    let (id, rest) = text.split_at(end);
+    let rest = match rest.trim_start().strip_prefix(":::") {
+        Some(class) => &class[class.len() - class.trim_start().len()..],
+        None => return (end > 0).then(|| (id, rest.trim_start())),
+    };
+    let class = rest.find(|c: char| c.is_whitespace() || ":-{%".contains(c));
+    let (class, rest) = rest.split_at(class.unwrap_or(rest.len()));
+    (end > 0 && !class.is_empty()).then(|| (id, rest.trim_start()))
 }
 
-fn place(owner: Option<&str>) -> String {
-    owner.map_or_else(
-        || "the top level".into(),
-        |name| format!("composite state {name}"),
-    )
+/// `statement` without a comment after it, and whether it had one. In a label or quotes the marks
+/// are text.
+fn uncommented(statement: &str) -> (&str, bool) {
+    let bytes = statement.as_bytes();
+    let (mut quoted, mut at) = (false, 0);
+    while let Some(&byte) = bytes.get(at) {
+        match byte {
+            b'"' => quoted = !quoted,
+            _ if quoted => {}
+            b':' if bytes[at..].starts_with(b":::") => at += 2,
+            b':' => break,
+            b'%' if bytes[at..].starts_with(b"%%") => return (&statement[..at], true),
+            b'#' if at == 0 || bytes[at - 1].is_ascii_whitespace() => {
+                return (&statement[..at], true);
+            }
+            _ => {}
+        }
+        at += 1;
+    }
+    (statement, false)
 }
 
 impl Reader {
-    fn scope(&mut self) -> &mut Scope {
-        self.scopes.last_mut().expect("the top level stays open")
-    }
-
-    fn owner(&self) -> Option<String> {
-        let (_, name, _) = self.scopes.last()?.owner.as_ref()?;
-        Some(name.clone())
+    /// The composite or region statements are read into.
+    fn inside(&self) -> Option<usize> {
+        let scope = self.scopes.last()?;
+        Some(scope.region.unwrap_or(scope.node))
     }
 
     fn line(&mut self, number: usize, line: &str) -> Result<()> {
@@ -129,87 +171,84 @@ impl Reader {
             return Ok(());
         }
         for raw in split_statements(line) {
-            let stmt = raw.trim();
-            if stmt.is_empty() {
-                continue;
-            }
-            if !self.started {
-                if !matches!(stmt, "stateDiagram-v2" | "stateDiagram") {
-                    return Err(format!(
-                        "Line {number}: a state diagram starts with stateDiagram-v2 or stateDiagram"
-                    ));
-                }
-                self.started = true;
-                continue;
-            }
-            let Some(stmt) = self
-                .accessibility
-                .strip(number, stmt, timeline::accessibility)
-            else {
-                return Ok(());
-            };
+            let (stmt, last) = uncommented(raw.trim());
+            let stmt = stmt.trim();
             if !stmt.is_empty() {
-                self.statement(number, stmt)?;
+                if !self.started {
+                    if !matches!(stmt, "stateDiagram-v2" | "stateDiagram") {
+                        return Err(format!(
+                            "Line {number}: a state diagram starts with stateDiagram-v2 or stateDiagram"
+                        ));
+                    }
+                    self.started = true;
+                    continue;
+                }
+                let Some(stmt) = self
+                    .accessibility
+                    .strip(number, stmt, timeline::accessibility)
+                else {
+                    return Ok(());
+                };
+                if !stmt.is_empty() {
+                    self.statement(number, stmt)?;
+                }
+            }
+            if last {
+                break;
             }
         }
         Ok(())
     }
 
+    /// The node of the state or `[*]` with the id `key`, drawn as `label` if it is new. It moves to
+    /// the composite being read, unless that is the state itself or inside it.
     fn node(&mut self, number: usize, key: &str, label: &str) -> Result<usize> {
-        // `[*]` is local to each composite, as Mermaid names it after the composite; its keys
-        // are no state's name.
-        if let Some(side) = key.strip_prefix("[*]") {
-            let side = if side.is_empty() { "start" } else { "end" };
-            let owner = self.owner().unwrap_or_else(|| "root".into());
-            self.pseudo.insert(format!("{owner}_{side}"));
-        } else if key == "root" {
+        if key == "root" {
             return Err(format!(
                 "Line {number}: Mermaid keeps the id root for the diagram itself, so it draws no state named root and gives a [*] inside it the top level's id; name the state another way"
             ));
-        } else {
-            let here = self.owner();
-            let home = self.homes.entry(key.to_owned()).or_insert(here.clone());
-            if *home != here {
-                return Err(format!(
-                    "Line {number}: {key} belongs to {}, not {}; naming a state across a composite state's border is not supported",
-                    place(home.as_deref()),
-                    place(here.as_deref())
-                ));
+        }
+        let id = match self.ids.get(key) {
+            Some(&id) => id,
+            None => {
+                let id = self.add(number, vec![label.to_owned()])?;
+                self.ids.insert(key.to_owned(), id);
+                id
+            }
+        };
+        let home = self.inside();
+        let mut outer = home;
+        while let Some(group) = outer.filter(|&group| group != id) {
+            outer = self.homes[group];
+        }
+        if home.is_some() && outer.is_none() {
+            self.homes[id] = home;
+            if let Some(scope) = self.scopes.last_mut() {
+                scope.named.push(id);
             }
         }
-        if let Some(&id) = self.scope().ids.get(key) {
-            return Ok(id);
-        }
-        let id = self.add(number, vec![label.to_owned()])?;
-        self.scope().ids.insert(key.to_owned(), id);
         Ok(id)
     }
 
-    /// Add a box of `lines` to the open scope.
+    /// Add a box of `lines`.
     fn add(&mut self, number: usize, lines: Vec<String>) -> Result<usize> {
-        if self.states == MAX_NODES {
+        if self.nodes.len() == MAX_NODES {
             return Err(format!(
                 "Line {number}: a state diagram has at most {MAX_NODES} states and notes"
             ));
         }
-        self.states += 1;
-        let nodes = &mut self.scope().nodes;
-        nodes.push(BoxNode {
-            sections: vec![lines],
-            self_loop: None,
-            body: Vec::new(),
-        });
-        Ok(nodes.len() - 1)
+        self.nodes.push(BoxNode::new(lines));
+        self.homes.push(None);
+        Ok(self.nodes.len() - 1)
     }
 
     fn link(&mut self, number: usize, link: Edge) -> Result<()> {
-        if self.transitions == MAX_LINKS {
+        if self.links.len() == MAX_LINKS {
             return Err(format!(
                 "Line {number}: a state diagram has at most {MAX_LINKS} transitions"
             ));
         }
-        self.transitions += 1;
-        self.scope().links.push(link);
+        self.links.push(link);
         Ok(())
     }
 
@@ -219,12 +258,7 @@ impl Reader {
             Some((name, text)) => (name.trim(), Some(text)),
             None => (rest, None),
         };
-        if !valid_id(name) {
-            return Err(format!(
-                "Line {number}: a state is named with ASCII letters, digits and _, not '{name}'"
-            ));
-        }
-        let state = self.node(number, name, name)?;
+        let state = self.named(number, name)?;
         let mut note = Note::new(number);
         if let Some(text) = text {
             note.add(number, text)?;
@@ -236,92 +270,166 @@ impl Reader {
 
     fn end_note(&mut self, number: usize, note: Note, state: usize, before: bool) -> Result<()> {
         let note = self.add(number, note.finish()?)?;
+        self.notes.push((note, state));
         let (from, to) = if before { (note, state) } else { (state, note) };
         self.link(number, Edge::note(from, to))
     }
 
-    /// Refuse a description or self-transition on a composite state.
-    fn plain(&mut self, number: usize, id: usize, name: &str) -> Result<()> {
-        let node = &self.scope().nodes[id];
-        if node.body.is_empty() {
-            return Ok(());
+    /// The node of the state `name`, which must be all of it.
+    fn named(&mut self, number: usize, name: &str) -> Result<usize> {
+        match state_id(name) {
+            Some((id, "")) if id != "[*]" => self.node(number, id, &characters::name(number, id)?),
+            _ => Err(format!(
+                "Line {number}: a state is named with letters, digits and _./()+=',?!@$|, not '{name}'"
+            )),
         }
-        Err(format!("Line {number}: {name} {COMPOSITE_PLAIN}"))
     }
 
-    fn open(&mut self, number: usize, id: usize, name: &str) -> Result<()> {
-        let node = &self.scope().nodes[id];
-        if !node.body.is_empty() {
+    /// Refuse a composite or region more than [`MAX_DEPTH`] deep.
+    fn check_depth(&self, group: usize) -> Result<()> {
+        let outer = std::iter::successors(Some(group), |&inner| self.homes[inner]);
+        if outer.take(MAX_DEPTH + 1).count() > MAX_DEPTH {
+            let line = self.composites[&group].line;
             return Err(format!(
-                "Line {number}: composite state {name} is already defined"
+                "Line {line}: composite states and their regions nest at most {MAX_DEPTH} deep"
             ));
         }
-        if node.sections.len() > 1 || node.self_loop.is_some() {
-            return Err(format!("Line {number}: {name} {COMPOSITE_PLAIN}"));
-        }
-        if self.scopes.len() > MAX_DEPTH {
-            return Err(format!(
-                "Line {number}: composite states nest at most {MAX_DEPTH} deep"
-            ));
-        }
-        self.scopes.push(Scope {
-            owner: Some((id, name.to_owned(), number)),
-            ..Scope::default()
+        Ok(())
+    }
+
+    fn open(&mut self, number: usize, node: usize, name: String) -> Result<()> {
+        self.composites.entry(node).or_insert(Composite {
+            flow: None,
+            name,
+            line: number,
         });
-        Ok(())
+        self.scopes.push(Scope {
+            node,
+            line: number,
+            region: None,
+            split: None,
+            named: Vec::new(),
+        });
+        self.check_depth(node)
     }
 
-    /// Lay out the composite state `}` closes on its own and draw it inside its box.
-    fn close(&mut self, number: usize) -> Result<()> {
-        let Some((id, name, line)) = self.scope().owner.take() else {
-            return Err(format!("Line {number}: }} closes no composite state"));
-        };
-        let scope = self.scopes.pop().expect("a composite's scope");
-        if scope.nodes.is_empty() {
-            return Err(format!("Line {line}: composite state {name} has no states"));
-        }
-        let graph = Graph {
-            kind: "state diagram",
-            flow: scope.flow.unwrap_or(Flow::Down),
-            nodes: scope.nodes,
-            links: scope.links,
-        };
-        // Each enclosing box's border and padding take 4 columns. The drawing takes all the
-        // rest before its parent is laid out, so composites side by side under a narrow
-        // `--max-width` can be refused where narrower drawings would fit.
-        let borders = 4 * self.scopes.len();
-        let inner = self
-            .max_width
-            .map(|width| width.saturating_sub(borders).max(1));
-        let frame = layout_fitted(&graph, inner).map_err(|err| match self.max_width {
-            Some(width) => {
-                format!("Line {line}: composite state {name} cannot fit within {width} columns")
+    /// Start a region of the innermost composite, on `line`.
+    fn region(&mut self, line: usize) -> Result<usize> {
+        let node = self.add(line, vec![String::new()])?;
+        let outer = self.scopes.last().map(|scope| scope.node);
+        self.homes[node] = outer;
+        let name = String::new();
+        self.composites.insert(
+            node,
+            Composite {
+                flow: None,
+                name,
+                line,
+            },
+        );
+        self.check_depth(node)?;
+        Ok(node)
+    }
+
+    /// Split the innermost composite at the `--` on `line`.
+    fn split(&mut self, line: usize) -> Result<()> {
+        let scope = self.scopes.last_mut().expect("a composite is open");
+        let (outer, first) = (scope.node, scope.region.is_none());
+        let named = std::mem::take(&mut scope.named);
+        if first {
+            let region = self.region(line)?;
+            for node in named {
+                if self.homes[node] == Some(outer) {
+                    self.homes[node] = Some(region);
+                }
             }
-            None => format!("Line {line}: composite state {name}: {err}"),
-        })?;
-        self.scope().nodes[id].body = frame.text().lines().map(str::to_owned).collect();
+            let flow = self
+                .composites
+                .get_mut(&outer)
+                .and_then(|outer| outer.flow.take());
+            self.composites.get_mut(&region).expect("just added").flow = flow;
+        }
+        self.end_stars(outer);
+        let region = self.region(line)?;
+        self.scopes.last_mut().expect("still open").region = Some(region);
         Ok(())
     }
 
-    fn endpoint(&mut self, number: usize, raw: &str, start_side: bool) -> Result<usize> {
-        let name = raw.trim();
-        if name == "[*]" {
-            let key = if start_side { "[*]" } else { "[*] end" };
-            return self.node(number, key, "(*)");
+    /// Forget the `[*]` states of the region of `outer` being read: each region has its own.
+    fn end_stars(&mut self, outer: usize) {
+        let name = &self.composites[&outer].name;
+        for side in ["start", "end"] {
+            self.ids.remove(&format!("[*]{name}_{side}"));
         }
-        if !valid_id(name) {
+    }
+
+    fn close(&mut self, number: usize) -> Result<()> {
+        let scope = self
+            .scopes
+            .pop()
+            .ok_or_else(|| format!("Line {number}: }} closes no composite state"))?;
+        if scope.region.is_some() {
+            self.end_stars(scope.node);
+        }
+        Ok(())
+    }
+
+    /// The node of one end of a transition, and what follows it.
+    fn endpoint<'a>(
+        &mut self,
+        number: usize,
+        raw: &'a str,
+        side: &str,
+    ) -> Result<(usize, &'a str)> {
+        let Some((name, rest)) = state_id(raw) else {
             return Err(format!(
-                "Line {number}: a state is named with ASCII letters, digits and _, or [*], not '{name}'"
+                "Line {number}: a state is named with letters, digits and _./()+=',?!@$|, or [*], not '{}'",
+                raw.trim()
             ));
+        };
+        if name == "[*]" {
+            let outer = self.scopes.last();
+            let outer = outer.map_or("root", |scope| &self.composites[&scope.node].name);
+            let key = format!("[*]{outer}_{side}");
+            return Ok((self.node(number, &key, "(*)")?, rest));
         }
-        self.node(number, name, name)
+        Ok((self.named(number, name)?, rest))
     }
 
     fn statement(&mut self, number: usize, stmt: &str) -> Result<()> {
-        if stmt == "}" {
-            return self.close(number);
+        let declared = self.declared.take();
+        // `}` may end the line of the last statement in a composite.
+        let (mut inner, mut ends) = (stmt, 0);
+        while let Some(text) = inner.strip_suffix('}')
+            && (text.is_empty() || text.ends_with(char::is_whitespace))
+        {
+            (inner, ends) = (text.trim_end(), ends + 1);
+        }
+        if ends > 0 && !inner.contains(':') {
+            if !inner.is_empty() {
+                self.statement(number, inner)?;
+            }
+            return (0..ends).try_for_each(|_| self.close(number));
+        }
+        if stmt == "--"
+            && let Some(scope) = self.scopes.last_mut()
+        {
+            scope.split = Some(number);
+            return Ok(());
+        }
+        if let Some(line) = self.scopes.last_mut().and_then(|scope| scope.split.take()) {
+            self.split(line)?;
+        }
+        if let Some((node, name)) = declared
+            && let Some(rest) = stmt.strip_prefix('{')
+        {
+            self.open(number, node, name)?;
+            return self.after_open(number, rest);
         }
         if let Some(rest) = keyword(stmt, "note") {
+            if rest.starts_with('"') {
+                return Ok(());
+            }
             for (side, before) in [("left", true), ("right", false)] {
                 if let Some(rest) = keyword(rest, side).and_then(|of| keyword(of, "of")) {
                     return self.open_note(number, before, rest);
@@ -329,122 +437,132 @@ impl Reader {
             }
         }
         let first = stmt.split_whitespace().next().unwrap_or_default();
-        if matches!(first, "classDef" | "class" | "style") {
+        if matches!(first, "classDef" | "class" | "style")
+            || first.eq_ignore_ascii_case("click")
+            || keyword(stmt, "scale").is_some_and(|rest| rest.ends_with("width"))
+            || stmt.eq_ignore_ascii_case("hide empty description")
+        {
             return Ok(());
         }
         if first == "direction" {
-            self.scope().flow = Some(direction_statement(number, stmt)?);
+            let flow = Some(direction_statement(number, stmt)?);
+            match self
+                .inside()
+                .and_then(|group| self.composites.get_mut(&group))
+            {
+                Some(composite) => composite.flow = flow,
+                None => self.flow = flow,
+            }
             return Ok(());
         }
-        if let Some((left, right)) = stmt.split_once("-->")
-            && !(first == "state" && left.contains(['{', '"']))
-        {
-            return self.transition(number, left, right);
-        }
-        if stmt.starts_with("--") && self.scopes.len() > 1 {
-            return Err(format!(
-                "Line {number}: concurrent regions (--) in a composite state are not supported"
-            ));
-        }
-        if first == "state" {
+        if first == "state" && !stmt[5..].trim_start().starts_with("--") {
             return self.state_decl(number, stmt[5..].trim());
         }
-        if let Some((name, desc)) = stmt.split_once(':')
-            && !name.trim().contains(char::is_whitespace)
-        {
-            let name = name.trim();
-            if !valid_id(name) {
-                return Err(format!(
-                    "Line {number}: a state is named with ASCII letters, digits and _, not '{name}'"
-                ));
+        if let Some((name, rest)) = state_id(stmt) {
+            if let Some(right) = rest.strip_prefix("-->") {
+                return self.transition(number, stmt, right);
             }
-            let desc = decode(number, desc.trim())?;
-            let id = self.node(number, name, name)?;
-            self.plain(number, id, name)?;
-            if !desc.is_empty() {
-                count_entry(&mut self.entries, number, "a state diagram", "descriptions")?;
-                let node = &mut self.scope().nodes[id];
-                if node.sections.len() == 1 {
-                    node.sections.push(vec![desc]);
-                } else {
-                    node.sections[1].push(desc);
+            let desc = rest.strip_prefix(':');
+            if name != "[*]" && (rest.is_empty() || desc.is_some()) {
+                let id = self.named(number, name)?;
+                let desc = decode(number, desc.unwrap_or_default().trim())?;
+                if !desc.is_empty() {
+                    count_entry(&mut self.entries, number, "a state diagram", "descriptions")?;
+                    let node = &mut self.nodes[id];
+                    if node.sections.len() == 1 {
+                        node.sections.push(vec![desc]);
+                    } else {
+                        node.sections[1].push(desc);
+                    }
                 }
+                return Ok(());
             }
-            return Ok(());
-        }
-        if valid_id(stmt) {
-            self.node(number, stmt, stmt)?;
-            return Ok(());
         }
         Err(format!(
             "Line {number}: '{stmt}' is not a state diagram statement this reads"
         ))
     }
 
+    /// Read what follows a composite's `{` on its line.
+    fn after_open(&mut self, number: usize, rest: &str) -> Result<()> {
+        match rest.trim() {
+            "" => Ok(()),
+            rest => self.statement(number, rest),
+        }
+    }
+
     fn state_decl(&mut self, number: usize, rest: &str) -> Result<()> {
-        let (rest, composite) = match rest.strip_suffix('{') {
-            Some(name) => (name.trim_end(), true),
-            None => (rest, false),
-        };
         // A brace in a quoted description is text.
-        let bare = rest
-            .strip_prefix('"')
-            .and_then(|quoted| quoted.split_once('"'))
-            .map_or(rest, |(_, tail)| tail);
-        if bare.contains(['{', '}']) {
-            return Err(format!(
-                "Line {number}: a composite state opens with 'state Name {{' and closes with '}}' on a later line"
-            ));
+        let quoted = rest.strip_prefix('"').map(|text| {
+            text.split_once('"')
+                .ok_or_else(|| format!("Line {number}: state description quote is not closed"))
+        });
+        let quoted = quoted.transpose()?;
+        let (label, rest) = quoted.map_or((None, rest), |(label, rest)| (Some(label), rest));
+        let (name, body) = match rest.split_once('{') {
+            Some((name, body)) => (name.trim(), Some(body)),
+            None => (rest.trim(), None),
+        };
+        let name = match label {
+            Some(_) => keyword(name, "as").ok_or_else(|| {
+                format!("Line {number}: expected 'as <state>' after state description")
+            })?,
+            None => name,
+        };
+        let known = self.nodes.len();
+        let kind = ["choice", "fork", "join"].into_iter().find_map(|kind| {
+            [format!("<<{kind}>>"), format!("[[{kind}]]")]
+                .iter()
+                .find_map(|mark| {
+                    let at = name.len().checked_sub(mark.len())?;
+                    let end = name.get(at..)?;
+                    end.eq_ignore_ascii_case(mark).then(|| (&name[..at], kind))
+                })
+        });
+        if let Some((name, kind)) = kind
+            && label.is_none()
+            && body.is_none()
+        {
+            let id = self.named(number, name.trim())?;
+            if id == known {
+                self.nodes[id].sections[0][0] = format!("<<{kind}>>");
+            }
+            return Ok(());
         }
-        let (name, id) = self.state_name(number, rest)?;
-        if composite {
+        if let Some(label) = label
+            && let Some((name, after)) = name.split_once(':')
+        {
+            self.state_decl(number, &format!("\"{label}\" as {name}"))?;
+            return self.statement(number, &format!("{name}:{after}"));
+        }
+        let id = self.named(number, name)?;
+        if let Some(label) = label {
+            self.nodes[id].sections[0][0] = decode(number, label)?;
+        }
+        let name = name.to_owned();
+        if let Some(body) = body {
             self.open(number, id, name)?;
+            return self.after_open(number, body);
         }
+        self.declared = Some((id, name));
         Ok(())
     }
 
-    fn state_name<'a>(&mut self, number: usize, rest: &'a str) -> Result<(&'a str, usize)> {
-        if let Some(after_quote) = rest.strip_prefix('"') {
-            let (label, tail) = after_quote
-                .split_once('"')
-                .ok_or_else(|| format!("Line {number}: state description quote is not closed"))?;
-            let tail = tail.trim();
-            let name = tail
-                .strip_prefix("as")
-                .filter(|s| s.starts_with([' ', '\t']))
-                .map(str::trim)
-                .ok_or_else(|| {
-                    format!("Line {number}: expected 'as <state>' after state description")
-                })?;
-            if !valid_id(name) {
+    fn transition(&mut self, number: usize, left: &str, right: &str) -> Result<()> {
+        let (from, _) = self.endpoint(number, left, "start")?;
+        let (to, rest) = self.endpoint(number, right, "end")?;
+        let label = match rest.strip_prefix(':') {
+            Some(label) => decode(number, label.trim())?,
+            None if rest.is_empty() => String::new(),
+            None => {
                 return Err(format!(
-                    "Line {number}: a state is named with ASCII letters, digits and _, not '{name}'"
+                    "Line {number}: expected : and a label after the transition, not '{rest}'"
                 ));
             }
-            let decoded = decode(number, label)?;
-            let id = self.node(number, name, &decoded)?;
-            self.scope().nodes[id].sections[0][0] = decoded;
-            return Ok((name, id));
-        }
-        if !valid_id(rest) {
-            return Err(format!(
-                "Line {number}: a state is named with ASCII letters, digits and _, not '{rest}'"
-            ));
-        }
-        Ok((rest, self.node(number, rest, rest)?))
-    }
-
-    fn transition(&mut self, number: usize, left: &str, right: &str) -> Result<()> {
-        let (target, label) = match right.split_once(':') {
-            Some((target, label)) => (target, decode(number, label.trim())?),
-            None => (right, String::new()),
         };
-        let from = self.endpoint(number, left, true)?;
-        let to = self.endpoint(number, target, false)?;
         if from == to {
-            self.plain(number, from, left.trim())?;
             count_entry(&mut self.entries, number, "a state diagram", "descriptions")?;
-            self.scope().nodes[from].add_self_loop(&label);
+            self.nodes[from].add_self_loop(&label);
             return Ok(());
         }
         let link = Edge {
@@ -464,7 +582,7 @@ impl Reader {
         self.link(number, link)
     }
 
-    fn finish(mut self) -> Result<Graph> {
+    fn finish(mut self) -> Result<(Graph, Groups)> {
         if !self.started {
             return Err("A state diagram starts with stateDiagram-v2 or stateDiagram".into());
         }
@@ -472,32 +590,59 @@ impl Reader {
             return Err(note.unclosed());
         }
         self.accessibility.finish()?;
-        let top = self.scopes.pop().expect("the top level stays open");
-        if let Some((_, name, line)) = top.owner {
+        if let Some(Scope { node, line, .. }) = self.scopes.last() {
             return Err(format!(
-                "Line {line}: composite state {name} has no closing }}"
+                "Line {line}: composite state {} has no closing }}",
+                self.composites[node].name
             ));
         }
-        if top.nodes.is_empty() {
+        if self.nodes.is_empty() {
             return Err("A state diagram needs at least one state".into());
         }
         // Mermaid names each `[*]` `<composite or root>_start` or `_end` and keeps the first node
         // of an id, so a state of that name beside that `[*]` is one state with it.
         if let Some(key) = self
-            .homes
+            .ids
             .keys()
-            .filter(|key| self.pseudo.contains(*key))
+            .filter_map(|key| key.strip_prefix("[*]"))
+            .filter(|key| self.ids.contains_key(*key))
             .min()
         {
             return Err(format!(
                 "{key} is the id Mermaid gives a [*] state in this diagram, so Mermaid draws {key} and that [*] as one state; name the state another way"
             ));
         }
-        Ok(Graph {
+        for &(note, state) in &self.notes {
+            self.homes[note] = self.homes[state];
+        }
+        let mut groups = Groups::new();
+        for (node, home) in self.homes.iter().enumerate() {
+            let Some(home) = home else { continue };
+            let group = groups.entry(*home).or_insert_with(|| Group {
+                flow: Some(self.composites[home].flow.unwrap_or(Flow::Down)),
+                members: Vec::new(),
+            });
+            group.members.push(node);
+        }
+        for (&node, Composite { name, line, .. }) in &self.composites {
+            self.check_depth(node)?;
+            // A composite's description is its title.
+            let sections = &mut self.nodes[node].sections;
+            if sections.len() > 1 {
+                if sections[1].len() > 1 || sections[0] != [name.as_str()] {
+                    return Err(format!(
+                        "Line {line}: composite state {name} has more than 1 description"
+                    ));
+                }
+                sections.remove(0);
+            }
+        }
+        let graph = Graph {
             kind: "state diagram",
-            flow: top.flow.unwrap_or(Flow::Down),
-            nodes: top.nodes,
-            links: top.links,
-        })
+            flow: self.flow.unwrap_or(Flow::Down),
+            nodes: self.nodes,
+            links: self.links,
+        };
+        Ok((graph, groups))
     }
 }

@@ -9,7 +9,7 @@ use super::graph::{
     direction_statement, layout_grouped, parse_direction,
 };
 use crate::{Frame, MAX_INPUT_BYTES, Result};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// Lay out a Mermaid flowchart as boxes and arrows in printable ASCII.
 ///
@@ -28,7 +28,8 @@ use std::collections::HashMap;
 ///   title's too. Unquoted text that goes on over lines may hold no bracket, `|` or `"`. A
 ///   Markdown string, ``"`text`"``, is read when every line starts with a letter or `(` and
 ///   holds no Markdown.
-/// - Links: `-->`, `---`, `<-->`, dotted `-.->` and `-.-`, thick `==>` and `===`, drawn alike;
+/// - Links: `-->`, `--o`, `--x`, `---`, `<-->`, `o--o`, `x--x`, dotted `-.->` and `-.-`, thick
+///   `==>` and `===`, drawn alike;
 ///   each extra `-`, `.` or `=` asks for one more rank. Text on a link, written
 ///   `-->|text|` or `-- text -->` (optionally double-quoted, with `<br>` line breaks), takes a
 ///   rank of its own between its ends. A link `-->` from a node to itself loops back beside its box.
@@ -36,7 +37,7 @@ use std::collections::HashMap;
 /// - Entity codes in text: `#59;` for `;`, `#quot;` for `"`, and any decimal code or HTML name
 ///   for a printable ASCII character, or a decimal code for one [`mermaid`](super::mermaid)
 ///   writes in ASCII. Text Mermaid 12.3.0 draws as something else is refused:
-///   an icon such as `fa:fa-user`, maths between 2 `$$`, a hexadecimal code such as `#x3B;`
+///   maths between 2 `$$`, a hexadecimal code such as `#x3B;`
 ///   (shown as `&x3B;`), a decimal code naming no character (shown as U+FFFD), and the `;` a
 ///   `style` or `classDef` rewrite drops (the line's last, on a line holding `style` or
 ///   `classDef`, then a `:` with no space before a `#` that has a `;` after it).
@@ -46,12 +47,13 @@ use std::collections::HashMap;
 ///   skipped: the output has no colour. So are `accTitle` and `accDescr`.
 ///
 /// - Node metadata straight after a node's name or shape, `A@{ shape: cyl, label: Text }`, as
-///   Mermaid 12.3.0 reads it: keys `shape` (any shape name or alias Mermaid documents that it
-///   draws with its text, or `doublecircle`, drawn as the same box) and `label` (the node's
-///   text), each at most once, with values plain (starting with an ASCII letter, with no `: `,
+///   Mermaid 12.3.0 reads it: keys `shape` (any shape name or alias Mermaid documents, or
+///   `doublecircle`, drawn as the same box, which is empty for a shape Mermaid gives no text),
+///   `label` (the node's text) and `icon` or `img` (the text where there is no label, with how it
+///   is set out in `form`, `pos`, `h`, `w` and `constraint`), each at most once, with values plain (starting with an ASCII letter, with no `: `,
 ///   `:` at the end, ` #` other than an entity code, or any of `[]{}^'"`) or quoted with no
 ///   quote of either kind or `\` inside, and no `^` in single quotes. A label holding any of
-///   ``*_`~\<>&[]@``, `://`, `www.`, `:fa-` or `$$`, which Mermaid draws as Markdown, an icon or
+///   ``*_`~\<>&[]@``, `://`, `www.` or `$$`, which Mermaid draws as Markdown or
 ///   maths, `#x` in any case, which may start a hexadecimal entity code, or a decimal code
 ///   naming no character, which Mermaid draws as U+FFFD, is refused, as are other keys, a value
 ///   YAML reads as a number, null or boolean, metadata after a `:::class`, metadata not closed
@@ -76,8 +78,8 @@ use std::collections::HashMap;
 ///   something outside: then it runs the way the chart around it does. Without `direction`, a
 ///   group no such link reaches runs `LR` in a `TD` chart or group and `TB` in any other.
 ///
-/// `click`, `direction` outside a subgraph, a link with an arrowhead at its start only
-/// (`A <-- B`), circle and cross link ends, Markdown, a link from a subgraph to itself and any other
+/// `click`, `direction` outside a subgraph and a link's id (`A e1@--> B`) and settings change
+/// nothing drawn. A link with an arrowhead at its start only (`A <-- B`), Markdown and any other
 /// syntax are refused with their line number. Where links cross, the vertical line is kept,
 /// so `+` marks only a link's own bends and where it meets a box or a subgraph's frame. At most
 /// 1,024 nodes and 4,096 links, and the drawing must fit 512 columns by 256 rows.
@@ -247,8 +249,6 @@ const SHAPES: &[(&str, &[&str])] = &[
     (">", &["]"]),
 ];
 
-const NO_MARKED_ENDS: &str = "circle and cross link ends are not drawn";
-
 /// Words that Mermaid reads on their own where a node's name starts with one.
 const WORDS: [&str; 13] = [
     "_blank",
@@ -278,6 +278,8 @@ struct Parser {
     /// Subgraphs not yet ended, the outermost first.
     open: Vec<Open>,
     ended: usize,
+    /// The ids given to links, as in `A e1@--> B`.
+    link_ids: HashSet<String>,
 }
 
 /// A `subgraph` before its `end`.
@@ -347,11 +349,6 @@ impl Reader {
             links: self.parser.links,
         };
         for (node, text, line) in self.parser.loops {
-            if groups.contains_key(&node) {
-                return Err(format!(
-                    "Line {line}: a link from a subgraph to itself is not drawn"
-                ));
-            }
             let node = &mut graph.nodes[node];
             if node
                 .self_loop
@@ -428,8 +425,25 @@ impl Parser {
                     c.at = c.line.len();
                     self.open.last_mut().expect("an open subgraph").flow = Some(flow);
                 }
-                "click" | "direction" if keyword => {
-                    return Err(c.error(&format!("{word} is not supported")));
+                // Mermaid lays the whole chart out the way its first line says.
+                "direction" if keyword => {
+                    let rest = c.rest().trim_end_matches([' ', '\t', ';']);
+                    direction_statement(c.number, rest)?;
+                    c.at = c.line.len();
+                }
+                "click" if keyword => {
+                    let mut quoted = false;
+                    let end = c.rest().bytes().position(|b| {
+                        quoted ^= b == b'"';
+                        b == b';' && !quoted
+                    });
+                    c.at += end.unwrap_or(c.rest().len());
+                }
+                // A link's settings change nothing drawn.
+                _ if after == Some(&b'@') && self.link_ids.contains(word) => {
+                    let open = c.spot(c.at);
+                    c.until(|rest| rest.find('}'), "the link's metadata", open)?;
+                    c.at += 1;
                 }
                 _ => self.chain(c)?,
             }
@@ -524,6 +538,10 @@ impl Parser {
             if matches!(c.peek(), None | Some(b';')) {
                 return Ok(());
             }
+            if let Some(id) = link_id(c.rest()) {
+                self.link_ids.insert(id.to_owned());
+                c.at += id.len() + 1;
+            }
             let start = c.spot(c.at);
             let link = link(c)?;
             c.skip_spaces();
@@ -539,7 +557,7 @@ impl Parser {
                             to,
                             ..link.clone()
                         });
-                    } else if link.head.is_some() && link.tail.is_none() {
+                    } else if link.head == Some(EndMark::Arrow) && link.tail.is_none() {
                         self.loops.push((from, link.text.join(" "), start.number));
                     } else if !link.hidden {
                         return Err(
@@ -685,6 +703,10 @@ fn needs_quotes(title: &str, before_semicolon: bool) -> Option<&str> {
 /// Mermaid 12.3.0's shape names and aliases for a shape drawn with its text, each drawn here
 /// as the same box.
 const DRAWN_SHAPES: &[&str] = &[
+    "note",
+    "state",
+    "composite",
+    "icon",
     "rect",
     "proc",
     "process",
@@ -809,8 +831,10 @@ const DRAWN_SHAPES: &[&str] = &[
     "lined-document",
 ];
 
-/// Mermaid 12.3.0's shapes drawn without their text, so not drawn here.
+/// The shapes Mermaid draws without their text.
 const TEXTLESS_SHAPES: &[&str] = &[
+    "choice",
+    "anchor",
     "f-circ",
     "junction",
     "filled-circle",
@@ -863,7 +887,7 @@ fn metadata(c: &mut Cursor) -> Result<Option<String>> {
         return Err(c.error("text holds a tab"));
     }
     let mut seen: Vec<&str> = Vec::new();
-    let mut label = None;
+    let (mut label, mut picture, mut textless) = (None, None, false);
     for entry in entries(body) {
         let entry = entry.trim_matches(' ');
         if entry.is_empty() {
@@ -882,21 +906,30 @@ fn metadata(c: &mut Cursor) -> Result<Option<String>> {
             })
             .ok_or_else(|| fault(c, "is not key: value"))?;
         let key = key.trim_end_matches(' ');
-        if !matches!(key, "shape" | "label") {
+        if !matches!(
+            key,
+            "shape" | "label" | "icon" | "img" | "form" | "pos" | "h" | "w" | "constraint"
+        ) {
             return Err(c.error(&format!("node metadata {key} is not drawn")));
         }
         if seen.contains(&key) {
             return Err(c.error(&format!("node metadata names {key} twice")));
         }
         seen.push(key);
+        // How a picture is set out.
+        if matches!(key, "form" | "pos" | "h" | "w" | "constraint") {
+            continue;
+        }
         let value = scalar(value.trim_matches(' ')).map_err(|what| fault(c, &what))?;
         if value.trim_matches(' ').is_empty() {
             return Err(fault(c, &format!("has an empty {key}")));
         }
         if key == "label" {
             label = Some(value.trim_matches(' '));
+        } else if matches!(key, "icon" | "img") {
+            picture = Some(value.trim_matches(' ').to_owned());
         } else if TEXTLESS_SHAPES.contains(&value) {
-            return Err(c.error(&format!("the shape {value} is drawn with no text")));
+            textless = true;
         } else if !DRAWN_SHAPES.contains(&value) {
             return Err(c.error(&format!("no such shape: {value}")));
         }
@@ -908,8 +941,12 @@ fn metadata(c: &mut Cursor) -> Result<Option<String>> {
             "is on a line holding style or classDef before a #",
         ));
     }
+    if textless {
+        return Ok(Some(String::new()));
+    }
+    // A picture with no label is its name.
     let Some(label) = label else {
-        return Ok(None);
+        return Ok(picture);
     };
     let lower = label.to_ascii_lowercase();
     if label.contains(['*', '_', '`', '~', '\\', '<', '>', '&', '[', ']', '@'])
@@ -956,20 +993,8 @@ fn dropped(line: &str) -> Vec<usize> {
     super::dropped_semicolons(line)
 }
 
-/// Why Mermaid 12.3.0 draws `text` as an icon (`/(fa[bklrs]?):fa-([\w-]+)/g`) or maths
-/// (`/\$\$(.*?)\$\$/g`), if it does.
+/// Why Mermaid draws `text` as other than it, if it does: `/\$\$(.*?)\$\$/g` is maths.
 fn markup(text: &str) -> Option<&'static str> {
-    let icon = text.match_indices(":fa-").any(|(at, _)| {
-        let before = text[..at].trim_end_matches(['b', 'k', 'l', 'r', 's']);
-        before.ends_with("fa")
-            && at - before.len() <= 1
-            && text[at + 4..].starts_with(|c: char| c.is_ascii_alphanumeric() || "_-".contains(c))
-    });
-    if icon {
-        return Some(
-            "text holding fa:fa- before a word character is drawn by Mermaid as an icon; put a space before the :",
-        );
-    }
     text.find("$$")
         .is_some_and(|at| text[at + 2..].contains("$$"))
         .then_some(
@@ -978,7 +1003,7 @@ fn markup(text: &str) -> Option<&'static str> {
 }
 
 /// Node or link text split at `<br>` and written `\n` breaks and decoded, or refused where
-/// Mermaid 12.3.0 draws other than it: an icon or maths ([`markup`]), a hexadecimal code such as `#x3B;`
+/// Mermaid 12.3.0 draws other than it: maths ([`markup`]), a hexadecimal code such as `#x3B;`
 /// (shown as `&x3B;`), and a decimal code naming no character (shown as U+FFFD).
 fn drawn(start: Spot, text: &str) -> Result<Vec<String>> {
     if let Some(why) = markup(text) {
@@ -1005,7 +1030,7 @@ fn drawn(start: Spot, text: &str) -> Result<Vec<String>> {
 }
 
 /// The entries of a flow mapping's text, split at each `,` outside quotes.
-fn entries(body: &str) -> Vec<&str> {
+pub(super) fn entries(body: &str) -> Vec<&str> {
     let (mut parts, mut from, mut quote) = (Vec::new(), 0, None);
     for (at, b) in body.bytes().enumerate() {
         match (quote, b) {
@@ -1026,7 +1051,7 @@ fn entries(body: &str) -> Vec<&str> {
 /// `\` inside (and no `^` in single quotes, which Mermaid's lexer refuses), or plain, starting
 /// with an ASCII letter, with no `: `, `:` at its end, ` #` other than an entity code such as
 /// ` #59;`, or any of `[]{}^'"`.
-fn scalar(value: &str) -> std::result::Result<&str, String> {
+pub(super) fn scalar(value: &str) -> std::result::Result<&str, String> {
     let outside = || "has a value outside plain or quoted text".to_string();
     if value.is_empty() {
         return Ok(value);
@@ -1170,6 +1195,40 @@ fn text(c: &mut Cursor, closes: &[&str], open: usize) -> Result<Vec<String>> {
     drawn(start, &found)
 }
 
+/// The id `text` gives a link, as in `e1@-->`.
+fn link_id(text: &str) -> Option<&str> {
+    let end = text.find(|c: char| c.is_whitespace() || "@\"[](){}|".contains(c))?;
+    let after = text[end..].strip_prefix('@')?;
+    (end > 0 && after.starts_with(|c| c != '{' && c != '"')).then(|| &text[..end])
+}
+
+/// The mark at the end of a link, consumed.
+fn head(c: &mut Cursor) -> Option<EndMark> {
+    let mark = match c.peek()? {
+        b'>' => EndMark::Arrow,
+        b'o' => EndMark::Circle,
+        b'x' => EndMark::Cross,
+        _ => return None,
+    };
+    c.at += 1;
+    Some(mark)
+}
+
+/// The mark at the start of a link, consumed.
+fn tail(c: &mut Cursor) -> Option<EndMark> {
+    let mark = match c.peek()? {
+        b'<' => EndMark::Arrow,
+        b'o' => EndMark::Circle,
+        b'x' => EndMark::Cross,
+        _ => return None,
+    };
+    let after = c.rest()[1..].starts_with(['-', '=', '.']);
+    (after || mark == EndMark::Arrow).then(|| {
+        c.at += 1;
+        mark
+    })
+}
+
 /// The link at the cursor, its ends still to be set.
 fn link(c: &mut Cursor) -> Result<Edge> {
     let from = c.at;
@@ -1195,8 +1254,15 @@ fn link(c: &mut Cursor) -> Result<Edge> {
         ))
     };
     let spot = c.spot(from);
-    let start_only = || spot.fault("the link", "has an arrowhead at its start only");
-    let tail = c.eat("<");
+    let uneven = |tail, head: Option<EndMark>| {
+        let why = match (tail, head) {
+            (EndMark::Arrow, None) => "has an arrowhead at its start only",
+            (_, None) => "has a mark at its start only",
+            _ => "has different marks at its ends",
+        };
+        spot.fault("the link", why)
+    };
+    let tail = tail(c);
     let start = c.at;
     let line = c
         .rest()
@@ -1205,33 +1271,23 @@ fn link(c: &mut Cursor) -> Result<Edge> {
         .count();
     c.at += line;
     let body = &c.line[start..c.at];
-    let head = c.eat(">");
-    let after_end = c.line.as_bytes().get(c.at + 1);
-    if !head
-        && matches!(c.peek(), Some(b'o' | b'x'))
-        && (body.len() > 2 || !after_end.is_some_and(|b| b.is_ascii_alphanumeric() || *b == b'_'))
-    {
-        return Err(c.error(NO_MARKED_ENDS));
-    }
+    let head = head(c);
     let dashes = body.bytes().all(|b| b == b'-');
     let equals = body.bytes().all(|b| b == b'=');
     let dots = body.len().saturating_sub(2);
     let (mut text, head, length) = match body.len() {
         0 | 1 => return Err(not_a_link(c)),
-        2 if !head && (dashes || equals || body == "-.") => {
+        2 if head.is_none() && (dashes || equals || body == "-.") => {
             let found = text_link(c, body.as_bytes()[1], spot);
             // Without a closing mark, `A <-- B` is a link with a start arrowhead only.
             let open = spot.fault("the link text", "is not closed");
-            found.map_err(|why| {
-                if tail && why.starts_with(&open) {
-                    start_only()
-                } else {
-                    why
-                }
+            found.map_err(|why| match tail {
+                Some(mark) if why.starts_with(&open) => uneven(mark, None),
+                _ => why,
             })?
         }
         // The arm above takes 2 marks without a head, so an open link here has at least 3.
-        n if dashes || equals => (None, head, if head { n - 1 } else { n - 2 }),
+        n if dashes || equals => (None, head, if head.is_some() { n - 1 } else { n - 2 }),
         _ if body.starts_with('-')
             && body.ends_with('-')
             && body[1..body.len() - 1].bytes().all(|b| b == b'.') =>
@@ -1259,8 +1315,8 @@ fn link(c: &mut Cursor) -> Result<Edge> {
     } else {
         c.at = after;
     }
-    if tail && !head {
-        return Err(start_only());
+    if let Some(mark) = tail.filter(|_| tail != head) {
+        return Err(uneven(mark, head));
     }
     link.text = match text {
         Some(t) => (!t.contains('\t'))
@@ -1270,15 +1326,18 @@ fn link(c: &mut Cursor) -> Result<Edge> {
             .ok_or_else(|| spot.error("link text must hold printable characters and no tab"))?,
         None => Vec::new(),
     };
-    link.head = head.then_some(EndMark::Arrow);
-    link.tail = tail.then_some(EndMark::Arrow);
+    (link.head, link.tail) = (head, tail);
     link.length = length;
     Ok(link)
 }
 
 /// The text and closing mark of `-- text -->`, `-. text .->` or `== text ==>`, whose
 /// opening (2 characters, the second `kind`) the cursor has passed.
-fn text_link(c: &mut Cursor, kind: u8, start: Spot) -> Result<(Option<String>, bool, usize)> {
+fn text_link(
+    c: &mut Cursor,
+    kind: u8,
+    start: Spot,
+) -> Result<(Option<String>, Option<EndMark>, usize)> {
     let mark = if kind == b'.' {
         ".-"
     } else if kind == b'=' {
@@ -1304,11 +1363,8 @@ fn text_link(c: &mut Cursor, kind: u8, start: Spot) -> Result<(Option<String>, b
     let dotted = kind == b'.';
     let run = c.run(kind);
     c.at += usize::from(dotted);
-    let head = c.eat(">");
-    if !head && matches!(c.peek(), Some(b'o' | b'x')) {
-        return Err(c.error(NO_MARKED_ENDS));
-    }
-    if !head && !dotted && run < 3 {
+    let head = head(c);
+    if head.is_none() && !dotted && run < 3 {
         return Err(start.fault("the link text", "is not closed"));
     }
     // Mermaid's link takes in a letter x or o there as well, cutting the text short; it is kept here.
@@ -1321,7 +1377,7 @@ fn text_link(c: &mut Cursor, kind: u8, start: Spot) -> Result<(Option<String>, b
             ),
         ));
     }
-    let length = match (dotted, head) {
+    let length = match (dotted, head.is_some()) {
         (true, _) => run,
         (_, true) => run - 1,
         _ => run - 2,

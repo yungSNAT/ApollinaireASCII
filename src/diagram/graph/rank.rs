@@ -4,7 +4,7 @@
 //! Cycle breaking, longest-path ranking, crossing minimisation and coordinate placement.
 
 use super::group::Border;
-use super::{BoxNode, Edge, Graph, Hop, Kind, Slot};
+use super::{BoxNode, Edge, EndMark, Graph, Hop, Kind, Slot};
 use crate::{MAX_HEIGHT, MAX_WIDTH, Result};
 use std::collections::{HashMap, VecDeque};
 
@@ -58,10 +58,22 @@ fn too_big(kind: &str, needed: i32, columns: bool) -> String {
     format!("The {kind} needs at least {needed} {unit}; the limit is {limit}")
 }
 
-fn text_size(lines: &[String], across: bool) -> (i32, i32) {
-    let wide = lines.iter().map(String::len).max().unwrap_or(0) as i32;
-    let tall = lines.len() as i32;
-    if across { (tall, wide) } else { (wide, tall) }
+/// The room a link's text takes across the flow and along it.
+fn text_size(link: &Edge, across: bool) -> (i32, i32) {
+    let wide = link.text.iter().map(String::len).max().unwrap_or(0) as i32;
+    let tall = link.text.len() as i32;
+    if !across {
+        return (wide, tall);
+    }
+    // A mark that is a letter would read as part of the text beside it.
+    let letter = |mark| {
+        matches!(
+            mark,
+            Some(EndMark::Aggregation | EndMark::Circle | EndMark::Cross)
+        )
+    };
+    let spaces = 2 * i32::from(letter(link.head) || letter(link.tail));
+    (tall, wide + spaces)
 }
 
 pub(super) fn reverse_back_edges(nodes: usize, links: &[Edge]) -> Vec<bool> {
@@ -235,7 +247,7 @@ fn preflight_bounds(check: &BoundsCheck<'_>) -> Result<()> {
         line[first..last].iter_mut().for_each(|l| *l += 1);
         count[first..last].iter_mut().for_each(|c| *c += 1);
         if !link.text.is_empty() {
-            let (size, along) = text_size(&link.text, across);
+            let (size, along) = text_size(link, across);
             line[first] += size - 1;
             depth[first] = depth[first].max(along);
         }
@@ -308,7 +320,7 @@ pub(super) fn build_slots(level: &Level<'_>, rank: &[usize]) -> Built {
                 lower
             } else {
                 let (kind, (size, depth)) = if !link.text.is_empty() && r == rank[upper] + 1 {
-                    (Kind::Text(index), text_size(&link.text, across))
+                    (Kind::Text(index), text_size(link, across))
                 } else {
                     (Kind::Pass, (1, 1))
                 };

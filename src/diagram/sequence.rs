@@ -25,18 +25,32 @@ enum Place {
     Over,
 }
 
+#[derive(Clone, Copy)]
+struct Arrow {
+    from: usize,
+    to: usize,
+    /// `-` for a solid line, `.` for a dotted one.
+    stroke: u8,
+    /// The arrowheads at `from` and at `to`, as drawn pointing right: `>`, `x`, `)`, or `\` or `/`
+    /// for half of one.
+    tail: Option<u8>,
+    head: Option<u8>,
+    /// Whether the lifelines of `from` and `to` have a dot where it meets them.
+    dots: (bool, bool),
+    /// The participant whose box this message brings in, or ends on.
+    boxed: Option<usize>,
+    creates: bool,
+}
+
+/// A `box` round neighbouring participants.
+struct Lane {
+    title: String,
+    first: usize,
+    last: usize,
+}
+
 enum Event {
-    Message {
-        from: usize,
-        to: usize,
-        /// `-` for a solid line, `.` for a dotted one.
-        stroke: u8,
-        /// The arrowhead at `to` as drawn pointing right: `>`, `x` or `)`.
-        head: Option<u8>,
-        /// The same arrowhead at `from` too.
-        both: bool,
-        text: String,
-    },
+    Message(Arrow, String),
     Note {
         first: usize,
         last: usize,
@@ -54,17 +68,11 @@ enum Event {
 struct Diagram {
     labels: Vec<String>,
     events: Vec<Event>,
+    lanes: Vec<Lane>,
 }
 
 enum WrappedEvent {
-    Message {
-        from: usize,
-        to: usize,
-        stroke: u8,
-        head: Option<u8>,
-        both: bool,
-        lines: Vec<String>,
-    },
+    Message(Arrow, Vec<String>),
     Note {
         first: usize,
         last: usize,
@@ -79,6 +87,8 @@ enum WrappedEvent {
 struct WrappedDiagram {
     labels: Vec<Vec<String>>,
     events: Vec<WrappedEvent>,
+    /// The lines of each `box`'s title and its first and last participants.
+    lanes: Vec<(Vec<String>, usize, usize)>,
 }
 
 impl WrappedDiagram {
@@ -111,21 +121,7 @@ impl WrappedDiagram {
                 .events
                 .iter()
                 .map(|event| match event {
-                    Event::Message {
-                        from,
-                        to,
-                        stroke,
-                        head,
-                        both,
-                        text,
-                    } => WrappedEvent::Message {
-                        from: *from,
-                        to: *to,
-                        stroke: *stroke,
-                        head: *head,
-                        both: *both,
-                        lines: wrap_opt(text),
-                    },
+                    Event::Message(arrow, text) => WrappedEvent::Message(*arrow, wrap_opt(text)),
                     Event::Note {
                         first,
                         last,
@@ -148,6 +144,11 @@ impl WrappedDiagram {
                     }
                 })
                 .collect(),
+            lanes: diagram
+                .lanes
+                .iter()
+                .map(|lane| (wrap_non_empty(&lane.title), lane.first, lane.last))
+                .collect(),
         }
     }
 }
@@ -166,13 +167,20 @@ impl WrappedDiagram {
 ///   early, and `as` gives a name of 1 word other text: `participant A as Alice`. Both are drawn
 ///   as the same box, at the top and again at the bottom.
 /// - `title Text` draws the text above the diagram.
+/// - `participant A@{ "type": "database", "alias": "Store" }` is drawn as the same box too.
+///   `box Colour Title` up to its `end` draws a frame round the participants named in it.
+/// - `create participant B` draws the box where the next message, which goes to it, arrives.
+///   `destroy B` ends it at the next message, which comes from it or goes to it.
 /// - Messages `A->>B: text`: `->>` and `-->>` end in `>`, `-x` and `--x` in `x`, `-)` and
 ///   `--)` in `)`, `<<->>` and `<<-->>` have a head at both ends, and `->` and `-->` have
-///   none. A doubled `-` draws a dotted line of `.`. The text is optional and sits above the
-///   arrow beside the sender, clear of other lifelines; a message to its sender loops back to
-///   its own lifeline. `+` or `-` before the receiver, and `activate`
-///   and `deactivate` statements, are read but draw no activation bar.
-/// - `autonumber` numbers the messages after it from 1.
+///   none. A half head such as `-|\`, `--|/`, `-\\`, `/|-` or `//--` ends in the `\` or `/` it is
+///   written with. `()` at either end puts a dot, `o`, on the lifeline there. A doubled `-`
+///   draws a dotted line of `.`. The text is optional and sits above the arrow beside the sender,
+///   clear of other lifelines; a message to its sender loops back to its own lifeline. `+` or `-`
+///   before the receiver, and `activate` and `deactivate` statements, are read but draw no
+///   activation bar.
+/// - `autonumber` numbers the messages after it, counting those before it, from any start and by
+///   any step it gives. `autonumber off` stops.
 /// - The text of a participant, message or note breaks at `<br>`, `<br/>`, `<br />` or `</br>`;
 ///   in a block's text, which takes 1 line, the break is a space.
 /// - Text may hold entity codes: `#59;` (any decimal code for a printable ASCII character)
@@ -186,8 +194,9 @@ impl WrappedDiagram {
 ///   are read but not drawn: they only colour a background. `accTitle` and `accDescr` are
 ///   skipped.
 ///
-/// `box`, `create`, `destroy`, links, `autonumber` with a start or step, half arrowheads, other
-/// entities, comments starting with `#` and any other syntax are refused with their line number.
+/// `link`, `links`, `properties` and `details` give a menu that opens on a click, and draw nothing.
+/// Other entities, comments starting with `#` and any other syntax are refused
+/// with their line number.
 /// A `#` later in a line is drawn, where Mermaid drops it and what follows. Lines drawn later
 /// cover earlier ones where they cross. At most 64 participants and 256 drawn statements, and the
 /// drawing must fit 512 columns by 256 rows.
@@ -267,9 +276,10 @@ fn render(reader: Reader, max_width: Option<usize>) -> Result<Frame> {
         .iter()
         .map(String::len)
         .chain(diagram.events.iter().filter_map(|e| match e {
-            Event::Message { text, .. } | Event::Note { text, .. } => Some(text.len()),
+            Event::Message(_, text) | Event::Note { text, .. } => Some(text.len()),
             Event::Open(_) | Event::Divide(_) | Event::End => None,
         }))
+        .chain(diagram.lanes.iter().map(|lane| lane.title.len()))
         .max()
         .unwrap_or(1)
         .max(1);
@@ -325,12 +335,21 @@ fn max_line_len(lines: &[String]) -> usize {
     lines.iter().map(String::len).max().unwrap_or(0)
 }
 
-fn rows(event: &WrappedEvent) -> usize {
+/// The rows of a message's own box, `height` high, above and below its arrow.
+fn box_rows(arrow: Arrow, height: usize) -> (usize, usize) {
+    match arrow.boxed {
+        Some(_) => ((height - 1) / 2, height / 2),
+        None => (0, 0),
+    }
+}
+
+fn rows(event: &WrappedEvent, box_height: usize) -> usize {
     match event {
-        WrappedEvent::Message {
-            from, to, lines, ..
-        } if from == to => lines.len().max(3),
-        WrappedEvent::Message { lines, .. } => 1 + lines.len(),
+        WrappedEvent::Message(arrow, lines) if arrow.from == arrow.to => lines.len().max(3),
+        WrappedEvent::Message(arrow, lines) => {
+            let (above, below) = box_rows(*arrow, box_height);
+            lines.len().max(above) + 1 + below
+        }
         WrappedEvent::Note { lines, .. } => lines.len() + 2,
         WrappedEvent::Open(lines) | WrappedEvent::Divide(lines) => lines.len(),
         WrappedEvent::End => 1,
@@ -356,6 +375,17 @@ fn draw_multiline_box(
     Ok(())
 }
 
+impl Arrow {
+    /// The cells left and right of `id`'s column that this message's own box takes there.
+    fn reach(self, id: usize, boxes: &[(usize, usize)]) -> (usize, usize) {
+        if self.boxed == Some(id) {
+            boxes[id]
+        } else {
+            (0, 0)
+        }
+    }
+}
+
 /// Participants' columns left to right, then a frame around each block, 2 columns outside the
 /// frame or drawing inside it.
 fn layout(diagram: &WrappedDiagram, gap: usize) -> Result<Frame> {
@@ -371,18 +401,16 @@ fn layout(diagram: &WrappedDiagram, gap: usize) -> Result<Frame> {
     let (mut depth, mut deepest) = (0, 0);
     for event in &diagram.events {
         match event {
-            WrappedEvent::Message {
-                from, to, lines, ..
-            } if from == to => {
+            WrappedEvent::Message(Arrow { from, to, .. }, lines) if from == to => {
                 let wide = max_line_len(lines);
                 let reach = if lines.is_empty() { 3 } else { wide + 4 };
                 right[*from] = right[*from].max(reach);
             }
-            WrappedEvent::Message {
-                from, to, lines, ..
-            } => {
-                let near = beside(*from, *to);
-                spans.push((near.min(*from), near.max(*from), max_line_len(lines) + 3));
+            WrappedEvent::Message(arrow, lines) => {
+                let near = beside(arrow.from, arrow.to);
+                let (a, b) = (near.min(arrow.from), near.max(arrow.from));
+                let taken = arrow.reach(a, &boxes).1 + arrow.reach(b, &boxes).0;
+                spans.push((a, b, max_line_len(lines) + 3 + taken));
             }
             WrappedEvent::Note {
                 first,
@@ -411,6 +439,11 @@ fn layout(diagram: &WrappedDiagram, gap: usize) -> Result<Frame> {
         }
     }
     let margin = 2 * deepest;
+    // A `box` keeps a blank column inside each side.
+    for (_, first, last) in &diagram.lanes {
+        left[*first] += 2;
+        right[*last] += 2;
+    }
     let mut x = vec![0; count];
     for column in 0..count {
         x[column] = match column {
@@ -419,6 +452,10 @@ fn layout(diagram: &WrappedDiagram, gap: usize) -> Result<Frame> {
         };
         for &(first, _, need) in spans.iter().filter(|span| span.1 == column) {
             x[column] = x[column].max(x[first] + need);
+        }
+        for (title, first, _) in diagram.lanes.iter().filter(|lane| lane.2 == column) {
+            let need = max_line_len(title) + 6 + x[*first] - left[*first];
+            right[column] = right[column].max(need.saturating_sub(x[column]));
         }
     }
     let mut content = (0..count).map(|i| x[i] + right[i]).max().unwrap_or(0);
@@ -440,7 +477,10 @@ fn layout(diagram: &WrappedDiagram, gap: usize) -> Result<Frame> {
         content = content.max(need);
     }
     let width = content + margin + 1;
-    let height = 2 * box_height + diagram.events.iter().map(rows).sum::<usize>().max(1);
+    let top = diagram.lanes.iter().map(|lane| lane.0.len()).max();
+    let top = top.unwrap_or(0);
+    let events = diagram.events.iter().map(|event| rows(event, box_height));
+    let height = top + 2 * box_height + events.sum::<usize>().max(1) + top.min(1);
     if width > MAX_WIDTH || height > MAX_HEIGHT {
         return Err(format!(
             "The sequence diagram needs {width} columns by {height} rows; the limit is {MAX_WIDTH} by {MAX_HEIGHT}"
@@ -448,18 +488,43 @@ fn layout(diagram: &WrappedDiagram, gap: usize) -> Result<Frame> {
     }
     let mut canvas = Canvas::new(width, height)?;
     let at = |value: usize| value as i32;
-    let footer = height - box_height;
-    let lifeline_top = box_height - 1;
+    for (title, first, last) in &diagram.lanes {
+        let (l, r) = (at(x[*first] - left[*first]), at(x[*last] + right[*last]));
+        canvas.diagram_box((l, 0), (r, at(height) - 1), "")?;
+        for (row, line) in (0..).zip(title).filter(|(_, line)| !line.is_empty()) {
+            let width = max_line_len(title) + 1;
+            canvas.text(l + 2, row, &format!(" {line:<width$}"))?;
+        }
+    }
+    // The rows each participant's 2 boxes start on. A message may bring one in or end it.
+    let mut ends = vec![(top, height - top.min(1) - box_height); count];
+    let mut row = top + box_height;
+    for event in &diagram.events {
+        if let WrappedEvent::Message(arrow, lines) = event
+            && let Some(id) = arrow.boxed
+        {
+            let above = box_rows(*arrow, box_height).0;
+            let start = row + lines.len().max(above) - above;
+            if arrow.creates {
+                ends[id].0 = start;
+            } else {
+                ends[id].1 = start;
+            }
+        }
+        row += rows(event, box_height);
+    }
     for (id, lines) in diagram.labels.iter().enumerate() {
         let (l, r) = boxes[id];
         let (a, b) = (at(x[id] - l), at(x[id] + r));
-        for top in [0, footer] {
-            let bottom = at(top + box_height - 1);
-            draw_multiline_box(&mut canvas, (a, at(top)), (b, bottom), lines)?;
+        let (first, last) = ends[id];
+        for start in [first, last] {
+            let bottom = at(start + box_height - 1);
+            draw_multiline_box(&mut canvas, (a, at(start)), (b, bottom), lines)?;
         }
-        canvas.line((at(x[id]), at(lifeline_top)), (at(x[id]), at(footer)), b'|')?;
-        canvas.set(at(x[id]), at(lifeline_top), b'+')?;
-        canvas.set(at(x[id]), at(footer), b'+')?;
+        let first = first + box_height - 1;
+        canvas.line((at(x[id]), at(first)), (at(x[id]), at(last)), b'|')?;
+        canvas.set(at(x[id]), at(first), b'+')?;
+        canvas.set(at(x[id]), at(last), b'+')?;
     }
     let rule = |canvas: &mut Canvas, (l, r): (i32, i32), y: i32, lines: &[String]| -> Result<()> {
         canvas.line((l, y), (r, y), b'-')?;
@@ -473,10 +538,10 @@ fn layout(diagram: &WrappedDiagram, gap: usize) -> Result<Frame> {
         Ok(())
     };
     let mut frames: Vec<(i32, i32, i32)> = Vec::new();
-    let mut row = box_height;
+    let mut row = top + box_height;
     for event in &diagram.events {
         let y = at(row);
-        row += rows(event);
+        row += rows(event, box_height);
         match event {
             WrappedEvent::Open(lines) => {
                 let inside = frames.len();
@@ -499,19 +564,23 @@ fn layout(diagram: &WrappedDiagram, gap: usize) -> Result<Frame> {
                     }
                 }
             }
-            WrappedEvent::Message {
-                from,
-                to,
-                stroke,
-                head,
-                both,
+            WrappedEvent::Message(
+                Arrow {
+                    from,
+                    to,
+                    stroke,
+                    tail,
+                    head,
+                    dots,
+                    ..
+                },
                 lines,
-            } if from == to => {
+            ) if from == to => {
                 let c = at(x[*from]);
                 let back = head.map_or(*stroke, leftward);
                 let side = if *stroke == b'.' { b':' } else { b'|' };
                 for (dx, dy, value) in [
-                    (1, 0, if *both { back } else { *stroke }),
+                    (1, 0, tail.map_or(*stroke, leftward)),
                     (2, 0, *stroke),
                     (3, 0, b'+'),
                     (3, 1, side),
@@ -521,35 +590,46 @@ fn layout(diagram: &WrappedDiagram, gap: usize) -> Result<Frame> {
                 ] {
                     canvas.set(c + dx, y + dy, value)?;
                 }
+                for (dot, y) in [(dots.0, y), (dots.1, y + 2)] {
+                    if dot {
+                        canvas.set(c, y, b'o')?;
+                    }
+                }
                 for (i, line) in lines.iter().enumerate() {
                     canvas.text(c + 5, y + i as i32, line)?;
                 }
             }
-            WrappedEvent::Message {
-                from,
-                to,
-                stroke,
-                head,
-                both,
-                lines,
-            } => {
-                let (a, b) = (x[*from].min(x[*to]), x[*from].max(x[*to]));
-                let mut y = y;
-                if !lines.is_empty() {
-                    let near = x[beside(*from, *to)];
-                    let (c, d) = (near.min(x[*from]), near.max(x[*from]));
-                    for line in lines {
-                        canvas.text(at(c + 1 + (d - c - 1 - line.len()) / 2), y, line)?;
-                        y += 1;
-                    }
+            WrappedEvent::Message(arrow, lines) => {
+                let Arrow { from, to, .. } = *arrow;
+                // From what this message's own box leaves of a lifeline's right to the next's left.
+                let between = |a: usize, b: usize| {
+                    let (a, b) = (a.min(b), a.max(b));
+                    let taken = (arrow.reach(a, &boxes).1, arrow.reach(b, &boxes).0);
+                    (x[a] + taken.0, x[b] - taken.1)
+                };
+                let (c, d) = between(from, beside(from, to));
+                let above = lines.len().max(box_rows(*arrow, box_height).0);
+                let mut y = y + at(above - lines.len());
+                for line in lines {
+                    canvas.text(at(c + 1 + (d - c - 1 - line.len()) / 2), y, line)?;
+                    y += 1;
                 }
-                canvas.line((at(a + 1), y), (at(b - 1), y), *stroke)?;
-                if let Some(head) = *head {
-                    let ends = ((at(a + 1), leftward(head)), (at(b - 1), head));
-                    let (tip, tail) = if to > from { (ends.1, ends.0) } else { ends };
-                    canvas.set(tip.0, y, tip.1)?;
-                    if *both {
-                        canvas.set(tail.0, y, tail.1)?;
+                let (a, b) = between(from, to);
+                canvas.line((at(a + 1), y), (at(b - 1), y), arrow.stroke)?;
+                let (left, right) = if to > from {
+                    (arrow.tail, arrow.head)
+                } else {
+                    (arrow.head, arrow.tail)
+                };
+                if let Some(head) = left {
+                    canvas.set(at(a + 1), y, leftward(head))?;
+                }
+                if let Some(head) = right {
+                    canvas.set(at(b - 1), y, head)?;
+                }
+                for (dot, id) in [(arrow.dots.0, from), (arrow.dots.1, to)] {
+                    if dot && arrow.boxed != Some(id) {
+                        canvas.set(at(x[id]), y, b'o')?;
                     }
                 }
             }

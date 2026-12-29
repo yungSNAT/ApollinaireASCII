@@ -12,7 +12,9 @@ use crate::Result;
 use flow::{
     MAX_FLOW_BYTES, MAX_FLOW_LINES, scan_flow_brackets, validate_flow, validate_single_flow,
 };
-use scan::{block_scalar, key_value, plain_line, rewritten, scalar, text_typed, yaml_printable};
+use scan::{
+    block_scalar, key_value, plain_line, plain_more, rewritten, scalar, text_typed, yaml_printable,
+};
 
 const MAX_MAPPING_DEPTH: usize = 16;
 
@@ -45,8 +47,8 @@ pub(super) fn front_matter_indent(line: &str) -> Option<&str> {
 /// - A line is blank, a comment (`#` after any spaces), `---` unindented as the body's first
 ///   line (a document start), or `key:` or `key: value` after spaces, each with at most a comment
 ///   (` #` onwards) after it.
-/// - A key is ASCII letters, digits, `_` and `-`, starting with a letter or `_`, and not a
-///   null or boolean word, then `:` and a space or the line end.
+/// - A key is a plain scalar on the terms below that YAML types as text, or a scalar in quotes
+///   with no escape, then `:` and a space or the line end.
 /// - A value is one line: a plain scalar (including negative numbers such as `-5`, starting with
 ///   none of `? : , [ ] { } # & * ! | > ' " % @` and backtick, holding no `: ` and not ending in
 ///   `:`); or a scalar in single quotes (with `''` escapes) or double quotes (with valid YAML 1.2
@@ -250,7 +252,7 @@ impl<'a> FrontState<'a> {
             return Ok(true);
         }
         if depth > at {
-            if !plain_line(content) {
+            if !plain_more(content) {
                 return Err(format!("Line {number}: {NOT_READ}"));
             }
             return Ok(true);

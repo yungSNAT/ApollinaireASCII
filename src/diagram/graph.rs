@@ -138,6 +138,8 @@ pub(super) fn direction_statement(number: usize, stmt: &str) -> Result<Flow> {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum EndMark {
     Arrow,
+    Circle,
+    Cross,
     Composition,
     Aggregation,
 }

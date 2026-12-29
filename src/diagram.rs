@@ -555,7 +555,11 @@ const FAMILIES: &[(&str, &[&str], Render)] = &[
     ("flowchart", &["flowchart", "graph"], flowchart::flowchart_fitted),
     ("sequence", &["sequenceDiagram"], sequence::sequence_fitted),
     ("state", &["stateDiagram-v2", "stateDiagram"], state::state_diagram_fitted),
-    ("class", &["classDiagram"], class::class_diagram_fitted),
+    (
+        "class",
+        &["classDiagram", "classDiagram-v2"],
+        class::class_diagram_fitted,
+    ),
     ("er", &["erDiagram"], er::er_diagram_fitted),
     ("gantt", &["gantt"], gantt::gantt_fitted),
     ("pie", &["pie"], pie::pie_fitted),

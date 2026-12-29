@@ -15,7 +15,8 @@ use std::collections::HashMap;
 
 /// The marks that start and end a relationship's line, longest first so a shorter one never
 /// matches part of a longer one.
-const MARKS: [(&str, &str, EndMark); 4] = [
+const MARKS: [(&str, &str, EndMark); 5] = [
+    ("()", "()", EndMark::Circle),
     ("<|", "|>", EndMark::Arrow),
     ("<", ">", EndMark::Arrow),
     ("*", "*", EndMark::Composition),
@@ -33,7 +34,7 @@ struct Relation<'a> {
 /// Draw a Mermaid class diagram (`classDiagram`) as compartmented class boxes and relationship
 /// connectors in printable ASCII.
 ///
-/// The source starts with `classDiagram` and may sit inside one Markdown code block fenced with
+/// The source starts with `classDiagram` (or `classDiagram-v2`) and may sit inside one Markdown code block fenced with
 /// ```` ``` ```` or `~~~`. Statements end at a line end or `;`; lines starting `%%` are comments.
 ///
 /// - Classes may be declared with `class Name { ... }`, `class Name["Label"]`, `class Name`,
@@ -48,7 +49,10 @@ struct Relation<'a> {
 /// - `namespace Name {`, class and note statements on the lines after it and `}` draw a frame
 ///   round those classes. Each `.` in the name opens a frame inside the last.
 /// - `direction TD|TB|BT|LR|RL` chooses the flow direction (default `TD`).
-/// - `accTitle` and `accDescr` are skipped.
+/// - `A ()-- B` and `A --() B` join a class to an interface, the name beside the `()`, which is
+///   drawn as a box of its own each time with an `o` where the line meets it.
+/// - `accTitle` and `accDescr` are skipped, as are `click`, `link` and `callback`, which change
+///   nothing drawn.
 ///
 /// ```
 /// use apollinaire_ascii::diagram::class_diagram;
@@ -132,7 +136,11 @@ struct Reader {
 /// may hold any other character.
 fn valid_class_name(name: &str) -> bool {
     let (name, generic) = name.split_once('~').unwrap_or((name, "~"));
-    let plain = |b: u8| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-');
+    let plain = |b: u8| {
+        b.is_ascii_alphanumeric()
+            || matches!(b, b'_' | b'-')
+            || super::characters::is_held(char::from(b))
+    };
     let word = |part: &str| !part.is_empty() && part.bytes().all(plain) && !part.contains("--");
     let closed = generic
         .strip_suffix('~')
@@ -181,7 +189,7 @@ impl Reader {
                 continue;
             }
             if !self.started {
-                if stmt != "classDiagram" {
+                if !matches!(stmt, "classDiagram" | "classDiagram-v2") {
                     return Err(format!(
                         "Line {number}: a class diagram starts with classDiagram"
                     ));
@@ -212,7 +220,7 @@ impl Reader {
         let name = quoted.unwrap_or(raw);
         if !quoted.map_or_else(|| valid_class_name(raw), |name| !name.is_empty()) {
             return Err(format!(
-                "Line {number}: a class is named with ASCII letters, digits, _, -, . and a closing ~type~, or in backticks, not '{raw}'"
+                "Line {number}: a class is named with letters, digits, _, -, . and a closing ~type~, or in backticks, not '{raw}'"
             ));
         }
         match name.split_once('~') {
@@ -275,7 +283,7 @@ impl Reader {
         for part in name.trim().split('.') {
             if part.contains('~') || !valid_class_name(part) {
                 return Err(format!(
-                    "Line {number}: a namespace is named with ASCII letters, digits, _ and -, not '{part}'"
+                    "Line {number}: a namespace is named with letters, digits, _ and -, not '{part}'"
                 ));
             }
             if std::iter::successors(home, |&id| self.classes[id].home).count() == MAX_DEPTH {
@@ -366,7 +374,10 @@ impl Reader {
                 "Line {number}: a namespace holds only class, note and namespace statements"
             ));
         }
-        if matches!(first, "classDef" | "style" | "cssClass") {
+        if matches!(
+            first,
+            "classDef" | "style" | "cssClass" | "click" | "link" | "callback"
+        ) {
             return Ok(());
         }
         if first == "direction" {
@@ -457,8 +468,21 @@ impl Reader {
         };
         let (left_name, card_left) = split_left_card(relation.left.trim());
         let (card_right, right_name) = split_right_card(relation.right.trim());
-        let from = self.class_id(number, left_name)?;
-        let to = self.class_id(number, right_name)?;
+        // A `()` at 1 end only makes the name there an interface, drawn anew each time.
+        let circle = |mark: Option<EndMark>| mark == Some(EndMark::Circle);
+        let ends = (circle(relation.tail), circle(relation.head));
+        let mut end = |name: &str, interface: bool| {
+            if !interface {
+                return self.class_id(number, name);
+            }
+            let label = vec![super::characters::name(
+                number,
+                Self::class_key(number, name)?.1,
+            )?];
+            self.add(number, None, label)
+        };
+        let from = end(left_name, ends == (true, false))?;
+        let to = end(right_name, ends == (false, true))?;
         let label = match label_part {
             Some(text) => decode(number, text)?,
             None => String::new(),

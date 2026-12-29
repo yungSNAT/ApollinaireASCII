@@ -40,16 +40,29 @@ pub(super) fn yaml_printable(c: char) -> bool {
 /// A front matter line's key and the text after its `:` (and the spaces after that), or `None`
 /// when the line does not start with a key.
 pub(super) fn key_value(content: &str) -> Option<(&str, &str)> {
-    let end = content
-        .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '-'))
-        .unwrap_or(content.len());
-    let (key, rest) = content.split_at(end);
-    let rest = rest.strip_prefix(':')?;
-    // A null or boolean word is not a text key, so 2 of them can be one key.
-    (key.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
-        && text_typed(key)
-        && (rest.is_empty() || rest.starts_with(' ')))
-    .then_some((key, rest.trim_start_matches(' ')))
+    let (key, rest) = match content.chars().next()? {
+        quote @ ('"' | '\'') => {
+            let (key, rest) = content[1..].split_once(quote)?;
+            (!key.contains('\\')).then_some((key, rest.strip_prefix(':')?))?
+        }
+        _ => {
+            let end = content
+                .find(": ")
+                .or_else(|| content.len().checked_sub(1))?;
+            let (key, rest) = (&content[..end], content[end..].strip_prefix(':')?);
+            // YAML types `.5`, `.inf` and `.nan` as numbers, and so may repeat a key.
+            let dotted = key.strip_prefix('.').is_some_and(|name| {
+                name.starts_with(|c: char| c.is_ascii_alphabetic())
+                    && !["inf", "nan"]
+                        .iter()
+                        .any(|word| name.eq_ignore_ascii_case(word))
+            });
+            // A null or boolean word is not a text key, so 2 of them can be one key.
+            (scalar(key) == Some(Some(key)) && (dotted || text_typed(key)))
+                .then_some((key, rest))?
+        }
+    };
+    (rest.is_empty() || rest.starts_with(' ')).then_some((key, rest.trim_start_matches(' ')))
 }
 
 /// A value: `Some(None)` when there is none (at most a comment), `Some(Some(text))` for a plain
@@ -110,6 +123,14 @@ pub(super) fn scalar(rest: &str) -> Option<Option<&str>> {
             .then_some(Some(text))
         }
     }
+}
+
+/// Whether `content` carries on a plain scalar from the line before.
+pub(super) fn plain_more(content: &str) -> bool {
+    !content.starts_with(['#', ':'])
+        && !content.contains(" #")
+        && !content.contains(": ")
+        && !content.ends_with(':')
 }
 
 /// Whether a line of a plain scalar over several lines is text js-yaml reads into it: a plain

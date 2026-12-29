@@ -108,8 +108,6 @@ struct Reader {
     /// Subgraphs not yet ended, the outermost first, and those that are.
     open: Vec<Open>,
     groups: Nesting,
-    /// The self-links, by entity and line.
-    loops: Vec<(usize, usize)>,
     accessibility: Accessibility,
 }
 
@@ -417,7 +415,6 @@ impl Reader {
         if from == to {
             count_entry(&mut self.entries, number, "an ER diagram", "attributes")?;
             self.nodes[from].add_self_loop(&text.join(" "));
-            self.loops.push((from, number));
             return Ok(Some(()));
         }
         if self.links.len() == MAX_LINKS {
@@ -458,11 +455,6 @@ impl Reader {
         let groups = self
             .groups
             .finish(|node, title| nodes[node].sections = vec![title])?;
-        if let Some((_, line)) = self.loops.iter().find(|l| groups.contains_key(&l.0)) {
-            return Err(format!(
-                "Line {line}: a relationship from a subgraph to itself is not drawn"
-            ));
-        }
         let graph = Graph {
             kind: "ER diagram",
             flow: self.flow.unwrap_or(Flow::Down),

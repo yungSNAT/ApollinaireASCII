@@ -352,7 +352,8 @@ fn end_char(mark: EndMark, dx: i32, dy: i32) -> u8 {
             _ => b'^',
         },
         EndMark::Composition => b'*',
-        EndMark::Aggregation => b'o',
+        EndMark::Circle | EndMark::Aggregation => b'o',
+        EndMark::Cross => b'x',
     }
 }
 
