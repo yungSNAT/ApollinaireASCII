@@ -159,6 +159,15 @@ fn markdown_strings_that_mermaid_draws_as_more_than_text_are_refused() {
             "Line 2: text holds a tab"
         );
     }
+    // A code is refused by its name, with a `\` before it or not.
+    for code in ["#fff;", "#1a;"] {
+        for text in [code.to_string(), format!("\\{code}")] {
+            assert_eq!(
+                refused(&format!("A[\"`{text}`\"]")),
+                format!("Line 2: {code} is not an entity for a printable ASCII character")
+            );
+        }
+    }
     // Text after a Markdown string is Markdown too, which is not read.
     assert_eq!(
         refused("A[\"`x`\" y]"),
@@ -184,6 +193,10 @@ fn text_goes_on_after_its_closing_quote_as_mermaid_reads_it() {
             r#"A[/ "x"/] --> B[/ "x" y\]"#,
             r##"A[x] --> B["#quot;x#quot; y"]"##,
         ),
+        (r#"A[/"x"""/] --> B[\"x"""""/]"#, "A[x] --> B[x]"),
+        (r#"A[/"x"""y""""/]"#, r##"A["xy#quot;#quot;#quot;#quot;"]"##),
+        ("A[/ \"x\ny\"/]", "A[\"x<br>y\"]"),
+        ("A[/ x\"y\nz/]", "A[\"x#quot;y<br>z\"]"),
         (
             r#"A[\ "`*x*`"\] --> B[/"a b"a"" /]"#,
             r##"A["#96;*x*#96;"] --> B["a ba#quot;#quot;"]"##,

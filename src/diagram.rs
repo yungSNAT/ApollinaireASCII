@@ -344,7 +344,8 @@ pub(super) fn after_kind<'a>(line: &'a str, kind: &str) -> Option<&'a str> {
 /// Held `text` without the marks Mermaid 13 reads as Markdown: `*` and `_` round emphasis, the
 /// backticks round code and the backslash before a mark that is no mark. A [`characters::SEAM`]
 /// is left for each, so that what was on either side of it is read as no code or line break.
-fn without_marks(text: &str) -> String {
+/// `codes` is whether Mermaid reads entity codes such as `#35;` in the text after this.
+fn without_marks(text: &str, codes: bool) -> String {
     // The length of `text` from the last of each mark on.
     let last = ["*", "_", "**", "__"].map(|mark| text.rfind(mark).map_or(0, |at| text[at..].len()));
     let mut plain = String::with_capacity(text.len());
@@ -359,15 +360,22 @@ fn without_marks(text: &str) -> String {
             '\\' if rest.starts_with(|c: char| c.is_ascii_punctuation()) => {
                 let (mark, next) = rest.split_at(1);
                 plain.push(characters::SEAM);
-                // Mermaid writes a code as HTML's first, so it draws `\#35;` as `&#35;`.
-                let code = mark == "#" && entity_length(rest).is_some();
-                if code {
-                    plain.push('&');
+                // Mermaid writes a code it knows as HTML's first, so `\#35;` is drawn `&#35;` and
+                // `\#lt;` `&lt;`. Any other is left whole, to be refused as it is with no `\`.
+                let code = entity_length(rest).filter(|_| codes && mark == "#");
+                let code = code.map(|length| &rest[1..length - 1]);
+                let (written, known) = match code {
+                    None => (mark, true),
+                    Some(code) if code.bytes().all(|b| b.is_ascii_digit()) => ("&#", true),
+                    Some(code) => {
+                        let known = ENTITIES.iter().any(|known| known.0 == code);
+                        (if known { "&" } else { mark }, known)
+                    }
+                };
+                plain.push_str(written);
+                if known {
+                    plain.push(characters::SEAM);
                 }
-                if !code || next.starts_with(|c: char| c.is_ascii_digit()) {
-                    plain.push_str(mark);
-                }
-                plain.push(characters::SEAM);
                 before = mark.chars().next();
                 rest = next;
             }
@@ -408,8 +416,9 @@ fn without_marks(text: &str) -> String {
 
 /// Each line of `text` [`without_marks`], with a `<br>` between them.
 fn unmarked_lines(number: usize, text: &str) -> Result<String> {
-    let lines = split_breaks(number, text)?.into_iter().map(without_marks);
-    Ok(lines.collect::<Vec<_>>().join("<br>"))
+    let lines = split_breaks(number, text)?.into_iter();
+    let lines: Vec<_> = lines.map(|line| without_marks(line, true)).collect();
+    Ok(lines.join("<br>"))
 }
 
 /// Markdown on 1 line as Mermaid 13 draws it. It reads the marks before the codes.
@@ -1232,12 +1241,17 @@ pub(super) fn split_breaks(number: usize, text: &str) -> Result<Vec<&str>> {
         }
     }
     lines.push(&text[at..]);
-    // A picture on a line of its own leaves no line, unless there is no other text.
-    let shown = |line: &&str| characters::plain(line.trim());
-    if lines.iter().filter_map(shown).any(|line| !line.is_empty()) {
-        lines.retain(|line| shown(line).is_some());
-    }
+    keep_shown(&mut lines);
     Ok(lines)
+}
+
+/// Leave out each line that is only a picture, unless there is no other text.
+fn keep_shown(lines: &mut Vec<impl AsRef<str>>) {
+    let shown = |line: &str| characters::plain(line.trim());
+    let mut texts = lines.iter().filter_map(|line| shown(line.as_ref()));
+    if texts.any(|text| !text.is_empty()) {
+        lines.retain(|line| shown(line.as_ref()).is_some());
+    }
 }
 
 /// Whether a trimmed line is a Markdown code fence that may hold Mermaid text: ```` ``` ```` or

@@ -247,7 +247,11 @@ pub(super) fn syntax<'a>(raw: &'a str, text: &'a str) -> &'a str {
 pub(super) fn held<T>(source: &str, draw: impl FnOnce(&str) -> Result<T>) -> Result<T> {
     NAMES.set(None);
     let source = super::treeview::unboxed(source);
-    let drawn = |line: &&str| !line.trim_start().starts_with("%%");
+    // Not a comment, of Mermaid's or of front matter.
+    let drawn = |line: &&str| {
+        let line = line.trim_start();
+        !line.starts_with("%%") && !line.starts_with('#')
+    };
     let mut lines = source.lines().filter(drawn);
     GREEK.set(!source.is_ascii() && lines.any(|line| latin::is_greek_text(letters(line.chars()))));
     draw(&encode(&source)?).map_err(|error| restored(&error))
@@ -275,7 +279,15 @@ fn encode(source: &str) -> Result<Cow<'_, str>> {
         }
         let start = line.trim_start();
         if start.starts_with("%%") && !start.starts_with("%%{") {
-            text.extend(line.chars().filter(|c| matches!(c, '\t' | ' '..='~')));
+            // A space for each, as joining what is beside it could make a `%%{` directive.
+            let ascii = |c| {
+                if matches!(c, '\t' | ' '..='~') {
+                    c
+                } else {
+                    ' '
+                }
+            };
+            text.extend(line.chars().map(ascii));
         } else if let Some(c) = line.chars().find(|c| !hold(&mut text, *c)) {
             return Err(format!(
                 "Line {number}: {} (U+{:04X}) cannot be written in ASCII",

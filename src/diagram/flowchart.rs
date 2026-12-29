@@ -1258,7 +1258,7 @@ fn markdown(start: Spot, text: &str) -> Result<String> {
                 "* "
             }
         };
-        let row = super::without_marks(item.unwrap_or(row).trim_start());
+        let row = super::without_marks(item.unwrap_or(row).trim_start(), true);
         lines.push(format!("{mark}{row}"));
     }
     Ok(lines.join("\n"))
@@ -1293,6 +1293,7 @@ fn read_text(
     let inner = if quotes && c.eat("\"") {
         let mut more = !c.rest().starts_with('`');
         let mut inner = quoted(c, what, start)?;
+        while c.eat("\"\"") {}
         // Mermaid reads on to the close, past any empty "", so "say \"hi\"" keeps each \ alone.
         while more {
             inner += &c.until(|rest| closed(rest, marks), what, start)?;
@@ -1305,7 +1306,8 @@ fn read_text(
         inner
     } else {
         let plain = c.until(|rest| closed(rest, ""), what, start)?;
-        if c.number > start.number && plain.contains(|c| marks.contains(c)) {
+        let mark = |c| marks.contains(c) && (quotes || c != '"');
+        if c.number > start.number && plain.contains(mark) {
             return Err(start.fault(
                 what,
                 "is not closed, or its text needs double quotes around all of it",

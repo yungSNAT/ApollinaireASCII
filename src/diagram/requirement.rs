@@ -10,7 +10,7 @@ use super::graph::{
     BoxNode, Edge, EndMark, Flow, Graph, MAX_LINKS, MAX_NODES, count_entry, direction_statement,
     layout_fitted,
 };
-use super::{clean_quoted, decode_marked, split_statements, timeline, unquoted};
+use super::{decode_marked, hold_codes, split_statements, timeline, unquoted};
 use crate::{Frame, MAX_INPUT_BYTES, Result};
 
 const REQ_TYPES: &[(&str, &str)] = &[
@@ -151,9 +151,10 @@ impl Reader {
         stereotype: Option<&str>,
     ) -> Result<usize> {
         let name = strip_class_suffix(name);
-        let clean = clean_quoted(number, name)?;
         let shown = decode_marked(number, unquoted(name))?;
-        if clean.is_empty() {
+        // The name as written, as 2 with other marks are 2 names.
+        let clean = hold_codes(unquoted(name), &['#', '&'])?;
+        if shown.is_empty() {
             return Err(format!(
                 "Line {number}: requirement node name cannot be empty"
             ));
