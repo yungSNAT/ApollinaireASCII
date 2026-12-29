@@ -877,6 +877,7 @@ fn a_box_keeps_the_text_after_its_colour() {
         ("red_team", "\"red_team"),
         ("rgb Group", "\"rgb Group"),
         ("Group (two)", "\"Group (two)"),
+        ("Group two)", "Group two)"),
     ] {
         let title = title.trim_start_matches('"');
         let chart = titled(written);
@@ -948,4 +949,68 @@ fn messages_before_autonumber_count_towards_its_numbers() {
     ] {
         assert_eq!(numbers(&body), expected, "{body}");
     }
+}
+
+#[test]
+fn the_box_of_a_participant_made_or_ended_by_a_message_stands_clear_of_it() {
+    let trimmed = |source: &str| {
+        let chart = drawn(source);
+        let rows: Vec<&str> = chart.lines().map(str::trim_end).collect();
+        rows.join("\n")
+    };
+    // On the left of the sender, the message stops at the box.
+    assert_eq!(
+        trimmed(
+            "sequenceDiagram\nparticipant A\nparticipant B\nB->>A: one\ndestroy A\nB-xA: bye\nB->>B: x"
+        ),
+        "\
++---+   +---+
+| A |   | B |
++-+-+   +-+-+
+  |  one  |
+  |<------|
++-+-+ bye |
+| A |x----|
++---+     |
+          |--+ x
+          |  |
+          |<-+
+        +-+-+
+        | B |
+        +---+"
+    );
+    // A box taller than the message's text has the rows it needs.
+    assert_eq!(
+        trimmed(
+            "sequenceDiagram\nparticipant A\nA->>A: hi\ncreate participant B as One<br>Two<br>Three\nA->>B: go\nB->>A: ok"
+        ),
+        "\
++---+
+|   |
+| A |
+|   |
++-+-+
+  |--+ hi
+  |  |
+  |<-+
+  |        +-------+
+  |   go   |  One  |
+  |------->|  Two  |
+  |        | Three |
+  |        +---+---+
+  |     ok     |
+  |<-----------|
++-+-+      +---+---+
+|   |      |  One  |
+| A |      |  Two  |
+|   |      | Three |
++---+      +-------+"
+    );
+}
+
+#[test]
+fn a_menu_line_needs_its_colon() {
+    assert!(drawn("sequenceDiagram\nlink A: Home @ https://a.b\nA->>B: x").contains("| A |"));
+    let error = refused("sequenceDiagram\nlink A\nA->>B: x");
+    assert!(error.starts_with("Line 2: "), "{error}");
 }

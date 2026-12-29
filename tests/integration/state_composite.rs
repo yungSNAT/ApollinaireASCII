@@ -539,3 +539,31 @@ fn a_composite_opened_inside_itself_many_times_is_refused() {
         "Line 2: composite states and their regions nest at most 11 deep"
     );
 }
+
+#[test]
+fn a_class_or_an_empty_label_leaves_a_transition_as_it_is() {
+    let chart = |body: &str| state_diagram(&format!("stateDiagram-v2\n{body}"));
+    for (written, plain) in [
+        ("Abcdefgh:::c %% note", "Abcdefgh"),
+        ("A:::c --> B:::d %% note", "A --> B"),
+        ("A --> B :", "A --> B"),
+        ("A --> B : %% kept", "A --> B: %% kept"),
+    ] {
+        assert_eq!(
+            chart(written).unwrap().text(),
+            chart(plain).unwrap().text(),
+            "{written}"
+        );
+    }
+    // A single % and a # inside a word start no comment.
+    for (body, rest) in [("A --> B% x", "% x"), ("A --> B#x", "#x")] {
+        assert_eq!(
+            chart(body).unwrap_err(),
+            format!("Line 2: expected : and a label after the transition, not '{rest}'")
+        );
+    }
+    assert_eq!(
+        chart(":::c --> B").unwrap_err(),
+        "Line 2: ':::c --> B' is not a state diagram statement this reads"
+    );
+}

@@ -151,8 +151,7 @@ pub(super) struct BoxNode {
     pub(super) sections: Vec<Vec<String>>,
     /// Self-loop text drawn on the box's non-port side.
     pub(super) self_loop: Option<String>,
-    /// Rows drawn as they are under a rule below the sections, centred and never wrapped: the
-    /// drawing inside a composite state.
+    /// Rows drawn as they are in place of the box: a group's frame and what it holds.
     pub(super) body: Vec<String>,
 }
 
@@ -206,11 +205,6 @@ impl BoxNode {
             .iter()
             .map(|s| s.len() as i32 + 1)
             .sum::<i32>()
-            + if self.body.is_empty() {
-                0
-            } else {
-                self.body.len() as i32 + 1
-            }
     }
 
     /// Extra columns (vertical flow) or rows (horizontal flow) needed by a self-loop.

@@ -615,7 +615,7 @@ fn layout(diagram: &WrappedDiagram, gap: usize) -> Result<Frame> {
                 }
                 let (a, b) = between(from, to);
                 canvas.line((at(a + 1), y), (at(b - 1), y), arrow.stroke)?;
-                let (left, right) = if to > from {
+                let (left, right) = if from.min(to) == from {
                     (arrow.tail, arrow.head)
                 } else {
                     (arrow.head, arrow.tail)

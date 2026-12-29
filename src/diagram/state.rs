@@ -129,34 +129,36 @@ fn state_id(text: &str) -> Option<(&str, &str)> {
     } else {
         name(text)
     };
+    if end == 0 {
+        return None;
+    }
     let (id, rest) = text.split_at(end);
-    let rest = match rest.trim_start().strip_prefix(":::") {
-        Some(class) => &class[class.len() - class.trim_start().len()..],
-        None => return (end > 0).then(|| (id, rest.trim_start())),
+    let Some(rest) = rest.trim_start().strip_prefix(":::") else {
+        return Some((id, rest.trim_start()));
     };
+    let rest = rest.trim_start();
     let class = rest.find(|c: char| c.is_whitespace() || ":-{%".contains(c));
     let (class, rest) = rest.split_at(class.unwrap_or(rest.len()));
-    (end > 0 && !class.is_empty()).then(|| (id, rest.trim_start()))
+    (!class.is_empty()).then(|| (id, rest.trim_start()))
 }
 
 /// `statement` without a comment after it, and whether it had one. In a label or quotes the marks
 /// are text.
 fn uncommented(statement: &str) -> (&str, bool) {
-    let bytes = statement.as_bytes();
-    let (mut quoted, mut at) = (false, 0);
-    while let Some(&byte) = bytes.get(at) {
-        match byte {
-            b'"' => quoted = !quoted,
+    let (mut quoted, mut before) = (false, ' ');
+    let mut chars = statement.char_indices();
+    while let Some((at, c)) = chars.next() {
+        let rest = &statement[at..];
+        match c {
+            '"' => quoted = !quoted,
             _ if quoted => {}
-            b':' if bytes[at..].starts_with(b":::") => at += 2,
-            b':' => break,
-            b'%' if bytes[at..].starts_with(b"%%") => return (&statement[..at], true),
-            b'#' if at == 0 || bytes[at - 1].is_ascii_whitespace() => {
-                return (&statement[..at], true);
-            }
+            ':' if rest.starts_with(":::") => _ = chars.nth(1),
+            ':' => break,
+            '%' if rest.starts_with("%%") => return (&statement[..at], true),
+            '#' if before.is_whitespace() => return (&statement[..at], true),
             _ => {}
         }
-        at += 1;
+        before = c;
     }
     (statement, false)
 }

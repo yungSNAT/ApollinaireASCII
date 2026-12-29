@@ -127,8 +127,7 @@ struct Open {
 /// `text` after `word` in any letter case, unless `word` only starts a longer one.
 fn after<'a>(text: &'a str, word: &str) -> Option<&'a str> {
     let (start, rest) = text.split_at_checked(word.len())?;
-    let whole = !word.starts_with(|c: char| c.is_ascii_alphanumeric())
-        || !word.ends_with(|c: char| c.is_ascii_alphanumeric())
+    let whole = !word.ends_with(|c: char| c.is_ascii_alphanumeric())
         || !rest.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_');
     (whole && start.eq_ignore_ascii_case(word)).then(|| rest.trim_start())
 }

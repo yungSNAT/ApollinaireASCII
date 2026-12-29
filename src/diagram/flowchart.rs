@@ -1261,8 +1261,7 @@ fn text(c: &mut Cursor, closes: &[&str], open: usize) -> Result<Vec<String>> {
 /// The id `text` gives a link, as in `e1@-->`.
 fn link_id(text: &str) -> Option<&str> {
     let end = text.find(|c: char| c.is_whitespace() || "@\"[](){}|".contains(c))?;
-    let after = text[end..].strip_prefix('@')?;
-    (end > 0 && after.starts_with(|c| c != '{' && c != '"')).then(|| &text[..end])
+    (end > 0 && text[end..].starts_with('@')).then(|| &text[..end])
 }
 
 /// The mark at the end of a link, consumed.
@@ -1285,8 +1284,7 @@ fn tail(c: &mut Cursor) -> Option<EndMark> {
         b'x' => EndMark::Cross,
         _ => return None,
     };
-    let after = c.rest()[1..].starts_with(['-', '=', '.']);
-    (after || mark == EndMark::Arrow).then(|| {
+    c.rest()[1..].starts_with(['-', '=', '.']).then(|| {
         c.at += 1;
         mark
     })

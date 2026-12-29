@@ -313,7 +313,18 @@ fn a_node_keeps_its_text_whatever_its_metadata_names() {
 fn the_id_of_a_link_names_no_node() {
     assert!(flowchart("flowchart LR\ne1 --> X\nA e1@--> B\ne1@{ animate: true }").is_ok());
     assert_eq!(
+        flowchart("flowchart LR\nA @--> B").unwrap_err(),
+        "Line 2: expected a link such as --> at column 3"
+    );
+    assert_eq!(
         flowchart("flowchart LR\nA e1@--> B\nB --> e1").unwrap_err(),
         "Line 3: e1 is the id of a link; name the node another way"
     );
+}
+
+#[test]
+fn each_dash_lengthens_a_link() {
+    let widths = ["---", "----", "-----", "------"]
+        .map(|link| drawn(&format!("A {link} B")).lines().count());
+    assert!(widths.is_sorted_by(|a, b| a < b), "{widths:?}");
 }

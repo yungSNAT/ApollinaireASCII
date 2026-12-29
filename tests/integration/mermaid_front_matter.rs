@@ -634,3 +634,11 @@ fn front_matter_is_read_only_in_its_grammar() {
     );
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
+
+#[test]
+fn a_number_is_no_key() {
+    assert_eq!(
+        mermaid("---\n.5: a\n---\nflowchart LR\nA").unwrap_err(),
+        "Line 2: front matter is read only as block key: value lines"
+    );
+}

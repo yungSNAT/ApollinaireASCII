@@ -1032,7 +1032,7 @@ pub(super) fn split_breaks(number: usize, text: &str) -> Result<Vec<&str>> {
     };
     let maths: Vec<_> = text.match_indices("$$").map(|mark| mark.0).collect();
     let in_maths = |at| {
-        let before = maths.partition_point(|&mark| mark < at);
+        let before = maths.binary_search(&at).unwrap_or_else(|next| next);
         before % 2 == 1 && before < maths.len()
     };
     for (start, mark) in lower.match_indices(['<', '\\']) {

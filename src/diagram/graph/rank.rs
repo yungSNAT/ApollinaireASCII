@@ -246,11 +246,9 @@ fn preflight_bounds(check: &BoundsCheck<'_>) -> Result<()> {
         let (first, last) = (check.rank[upper] + 1, check.rank[lower]);
         line[first..last].iter_mut().for_each(|l| *l += 1);
         count[first..last].iter_mut().for_each(|c| *c += 1);
-        if !link.text.is_empty() {
-            let (size, along) = text_size(link, across);
-            line[first] += size - 1;
-            depth[first] = depth[first].max(along);
-        }
+        let (size, along) = text_size(link, across);
+        line[first] += (size - 1).max(0);
+        depth[first] = depth[first].max(along);
     }
     let gaps = check.ranks as i32 - if check.framed { 3 } else { 1 };
     let along: i32 = depth.iter().sum::<i32>() + gaps;
