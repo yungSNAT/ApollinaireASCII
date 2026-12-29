@@ -963,12 +963,8 @@ fn flowcharts_refuse_what_they_cannot_draw_with_its_line() {
             "Line 2: the shape at column 2 is not closed",
         ),
         (
-            "graph TD\nA[\"x\" y] --> B",
+            "graph TD\nA[\"x\" (y)] --> B",
             "Line 2: the shape at column 2 is not closed",
-        ),
-        (
-            "graph TD\nA[`x`]",
-            "Line 2: Markdown strings are not supported",
         ),
         (
             "graph TD\nA x--o B",
@@ -1358,7 +1354,7 @@ fn flowcharts_draw_loops_joined_names_and_links_that_only_place() {
     assert_eq!(drawn("graph TD\nA-.->B"), drawn("graph TD\nA --> B"));
     assert_eq!(
         flowchart("graph TD\nA. --> B").unwrap_err(),
-        "Line 2: expected a link such as --> at column 2"
+        "Line 2: Mermaid reads a . straight after a name as part of it; put a space before a link"
     );
     // A link that only places a node takes no port and no row, and may cross a frame.
     let place = drawn("graph TD\nA ~~~ B\nB ~~~ B");
@@ -1456,7 +1452,6 @@ fn flowchart_text_goes_on_over_lines_until_it_is_closed() {
         drawn("subgraph \"`one`\"\nA\nend"),
         drawn("subgraph one\nA\nend")
     );
-    let markdown = "a Markdown string is read only when each line starts with a letter or ( and holds no Markdown";
     let quotes = "Line 2: the shape at column 2 is not closed, or its text needs double quotes around all of it";
     let long = format!("A[\"{}\"]", "x\n".repeat(258));
     let blank = format!("A[\"x{}y\"]", "\n".repeat(1 << 20));
@@ -1474,7 +1469,6 @@ fn flowchart_text_goes_on_over_lines_until_it_is_closed() {
             "A[\"x]\nB[\"y\"]",
             "Line 2: the shape at column 2 is not closed",
         ),
-        ("A[\"x\"\n]", "Line 2: the shape at column 2 is not closed"),
         ("A[x\nB[y]", quotes),
         ("A[\n\"x\"]", quotes),
         (
@@ -1567,15 +1561,6 @@ fn flowchart_text_goes_on_over_lines_until_it_is_closed() {
             "{body}"
         );
     }
-    for text in [
-        "**x**", "_x_", "x_ y", "x _y", "# x", "- x", "1. x", "x  \ny", "x\n\ny", "x\n- y",
-        "www.x", "a://b", "",
-    ] {
-        let error = flowchart(&format!("graph TD\nA[\"`{text}`\"]")).unwrap_err();
-        assert_eq!(error, format!("Line 2: {markdown}"), "{text}");
-    }
-    let open = flowchart("graph TD\nA[\"`x\"]").unwrap_err();
-    assert_eq!(open, format!("Line 2: {markdown}"));
 }
 
 #[test]

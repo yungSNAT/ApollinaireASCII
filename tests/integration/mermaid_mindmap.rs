@@ -191,8 +191,8 @@ fn mindmap_refuses_what_it_cannot_draw_with_the_line() {
         ),
         ("mindmap\n  A[]", "Line 2: a node needs text"),
         (
-            "mindmap\n  Caf\u{42d}",
-            "Line 2: \u{42d} (U+042D) cannot be written in ASCII",
+            "mindmap\n  Caf\u{4e2d}",
+            "Line 2: \u{4e2d} (U+4E2D) cannot be written in ASCII",
         ),
         (
             "mindmap\n  A[#8734;]",

@@ -187,8 +187,8 @@ fn journey_refuses_what_it_cannot_draw_with_the_line() {
             "Line 2: a section name has no ':'",
         ),
         (
-            "journey\n  Caf\u{42d}: 5: Me",
-            "Line 2: \u{42d} (U+042D) cannot be written in ASCII",
+            "journey\n  Caf\u{4e2d}: 5: Me",
+            "Line 2: \u{4e2d} (U+4E2D) cannot be written in ASCII",
         ),
         (
             "journey\n  Tea #8734;: 5: Me",

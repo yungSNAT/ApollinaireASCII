@@ -129,8 +129,8 @@ fn subgraphs_refuse_what_they_cannot_draw_with_its_line() {
             "Line 2: the subgraph's title at column 10 is not closed",
         ),
         (
-            "subgraph \"`**one**`\"",
-            "Line 2: a Markdown string is read only when each line starts with a letter or ( and holds no Markdown",
+            "subgraph \"`one\"",
+            "Line 2: a Markdown string is text between 2 backticks",
         ),
         (
             "subgraph one [T",

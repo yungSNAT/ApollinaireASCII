@@ -43,6 +43,7 @@ mod ishikawa;
 mod journey;
 mod kanban;
 mod lane_syntax;
+mod latin;
 mod markdown;
 mod mindmap;
 mod packet;
@@ -339,76 +340,51 @@ pub(super) fn after_kind<'a>(line: &'a str, kind: &str) -> Option<&'a str> {
     })
 }
 
-/// `text` without the `*` and `_` that mark emphasis in Markdown, the backticks round code and
-/// the backslash before a mark that is no mark.
+/// `text` without the marks Mermaid 13 reads as Markdown: `*` and `_` round emphasis, the
+/// backticks round code and the backslash before a mark that is no mark.
 fn without_marks(text: &str) -> String {
-    let mut chars: Vec<Option<char>> = text.chars().map(Some).collect();
-    // The runs of `*` and of `_` that may open emphasis: where each starts and what is left of it.
-    let mut open: [Vec<(usize, usize)>; 2] = Default::default();
-    let mut read = 0;
-    for start in 0..chars.len() {
-        if start < read {
-            continue;
-        }
-        let Some(mark @ ('*' | '_' | '`' | '\\')) = chars[start] else {
-            continue;
-        };
-        if mark == '\\' {
-            let marked = chars.get(start + 1).copied().flatten();
-            if marked.is_some_and(|c| c.is_ascii_punctuation()) {
-                chars[start] = None;
+    let char_at = |at: usize| text[at..].chars().next();
+    let last = ["*", "_", "**", "__"].map(|mark| text.rfind(mark));
+    let mut plain = String::with_capacity(text.len());
+    // Whether italic and bold text is open, by either mark.
+    let mut open = [false; 2];
+    let mut at = 0;
+    while let Some(c) = char_at(at) {
+        let start = at;
+        at += c.len_utf8();
+        let after = char_at(at);
+        match (c, after) {
+            ('\\', Some(mark)) if mark.is_ascii_punctuation() => {
+                plain.push(mark);
+                at += 1;
             }
-            read = start + 2;
-            continue;
-        }
-        let same = chars[start..].iter().take_while(|&&c| c == Some(mark));
-        let mut left = same.count();
-        let end = start + left;
-        read = end;
-        let kind = match mark {
-            '*' => 0,
-            '_' => 1,
-            _ => {
-                let close = chars[end..].iter().position(|&c| c == Some('`'));
-                if let (1, Some(length)) = (left, close) {
-                    chars[start] = None;
-                    chars[end + length] = None;
-                    read = end + length;
+            ('`', _) if let Some(length @ 1..) = text[at..].find('`') => {
+                plain.push_str(&text[at..at + length]);
+                at += length + 1;
+            }
+            ('*' | '_', _) => {
+                let double = usize::from(after == Some(c));
+                let end = at + double;
+                let (before, after) = (text[..start].chars().next_back(), char_at(end));
+                let space = |c: Option<char>| c.is_none_or(char::is_whitespace);
+                let word =
+                    |c: Option<char>| c.is_some_and(|c| c.is_ascii_alphanumeric() || c == '_');
+                let marks = if open[double] {
+                    !space(before)
+                } else {
+                    !space(after) && last[2 * double + usize::from(c == '_')] > Some(end)
+                };
+                if marks && !(c == '_' && word(before) && word(after)) {
+                    open[double] ^= true;
+                    at = end;
+                } else {
+                    plain.push(c);
                 }
-                continue;
             }
-        };
-        // Whether white space, or that or punctuation, is beside the run. A mark taken out counts
-        // as punctuation.
-        let side = |beside: Option<&Option<char>>| match beside {
-            Some(Some(c)) => (c.is_whitespace(), !c.is_alphanumeric()),
-            Some(None) => (false, true),
-            None => (true, true),
-        };
-        let (before, after) = (side(chars[..start].last()), side(chars.get(end)));
-        let opens = !after.0 && (!after.1 || before.1) && (mark == '*' || before.1);
-        let closes = !before.0 && (!before.1 || after.1) && (mark == '*' || after.1);
-        while closes && let Some((opened, length)) = open[kind].pop() {
-            let used = left.min(length);
-            chars[opened + length - used..opened + length].fill(None);
-            chars[end - left..end - left + used].fill(None);
-            left -= used;
-            let other = &mut open[1 - kind];
-            let (Ok(after) | Err(after)) = other.binary_search_by_key(&opened, |run| run.0);
-            other.truncate(after);
-            if let rest @ 1.. = length - used {
-                open[kind].push((opened, rest));
-                break;
-            }
-            if left == 0 {
-                break;
-            }
-        }
-        if opens && left > 0 {
-            open[kind].push((end - left, left));
+            _ => plain.push(c),
         }
     }
-    chars.into_iter().flatten().collect()
+    plain
 }
 
 /// Trim a statement and strip any trailing `%%` comment outside quotes.

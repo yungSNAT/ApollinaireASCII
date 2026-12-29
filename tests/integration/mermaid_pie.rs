@@ -119,7 +119,7 @@ fn pie_draws_only_printable_ascii_and_refuses_other_bytes() {
         frame.unwrap_err(),
         "Line 1: #8734; is not an entity for a printable ASCII character"
     );
-    for source in ["pie\n\"\u{4e2d}\" : 1", "pie title Men\u{42e}\n\"A\" : 1"] {
+    for source in ["pie\n\"\u{4e2d}\" : 1", "pie title Men\u{4e2d}\n\"A\" : 1"] {
         let error = mermaid(source).unwrap_err();
         assert!(error.contains("cannot be written in ASCII"), "{error}");
     }

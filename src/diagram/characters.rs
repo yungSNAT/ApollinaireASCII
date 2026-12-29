@@ -8,7 +8,7 @@
 //! character is held as control characters, which no parser reads as syntax or as part of a name,
 //! and [`drawn`] writes its ASCII in the text to draw.
 
-use super::{front_lines, numbered_lines};
+use super::{front_lines, latin, numbered_lines};
 use crate::{Result, lettering::typed};
 use std::{borrow::Cow, cell::RefCell, collections::HashMap};
 
@@ -81,7 +81,7 @@ const MARKS: &[(&str, &str)] = &[
     ("¹", "1"),
     ("²", "2"),
     ("³", "3"),
-    ("µμ", "u"),
+    ("µ", "u"),
     ("Æ", "AE"),
     ("æ", "ae"),
     ("Œ", "OE"),
@@ -138,7 +138,7 @@ pub(super) fn hold(text: &mut String, c: char) -> bool {
         text.push(c);
     } else if !c.is_ascii() && c.is_whitespace() {
         text.push(' ');
-    } else if written(c).is_some() || picture(c) {
+    } else if written(c).is_some() || latin::is_spelt(c) || picture(c) {
         text.push(HELD);
         let digits = (0..DIGITS).rev().map(|at| c as u32 >> (4 * at) & 0xf);
         text.extend(digits.filter_map(|digit| char::from_u32(ZERO + digit)));
@@ -263,17 +263,24 @@ pub(super) fn plain(held: &str) -> Option<String> {
     let mut text = String::with_capacity(held.len());
     // Whether a picture was the last thing read, after a space or at the start.
     let mut gap = false;
-    for c in given(held) {
+    let greek_word = latin::has_greek_word(given(held).filter(|c| !accent(*c)));
+    let mut before = None;
+    let mut chars = given(held).peekable();
+    while let Some(c) = chars.next() {
         if c == ' ' && gap {
             // A picture goes with the space after it, or else the one before it.
         } else if c.is_ascii() {
             text.push(c);
+            gap = false;
+        } else if latin::is_spelt(c) {
+            latin::spell(&mut text, c, before, chars.peek().copied(), greek_word);
             gap = false;
         } else {
             let ascii = written(c).unwrap_or_default();
             text += ascii;
             gap = ascii.is_empty() && (text.is_empty() || text.ends_with(' '));
         }
+        before = Some(c);
     }
     if gap {
         text.truncate(text.trim_end().len());

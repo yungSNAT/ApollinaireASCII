@@ -21,7 +21,8 @@ fn markdown_marks_are_left_out_and_other_marks_kept() {
         ("a \\* b **c**`d`*e*", "a * b cde"),
         ("i* j_k_ l", "i* j_k_ l"),
         ("**a* b", "*a b"),
-        ("`` a ` b", "`` a ` b"),
+        ("`` a ` b", "` a  b"),
+        ("`` x", "`` x"),
         ("*a _b* c_", "a _b c_"),
         ("***x*** __y__", "x y"),
     ] {

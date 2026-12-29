@@ -336,8 +336,8 @@ fn a_character_with_no_ascii_form_is_refused_unless_nothing_draws_it() {
             "Line 2: \u{4e2d} (U+4E2D) cannot be written in ASCII",
         ),
         (
-            "pie\r\n\r\"\u{416}\" : 1",
-            "Line 3: \u{416} (U+0416) cannot be written in ASCII",
+            "pie\r\n\r\"\u{4e2d}\" : 1",
+            "Line 3: \u{4e2d} (U+4E2D) cannot be written in ASCII",
         ),
         // A control character in the text is not one of those the parsers are given.
         (
@@ -362,7 +362,7 @@ fn a_character_with_no_ascii_form_is_refused_unless_nothing_draws_it() {
     let plain = draw("graph TD\nA --> B");
     for source in [
         "graph TD\n%% \u{4e2d}\u{1f680}\nA --> B",
-        "```mermaid\ngraph TD\n  %%\u{416}\nA --> B\n```",
+        "```mermaid\ngraph TD\n  %%\u{4e2d}\nA --> B\n```",
         "---\nname: \u{4e2d}\n---\ngraph TD\nA --> B",
     ] {
         assert_eq!(draw(source), plain, "{source}");

@@ -7,27 +7,37 @@ use crate::mermaid_charts::draws;
 use apollinaire_ascii::diagram::mermaid;
 
 #[test]
-fn markdown_marks_pair_as_commonmark_pairs_them() {
+fn markdown_marks_pair_as_mermaid_pairs_them() {
     for (text, drawn) in [
         (r"\**x*", "*x"),
         (r"ab \*c*", "ab *c*"),
         (r"a\b \\*c*", r"a\b \c"),
         ("*a*b", "ab"),
         ("a*b*", "ab"),
-        ("*a *b*", "*a b"),
+        ("*a *b*", "a *b"),
         ("*a * b*", "a * b"),
-        ("_a_b", "_a_b"),
-        ("*a* _b c* d_", "a b c* d"),
-        ("**a* b*", "a b"),
-        ("**a* b**", "a b*"),
+        ("_a_b", "a_b"),
+        ("*a* _b c* d_", "a b c d_"),
+        ("**a* b*", "*a b*"),
+        ("**a* b**", "a* b"),
         ("*a **b***", "a b"),
-        ("_a *b* c_", "a b c"),
+        ("_a *b* c_", "a *b c_"),
         ("*a _b* c_", "a _b c_"),
         ("a `b * c` *d*", "a b * c d"),
         ("a `b *c*", "a `b c"),
-        ("*x `a*`", "*x a*"),
-        ("*a*b _c* d_", "ab c* d"),
-        ("``a `b` c", "``a b c"),
+        ("*x `a*`", "x a*"),
+        ("*a*b _c* d_", "ab c d_"),
+        ("``a `b` c", "`a b` c"),
+        ("***x** y*", "x y"),
+        ("**x**y** z", "xy** z"),
+        ("**a.**b", "a.b"),
+        ("*x * 2 * 3", "x * 2 * 3"),
+        ("__init__ a__b__c", "init a__b__c"),
+        ("p_q_ _r_", "p_q_ r"),
+        ("****", "****"),
+        ("a `` b `c`", "a ` b c`"),
+        ("(_x_)", "(x)"),
+        ("x\\ *y*", "x\\ y"),
     ] {
         let chart = mermaid(&format!("mindmap\n  a[\"`{text} .`\"]")).unwrap();
         assert_eq!(chart.text().trim_end(), format!("{drawn} ."), "{text}");

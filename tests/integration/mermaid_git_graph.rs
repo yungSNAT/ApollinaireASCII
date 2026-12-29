@@ -359,7 +359,7 @@ fn git_graph_refuses_what_mermaid_refuses_with_the_line() {
 fn git_graph_draws_only_printable_ascii_and_refuses_other_bytes() {
     for source in [
         "gitGraph\ncommit id: \"\u{4e2d}\"",
-        "gitGraph\nbranch \"f\u{42e}r\"",
+        "gitGraph\nbranch \"f\u{4e2d}r\"",
     ] {
         let error = mermaid(source).unwrap_err();
         assert!(error.contains("cannot be written in ASCII"), "{error}");

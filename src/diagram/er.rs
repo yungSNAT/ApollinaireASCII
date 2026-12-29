@@ -202,14 +202,15 @@ impl Reader {
                 }
                 continue;
             }
+            let mut stmt = stmt;
             if !self.started {
-                if stmt != "erDiagram" {
-                    return Err(format!(
-                        "Line {number}: an ER diagram starts with erDiagram"
-                    ));
-                }
+                // Mermaid reads a statement after it on its line, so `LR` there is an entity.
+                let rest = stmt.strip_prefix("erDiagram");
+                let rest = rest.filter(|rest| rest.is_empty() || rest.starts_with([' ', '\t']));
+                let rest = rest
+                    .ok_or_else(|| format!("Line {number}: an ER diagram starts with erDiagram"))?;
                 self.started = true;
-                continue;
+                stmt = rest.trim_start();
             }
             let Some(stmt) = self
                 .accessibility

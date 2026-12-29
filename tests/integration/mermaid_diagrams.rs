@@ -458,6 +458,24 @@ erDiagram
     let lr = er_diagram("erDiagram\n  direction LR\n  A ||--|| B : links\n").unwrap();
     assert_ascii(&lr);
     assert!(lr.text().contains("||--|| links"), "{}", lr.text());
+    // Mermaid reads a statement after the first word, so a direction there is an entity.
+    for (one_line, lines) in [
+        ("erDiagram A ||--o{ B : has", "erDiagram\nA ||--o{ B : has"),
+        (
+            "erDiagram\tLR\nA ||--|| B : x",
+            "erDiagram\nLR\nA ||--|| B : x",
+        ),
+        ("erDiagram A {\nint id\n}", "erDiagram\nA {\nint id\n}"),
+        ("erDiagram accTitle: T\nA", "erDiagram\naccTitle: T\nA"),
+    ] {
+        assert_eq!(er_diagram(one_line), er_diagram(lines), "{one_line}");
+    }
+    assert!(
+        er_diagram("erDiagram LR")
+            .unwrap()
+            .text()
+            .contains("| LR |")
+    );
 }
 
 #[test]
@@ -469,6 +487,10 @@ fn er_diagram_refuses_invalid_syntax_and_limits() {
             "Line 1: an ER diagram starts with erDiagram",
         ),
         ("erDiagram", "An ER diagram needs at least one entity"),
+        (
+            "erDiagramLR\nA",
+            "Line 1: an ER diagram starts with erDiagram",
+        ),
         (
             "erDiagram\n  USER {\n    int id",
             "The entity block opened on line 2 is not closed",
