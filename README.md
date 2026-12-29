@@ -9,13 +9,36 @@
 
 <div align="center">
 
-[![Checks and browser](https://github.com/yungSNAT/ApollinaireASCII/actions/workflows/checks.yml/badge.svg?branch=master)](https://github.com/yungSNAT/ApollinaireASCII/actions/workflows/checks.yml) [![Codecov](https://codecov.io/gh/yungSNAT/ApollinaireASCII/graph/badge.svg)](https://codecov.io/gh/yungSNAT/ApollinaireASCII) [![Mutation score (ANSI decoding)](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FyungSNAT%2FApollinaireASCII%2Fmaster%2F.github%2Fmutation-score%2Fbadge.json)](.github/mutation-score/report.md) [![SonarCloud](https://sonarcloud.io/api/project_badges/measure?project=EquityBot_ApollinairesASCII&metric=alert_status)](https://sonarcloud.io/summary/new_code?id=EquityBot_ApollinairesASCII) [![Codacy code quality](https://app.codacy.com/project/badge/Grade/19438d30d3db4cb495f8ab71149625d4)](https://app.codacy.com/gh/yungSNAT/ApollinaireASCII/dashboard) [![CodeQL](https://github.com/yungSNAT/ApollinaireASCII/actions/workflows/codeql.yml/badge.svg?branch=master)](https://github.com/yungSNAT/ApollinaireASCII/actions/workflows/codeql.yml) [![OSV-Scanner](https://github.com/yungSNAT/ApollinaireASCII/actions/workflows/osv-scanner.yml/badge.svg?branch=master)](https://github.com/yungSNAT/ApollinaireASCII/actions/workflows/osv-scanner.yml)<br>
-[![OpenSSF Scorecard](https://raw.githubusercontent.com/ryanduguid/.github/badges/yungSNAT/ApollinaireASCII.svg)](https://scorecard.dev/viewer/?uri=github.com/yungSNAT/ApollinaireASCII) [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/18335/badge)](https://www.bestpractices.dev/projects/18335) [![dependency status](https://deps.rs/repo/github/yungSNAT/ApollinaireASCII/status.svg)](https://deps.rs/repo/github/yungSNAT/ApollinaireASCII) [![SLSA build provenance](.github/assets/badges/slsa.svg)](https://github.com/yungSNAT/ApollinaireASCII/attestations) [![VirusTotal](.github/assets/badges/virustotal.svg)](https://github.com/yungSNAT/ApollinaireASCII/releases/latest) [![release](https://badgen.net/github/release/yungSNAT/ApollinaireASCII/stable?label=release&color=66023C&labelColor=000000)](https://github.com/yungSNAT/ApollinaireASCII/releases/latest) [![crates.io](https://badgen.net/crates/v/apollinaire-ascii?label=crates.io&color=66023C&labelColor=000000)](https://crates.io/crates/apollinaire-ascii) [![docs.rs](https://docs.rs/apollinaire-ascii/badge.svg)](https://docs.rs/apollinaire-ascii) [![rust: 1.99+](.github/assets/badges/rust.svg)](https://www.rust-lang.org/) [![Licence: MIT](.github/assets/badges/licence.svg)](LICENSE.md) [![Editor: in browser](.github/assets/badges/editor.svg)](https://yungsnat.github.io/ApollinaireASCII/)
+[![Checks and browser](https://github.com/yungSNAT/ApollinaireASCII/actions/workflows/checks.yml/badge.svg?branch=master)](https://github.com/yungSNAT/ApollinaireASCII/actions/workflows/checks.yml)
+[![Codecov](https://codecov.io/gh/yungSNAT/ApollinaireASCII/graph/badge.svg)](https://codecov.io/gh/yungSNAT/ApollinaireASCII)
+[![Mutation score (ANSI decoding)](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FyungSNAT%2FApollinaireASCII%2Fmaster%2F.github%2Fmutation-score%2Fbadge.json)](.github/mutation-score/report.md)
+[![SonarCloud](https://sonarcloud.io/api/project_badges/measure?project=EquityBot_ApollinairesASCII&metric=alert_status)](https://sonarcloud.io/summary/new_code?id=EquityBot_ApollinairesASCII)
+[![Codacy code quality](https://app.codacy.com/project/badge/Grade/19438d30d3db4cb495f8ab71149625d4)](https://app.codacy.com/gh/yungSNAT/ApollinaireASCII/dashboard)<br>
+[![SLSA build provenance](.github/assets/badges/slsa.svg)](https://github.com/yungSNAT/ApollinaireASCII/attestations)
+[![OpenSSF Scorecard](https://raw.githubusercontent.com/ryanduguid/.github/badges/yungSNAT/ApollinaireASCII.svg)](https://scorecard.dev/viewer/?uri=github.com/yungSNAT/ApollinaireASCII)
+[![OpenSSF Best Practices](https://www.bestpractices.dev/projects/18335/badge)](https://www.bestpractices.dev/projects/18335)
+[![CodeQL](https://github.com/yungSNAT/ApollinaireASCII/actions/workflows/codeql.yml/badge.svg?branch=master)](https://github.com/yungSNAT/ApollinaireASCII/actions/workflows/codeql.yml)
+[![OSV-Scanner](https://github.com/yungSNAT/ApollinaireASCII/actions/workflows/osv-scanner.yml/badge.svg?branch=master)](https://github.com/yungSNAT/ApollinaireASCII/actions/workflows/osv-scanner.yml)
+[![VirusTotal](.github/assets/badges/virustotal.svg)](https://github.com/yungSNAT/ApollinaireASCII/releases/latest)
+[![dependency status](https://deps.rs/repo/github/yungSNAT/ApollinaireASCII/status.svg)](https://deps.rs/repo/github/yungSNAT/ApollinaireASCII)<br>
+[![release](https://badgen.net/github/release/yungSNAT/ApollinaireASCII/stable?label=release&color=66023C&labelColor=000000)](https://github.com/yungSNAT/ApollinaireASCII/releases/latest)
+[![crates.io](https://badgen.net/crates/v/apollinaire-ascii?label=crates.io&color=66023C&labelColor=000000)](https://crates.io/crates/apollinaire-ascii)
+[![docs.rs](https://docs.rs/apollinaire-ascii/badge.svg)](https://docs.rs/apollinaire-ascii)
+[![rust: 1.99+](.github/assets/badges/rust.svg)](https://www.rust-lang.org/)
+[![Editor: in browser](.github/assets/badges/editor.svg)](https://yungsnat.github.io/ApollinaireASCII/)
+[![Licence: MIT](.github/assets/badges/licence.svg)](LICENSE.md)
 [![Listed on Rustyard](https://rustyard.store/badge.svg)](https://rustyard.store/apps/apollinaire-ascii/)
 
-[What it does](#what-it-does) · [Install](#install-and-run-the-cli) · [Use the library](#use-the-library) · [Neovim and Emacs](#use-it-in-neovim-or-emacs) · [Browser editor](#build-the-browser-editor) · [Alternatives](#when-to-choose-something-else) · [Development](#development) · [Credits](#credits) · [Licence](#licence)
+[What it does](#what-it-does) · [Install](#install-and-run-the-cli) · [Use the library](#use-the-library) · [Neovim and Emacs](#use-it-in-neovim-or-emacs) · [Browser editor](#build-the-browser-editor) · [Alternatives](#when-to-choose-something-else) · [FAQ](#frequently-asked-questions) · [Development](#development) · [Credits](#credits) · [Licence](#licence)
 
 </div>
+
+ApollinaireASCII is a free ASCII art generator for developers and anyone who works in plain text. It turns images, video, words and Mermaid diagrams into real, selectable ASCII characters, as a command-line tool, a Rust library and a [browser editor](https://yungsnat.github.io/ApollinaireASCII/) that needs no install.
+
+- It pastes anywhere plain text goes, because every frame uses only printable ASCII, bytes 32 through 126.
+- It covers several jobs: 161 original pieces, 24 FIGlet and TOIlet fonts, animated scenes, tables, trees and 34 Mermaid diagram types.
+- It is private by default. The browser editor processes your files in the browser and has no upload endpoint, account or analytics.
+- It is ready to run, with signed builds for Windows, macOS and Linux on x86-64 and ARM64, under the MIT licence.
 
 ![A ghost drawn in # and : characters floats up and down](docs/media/ghost.gif)
 
@@ -23,11 +46,9 @@
 
 <sub>Previews of `apollinaire animate ghost` and `apollinaire animate leak --text "ASCII" --height 22 --frames 48 --fps 12`. The tools themselves output text, never images.</sub>
 
-ApollinaireASCII creates static art, block letters and animated scenes made of real, selectable ASCII characters. The `apollinaire-ascii` Rust library and CLI share their rendering and validation code with the browser editor.
-
 [Open the browser editor](https://yungsnat.github.io/ApollinaireASCII/) · [Effect showroom](https://yungsnat.github.io/ApollinaireASCII/showroom/) · [CLI guide](docs/CLI.md) · [Library example](examples/library.rs) · [API docs](https://docs.rs/apollinaire-ascii) · [crates.io](https://crates.io/crates/apollinaire-ascii) · [Research and provenance](docs/RESEARCH.md)
 
-Every frame contains bytes 32 through 126. Line feeds separate rows when saved as text. The browser displays artwork in a `<pre>` using `textContent`. There are no image, SVG, canvas, Braille or Unicode block artwork outputs. Image and video files and the browser camera are accepted as conversion inputs.
+Line feeds separate rows when saved as text. The browser displays artwork in a `<pre>` using `textContent`. There are no image, SVG, canvas, Braille or Unicode block artwork outputs. Image and video files and the browser camera are accepted as conversion inputs.
 
 ## What it does
 
@@ -255,7 +276,7 @@ On 12 December 2026, `apollinaire` v0.6.0 was benchmarked head to head on Linux 
 
 ## When to choose something else
 
-ApollinaireASCII keeps every output to printable ASCII and shares one Rust core between the CLI, library and browser editor. Choose a comparable tool instead if you need:
+ApollinaireASCII suits you when the result has to stay plain text (README files, code comments, commit messages, terminals and chat) and you want art, lettering, diagrams and image conversion from one tool. The CLI, library and browser editor share one Rust core. Choose a comparable tool instead if you need:
 
 - Colour, ANSI, Unicode or CP437 output: a comparable terminal-graphics library or colour ASCII editor.
 - Banner lettering alone: a standalone FIGlet renderer (whose font format ApollinaireASCII reads).
@@ -265,6 +286,24 @@ ApollinaireASCII keeps every output to printable ASCII and shares one Rust core 
 - Video playback in a terminal through FFmpeg: a comparable terminal media player.
 - Colour and image or video export in a browser editor: a comparable browser ASCII editor with colour and media export.
 - Ready-made animated pieces to drop into a page: a comparable hosted snippet catalogue or package.
+
+## Frequently asked questions
+
+### How do I convert an image to ASCII art?
+
+Run `apollinaire image photo.png --width 72`, or open the image in the [browser editor](https://yungsnat.github.io/ApollinaireASCII/). PNG, JPEG, GIF, WebP, BMP and PNM files work, and animated GIFs keep their timing.
+
+### Can I make ASCII art without installing anything?
+
+Yes. The browser editor runs in your browser and processes files there, with no account and no upload endpoint.
+
+### Which Mermaid diagrams can it draw as ASCII?
+
+It draws 34 Mermaid diagram types with `apollinaire diagram`. Add `--markdown` to replace the fenced diagrams in a Markdown file's output.
+
+### Is it free for commercial use?
+
+Yes, the code is under the [MIT licence](LICENSE.md). [Licence](#licence) covers the third-party fonts and code it includes.
 
 ## Development
 
