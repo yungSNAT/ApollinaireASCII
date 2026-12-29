@@ -413,22 +413,16 @@ impl Parser {
                 return Ok(());
             }
             let last = std::mem::take(&mut self.last);
-            match c.peek() {
-                Some(b';') => {
-                    c.at += 1;
-                    if c.dropped.contains(&(c.at - 1))
-                        && !c
-                            .rest()
-                            .trim_matches(|ch: char| ch.is_whitespace() || ch == ';')
-                            .is_empty()
-                    {
-                        return Err(c.error(
-                            "Mermaid's style or classDef rewrite drops this ;, joining the statements either side; put the next statement on its own line",
-                        ));
-                    }
-                    continue;
+            if c.eat(";") {
+                let left = c
+                    .rest()
+                    .trim_matches(|b: char| b.is_whitespace() || b == ';');
+                if c.dropped.contains(&(c.at - 1)) && !left.is_empty() {
+                    return Err(c.error(
+                        "Mermaid's style or classDef rewrite drops this ;, joining the statements either side; put the next statement on its own line",
+                    ));
                 }
-                _ => {}
+                continue;
             }
             let word = c.name();
             let after = c.line.as_bytes().get(c.at + word.len());
