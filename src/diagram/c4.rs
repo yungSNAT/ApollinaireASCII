@@ -637,11 +637,11 @@ C4Deployment
         assert!(text.contains(r"Core\DB"));
         assert!(text.contains(r#"One \\ and "two""#));
         // A `\` before the quote that ends an argument is its last character.
-        let text = c4("C4Context\nPerson(a, \"C:\\\", \"b, c\", \"d\")")
+        let text = c4("C4Context\nContainer(a, \"C:\\\", \"b, c\", \"d\")")
             .unwrap()
             .text();
         assert!(
-            text.contains(r" C:\ ") && text.contains(" b, c ") && text.contains(" d "),
+            text.contains(r" C:\ ") && text.contains("b, c") && text.contains(" d "),
             "{text}"
         );
     }

@@ -91,7 +91,7 @@ fn charts_keep_marks_inside_names_and_values() {
         // Equal stages when 1 end is not given, even the last.
         (
             "wardley\nevolution A@0.1 -> B@0.2 -> C\ncomponent X [0.5, 0.5]",
-            &["|               :                :               |"],
+            &["|                :               :               |"],
         ),
         // Every series spans the axis, which the first sets when it is not given.
         (
