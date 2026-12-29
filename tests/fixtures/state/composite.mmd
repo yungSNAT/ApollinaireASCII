@@ -1,0 +1,15 @@
+stateDiagram-v2
+    [*] --> First
+    state First {
+        [*] --> second : go
+        second --> [*]
+        state "Inner work" as Inner {
+            direction LR
+            A --> B
+        }
+        second --> Inner
+    }
+    First : Titled by this
+    First --> First : again
+    First --> Third
+    A --> Third : across

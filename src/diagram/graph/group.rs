@@ -207,7 +207,7 @@ impl Nest<'_> {
             }
             boxes.push(BoxNode {
                 sections: Vec::new(),
-                self_loop: None,
+                self_loop: self.graph.nodes[node].self_loop.clone(),
                 body: drawn.frame.text().lines().map(str::to_owned).collect(),
             });
         }

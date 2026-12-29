@@ -1,0 +1,13 @@
+erDiagram
+    direction LR
+    "Order Line" ||--o{ p : "placed by"
+    p[Person]:::hot {
+        string name PK, FK "its name"
+        int[] ages
+    }
+    ORDER one to many "Order Line" : holds
+    ORDER only one optionally to zero or more INVOICE : ""
+    INVOICE many(0) optionally to 1 ORDER : for
+    classDef hot fill:#f00
+    class ORDER,INVOICE hot
+    style p fill:#0f0

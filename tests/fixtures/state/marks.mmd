@@ -1,0 +1,12 @@
+stateDiagram
+    state check <<choice>>
+    state split <<FORK>>
+    state merge [[join]]
+    [*] --> check:::hot
+    check --> split : if n >= 0
+    check --> Low:::hot : if n < 0
+    split --> S2
+    split --> S3
+    S2 --> merge
+    S3 --> merge
+    merge --> [*]

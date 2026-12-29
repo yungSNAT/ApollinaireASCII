@@ -1,101 +1,85 @@
 // Copyright 2026 Ryan Duguid
 // SPDX-License-Identifier: MIT
 
-//! Composite states (`state Name { ... }`), drawn as Mermaid lays out a composite with no
-//! transition across its border: its states laid out on their own, top to bottom unless its
-//! own `direction` says otherwise, inside a frame titled with its name.
+//! Composite states (`state Name { ... }`), drawn as Mermaid draws them: a frame titled with the
+//! composite's name or description round the states it names last.
 
+use crate::mermaid_support;
 use apollinaire_ascii::diagram::{mermaid, mermaid_with_max_width, state_diagram};
-
-/// Checks that `inner`'s rows sit, centred, under a ruled-off title in a box in `outer`, and returns
-/// the box's top and bottom rows and its left and right columns.
-fn framed(outer: &str, title: &str, inner: &str) -> (usize, usize, usize, usize) {
-    let rows: Vec<&str> = outer.lines().collect();
-    let body: Vec<&str> = inner.lines().collect();
-    let width = body[0].len();
-    let inside = title.len().max(width) + 2;
-    let rule = format!("+{}+", "-".repeat(inside));
-    for (r, row) in rows.iter().enumerate().skip(3) {
-        for (c, _) in row.match_indices(body[0]) {
-            let Some(left) = c.checked_sub(1 + (inside - width) / 2) else {
-                continue;
-            };
-            let right = left + inside + 1;
-            let cut = |i: usize| rows.get(i).and_then(|row| row.get(left..=right));
-            let held = body
-                .iter()
-                .enumerate()
-                .all(|(i, line)| cut(r + i) == Some(format!("|{line:^inside$}|").as_str()));
-            if held
-                && cut(r - 3) == Some(rule.as_str())
-                && cut(r - 2) == Some(format!("|{title:^inside$}|").as_str())
-                && cut(r - 1) == Some(rule.as_str())
-                // A transition leaving the box marks its port on the bottom edge with `+`.
-                && cut(r + body.len()).map(|edge| edge.replace('+', "-"))
-                    == Some("-".repeat(inside + 2))
-            {
-                return (r - 3, r + body.len(), left, right);
-            }
-        }
-    }
-    panic!("no box titled {title:?} holding\n{inner}\nin\n{outer}");
-}
 
 fn drawn(source: &str) -> String {
     state_diagram(source).unwrap().text()
 }
 
 #[test]
-fn a_composite_state_holds_its_own_states_and_start_and_end_inside_a_titled_box() {
-    let outer = drawn(
-        "stateDiagram-v2\n  [*] --> First\n  state First {\n    [*] --> second\n    second --> [*]\n  }\n  First --> [*]\n",
-    );
-    let inner = drawn("stateDiagram-v2\n[*] --> second\nsecond --> [*]");
-    let (top, bottom, left, right) = framed(&outer, "First", &inner);
-    // `[*]` is local to the composite: 2 start and end states inside and 2 outside.
-    assert_eq!(outer.matches("| (*) |").count(), 4, "{outer}");
-    // The transitions into and out of the composite meet its box.
-    let rows: Vec<&str> = outer.lines().collect();
-    assert!(rows[top - 1][left..=right].contains('v'), "{outer}");
-    assert!(rows[bottom + 1][left..=right].contains('v'), "{outer}");
+fn golden_states() {
+    mermaid_support::golden("state", 5, None);
 }
 
 #[test]
-fn a_title_wider_than_the_states_centres_them_and_a_quoted_name_titles_the_box() {
-    let outer = drawn(
-        "stateDiagram-v2\n  state \"Waiting for the payment provider\" as Pay {\n    A --> B\n  }\n  Pay --> Done\n",
-    );
-    framed(
-        &outer,
-        "Waiting for the payment provider",
-        &drawn("stateDiagram-v2\nA --> B"),
-    );
-}
-
-#[test]
-fn a_composite_flows_top_to_bottom_unless_its_own_direction_says_otherwise() {
-    // Mermaid gives a composite state its own direction, top to bottom by default, whatever
-    // the diagram's direction.
-    let outer =
-        drawn("stateDiagram-v2\n  direction LR\n  state C {\n    A --> B\n  }\n  X --> C\n");
-    framed(&outer, "C", &drawn("stateDiagram-v2\nA --> B"));
-    let outer =
-        drawn("stateDiagram-v2\n  state C {\n    direction LR\n    A --> B\n  }\n  C --> Y\n");
-    framed(
-        &outer,
-        "C",
-        &drawn("stateDiagram-v2\ndirection LR\nA --> B"),
-    );
-}
-
-#[test]
-fn composite_states_nest() {
-    let outer = drawn(
-        "stateDiagram-v2\n  state Outer {\n    [*] --> Inner\n    state Inner {\n      A --> B\n    }\n    Inner --> Done\n  }\n",
-    );
-    let middle = drawn("stateDiagram-v2\n[*] --> Inner\nstate Inner {\nA --> B\n}\nInner --> Done");
-    framed(&outer, "Outer", &middle);
-    framed(&outer, "Inner", &drawn("stateDiagram-v2\nA --> B"));
+fn composites_hold_the_states_mermaid_puts_in_them() {
+    for (written, plain) in [
+        // The last composite to name a state keeps it.
+        (
+            "state C {\nA --> B\n}\nstate D {\nA --> E\n}",
+            "state D {\nA\nE\n}\nstate C {\nB\n}\nA --> B\nA --> E",
+        ),
+        // The top level takes no state out of a composite.
+        (
+            "state C {\nA --> B\n}\nA --> D",
+            "D\nstate C {\nA --> B\n}\nA --> D",
+        ),
+        // A composite is not inside itself, however deep its name comes up.
+        (
+            "state C {\nstate D {\nC --> A\n}\n}",
+            "state C {\nstate D {\nA\n}\n}\nC --> A",
+        ),
+        // A composite written twice is one, and its brace may be on the next line.
+        ("state C {\nA\n}\nstate C\n{\nB\n}", "state C {\nA\nB\n}"),
+        // Braces may share a line with what they hold.
+        (
+            "state C { state D { A --> B } }",
+            "state C {\nstate D {\nA --> B\n}\n}",
+        ),
+        ("state C { A --> B : x }\n}", "state C {\nA --> B : x }\n}"),
+        // A description of a composite is its title.
+        ("state C {\nA\n}\nC : busy", "state \"busy\" as C {\nA\n}"),
+        ("C : a{b\nstate C {\nA\n}", "state \"a{b\" as C {\nA\n}"),
+        // With nothing inside, it is a box.
+        ("state C {\n}", "C"),
+        ("state C {}", "C"),
+        // A region with nothing in it draws nothing, and the direction before the first `--` is
+        // the first region's.
+        (
+            "state C {\ndirection LR\nA --> B\n--\n}",
+            "state C {\ndirection LR\nA --> B\n}",
+        ),
+        // `:::`, comments and the rest that draws nothing.
+        (
+            "state C:::hot {\nA:::hot --> B:::hot : go\n}",
+            "state C {\nA --> B : go\n}",
+        ),
+        ("A --> B %% x\n# y\nC # z; D", "A --> B\nC"),
+        ("state \"a # b %% c\" as A", "state \"a # b %% c\" as A #"),
+        ("A : b # c %% d", "A : b # c %% d"),
+        (
+            "HIDE empty description\nscale 3 width\nClick A x\nA --> B",
+            "A --> B",
+        ),
+        // Only a new state is a choice, fork or join.
+        ("A --> B\nstate A <<fork>>", "A --> B"),
+        (
+            "state \"Long name\" as A : more",
+            "state \"Long name\" as A\nA : more",
+        ),
+        // Text breaks at a tag and at a written \\n.
+        ("A --> B : one<br/>two", "A --> B : one\\ntwo"),
+        ("A : one<br>two", "A : one\nA : two"),
+        ("A --> A : one\\ntwo", "A --> A : one two"),
+    ] {
+        let chart = |body: &str| drawn(&format!("stateDiagram-v2\n{body}"));
+        assert_eq!(chart(written), chart(plain), "{written}");
+    }
 }
 
 #[test]
@@ -193,62 +177,39 @@ fn a_state_named_as_a_star_id_the_diagram_does_not_hold_is_a_state() {
 
 #[test]
 fn max_width_fits_a_composite_inside_its_border() {
-    let body = "direction LR\nAlpha --> Bravo\nBravo --> Charlie\nCharlie --> Delta\n";
-    let source = format!("stateDiagram-v2\nstate C {{\n{body}}}\n[*] --> C\n");
+    let state = "state \"aaaa bbbb cccc dddd eeee ffff gggg hhhh iiii jjjj\" as A";
+    let source = format!("stateDiagram-v2\nstate O {{\nstate I {{\n{state}\n}}\n}}");
     assert!(drawn(&source).lines().next().unwrap().len() > 40);
     let fitted = mermaid_with_max_width(&source, 40).unwrap().text();
     assert!(fitted.lines().all(|row| row.len() <= 40), "{fitted}");
-    let inner = mermaid_with_max_width(&format!("stateDiagram-v2\n{body}"), 36)
-        .unwrap()
-        .text();
-    framed(&fitted, "C", &inner);
     assert_eq!(
         mermaid_with_max_width("stateDiagram-v2\nstate C {\nA --> B\n}\n", 8).unwrap_err(),
-        "Line 2: composite state C cannot fit within 8 columns"
+        "The state diagram cannot fit within 8 columns"
     );
 }
 
 #[test]
-fn max_width_leaves_each_composite_the_width_inside_its_parents_borders() {
-    // At 40 columns, I (2 deep) gets 32 and O (1 deep) 36: each border takes 4.
-    let state = "state \"aaaa bbbb cccc dddd eeee ffff gggg hhhh iiii jjjj\" as A";
-    let fitted = mermaid_with_max_width(
-        &format!("stateDiagram-v2\nstate O {{\nstate I {{\n{state}\n}}\n}}"),
-        40,
-    )
-    .unwrap()
-    .text();
-    assert!(fitted.lines().all(|row| row.len() <= 40), "{fitted}");
-    let fit = |source: String, width| mermaid_with_max_width(&source, width).unwrap().text();
-    framed(&fitted, "I", &fit(format!("stateDiagram-v2\n{state}"), 32));
-    framed(
-        &fitted,
-        "O",
-        &fit(format!("stateDiagram-v2\nstate I {{\n{state}\n}}"), 36),
-    );
-}
-
-#[test]
-fn composite_states_nest_at_most_11_deep_as_mermaid_lays_them_out_on_their_own() {
-    let nested = |depth: usize| {
+fn composite_states_nest_at_most_11_deep() {
+    let nested = |depth: usize, inside: &str| {
         let open: String = (1..=depth).map(|i| format!("state S{i} {{\n")).collect();
-        format!(
-            "stateDiagram-v2\n{open}direction LR\nA --> B\n{}",
-            "}\n".repeat(depth)
-        )
+        format!("stateDiagram-v2\n{open}{inside}\n{}", "}\n".repeat(depth))
     };
-    state_diagram(&nested(11)).unwrap();
-    assert_eq!(
-        state_diagram(&nested(12)).unwrap_err(),
-        "Line 13: composite states nest at most 11 deep"
-    );
-    // A composite past the canvas limit is refused with its own line.
-    let chain: String = (0..100).map(|i| format!("S{i} --> S{}\n", i + 1)).collect();
-    let refusal = state_diagram(&format!("stateDiagram-v2\nstate C {{\n{chain}}}")).unwrap_err();
-    assert!(
-        refusal.starts_with("Line 2: composite state C: "),
-        "{refusal}"
-    );
+    let body = "direction LR\nA --> B";
+    let deep = "composite states and their regions nest at most 11 deep";
+    state_diagram(&nested(11, body)).unwrap();
+    state_diagram(&nested(10, "A\n--\nB")).unwrap();
+    for (source, line) in [
+        (nested(12, body), 13),
+        (nested(11, "A\n--\nB"), 14),
+        // Moving a composite takes those inside it deeper.
+        (format!("{}state T {{\nS1\n}}", nested(11, body)), 12),
+    ] {
+        assert_eq!(
+            state_diagram(&source).unwrap_err(),
+            format!("Line {line}: {deep}"),
+            "{source}"
+        );
+    }
 }
 
 #[test]
@@ -282,74 +243,60 @@ fn start_and_end_are_apart_from_states_named_like_them() {
 
 #[test]
 fn composite_states_refuse_what_they_cannot_draw_as_mermaid_does() {
-    const CROSSING: &str = "naming a state across a composite state's border is not supported";
     for (source, expected) in [
         (
-            "stateDiagram-v2\n  state C {\n    A --> B\n  }\n  A --> D",
-            format!("Line 5: A belongs to composite state C, not the top level; {CROSSING}"),
+            "--",
+            "Line 2: '--' is not a state diagram statement this reads",
+        ),
+        ("A\n}", "Line 3: } closes no composite state"),
+        ("state C {\nA\n} }", "Line 4: } closes no composite state"),
+        (
+            "state C {\nA\n}\nC : busy\nC : again",
+            "Line 2: composite state C has more than 1 description",
         ),
         (
-            "stateDiagram-v2\n  state C {\n    A --> B\n  }\n  A : note",
-            format!("Line 5: A belongs to composite state C, not the top level; {CROSSING}"),
+            "state \"X\" as C {\nA\n}\nC : busy",
+            "Line 2: composite state C has more than 1 description",
         ),
         (
-            "stateDiagram-v2\n  state C {\n    __end__ --> B\n  }\n  A --> __end__",
-            format!("Line 5: __end__ belongs to composite state C, not the top level; {CROSSING}"),
+            "state C {\nstate D {\nA",
+            "Line 3: composite state D has no closing }",
         ),
         (
-            "stateDiagram-v2\n  state C { A --> B }",
-            "Line 2: a composite state opens with 'state Name {' and closes with '}' on a later line".into(),
+            "A --> B x",
+            "Line 2: expected : and a label after the transition, not 'x'",
         ),
         (
-            "stateDiagram-v2\n  A --> B\n  state C {\n    A --> D\n  }",
-            format!("Line 4: A belongs to the top level, not composite state C; {CROSSING}"),
+            "A --> : x",
+            "Line 2: a state is named with letters, digits and _./()+=',?!@$|, or [*], not ': x'",
         ),
         (
-            "stateDiagram-v2\n  state C {\n    state D {\n      A\n    }\n    A --> B\n  }",
-            format!("Line 6: A belongs to composite state D, not composite state C; {CROSSING}"),
+            "[*] : x",
+            "Line 2: '[*] : x' is not a state diagram statement this reads",
         ),
         (
-            "stateDiagram-v2\n  state C {\n    C --> A\n  }",
-            format!("Line 3: C belongs to the top level, not composite state C; {CROSSING}"),
+            "A::: --> B",
+            "Line 2: 'A::: --> B' is not a state diagram statement this reads",
         ),
         (
-            "stateDiagram-v2\n  state C {\n    A --> B\n    --\n    D --> E\n  }",
-            "Line 4: concurrent regions (--) in a composite state are not supported".into(),
+            "scale 3 height",
+            "Line 2: 'scale 3 height' is not a state diagram statement this reads",
         ),
         (
-            "stateDiagram-v2\n  A\n  }",
-            "Line 3: } closes no composite state".into(),
+            "state \"q\" as X <<choice>>",
+            "Line 2: a state is named with letters, digits and _./()+=',?!@$|, not 'X <<choice>>'",
         ),
         (
-            "stateDiagram-v2\n  state C {\n  }",
-            "Line 2: composite state C has no states".into(),
+            "state X <<choice>> {\nA\n}",
+            "Line 2: a state is named with letters, digits and _./()+=',?!@$|, not 'X <<choice>>'",
         ),
         (
-            "stateDiagram-v2\n  state C {\n    A\n  }\n  state C {\n    B\n  }",
-            "Line 5: composite state C is already defined".into(),
-        ),
-        (
-            "stateDiagram-v2\n  state C {\n    A\n  }\n  C : busy",
-            "Line 5: C is a composite state, which is drawn without descriptions or transitions to itself".into(),
-        ),
-        (
-            "stateDiagram-v2\n  C : busy\n  state C {\n    A\n  }",
-            "Line 3: C is a composite state, which is drawn without descriptions or transitions to itself".into(),
-        ),
-        (
-            "stateDiagram-v2\n  state C {\n    A\n  }\n  C --> C",
-            "Line 5: C is a composite state, which is drawn without descriptions or transitions to itself".into(),
-        ),
-        (
-            "stateDiagram-v2\n  state C {}",
-            "Line 2: a composite state opens with 'state Name {' and closes with '}' on a later line".into(),
-        ),
-        (
-            "stateDiagram-v2\n  state C {\n    state D {\n      A",
-            "Line 3: composite state D has no closing }".into(),
+            "note right of [*] : hi",
+            "Line 2: a state is named with letters, digits and _./()+=',?!@$|, not '[*]'",
         ),
     ] {
-        assert_eq!(state_diagram(source).unwrap_err(), expected, "{source:?}");
+        let source = format!("stateDiagram-v2\n{source}");
+        assert_eq!(state_diagram(&source).unwrap_err(), expected, "{source:?}");
     }
 }
 
@@ -536,5 +483,87 @@ fn states_too_wide_with_their_loops_are_refused_before_they_are_drawn() {
     assert_eq!(
         state_diagram(&format!("stateDiagram-v2\n{states}")).unwrap_err(),
         "The state diagram needs at least 564 columns; the limit is 512"
+    );
+}
+
+#[test]
+fn a_quoted_description_stays_with_what_follows_it() {
+    for (written, plain) in [
+        // A class or another description may come between the name and what it holds.
+        (
+            "state \"Tt\" as D:::cls { B --> E }",
+            "state \"Tt\" as D {\nB --> E\n}",
+        ),
+        ("state A { B --> E:::cls }", "state A {\nB --> E\n}"),
+        ("state \"Tt\" as D : more", "state \"Tt\" as D\nD : more"),
+        (
+            "state \"Tt\" as D:::cls : more",
+            "state \"Tt\" as D\nD : more",
+        ),
+        // A second quoted description goes under the first.
+        (
+            "state \"One\" as A\nstate \"Two\" as A",
+            "state \"One\" as A\nA : Two",
+        ),
+        // An accented name is no description.
+        ("state É {\nB\n}\nÉ : hello", "state E {\nB\n}\nE : hello"),
+    ] {
+        let [written, plain] =
+            [written, plain].map(|body| drawn(&format!("stateDiagram-v2\n{body}")));
+        assert_eq!(written, plain);
+    }
+    for body in [
+        "state \"Tt\" as D : more {\nB\n}",
+        "state \"One\" as D\nstate \"Two\" as D {\nB\n}",
+    ] {
+        let line = body.lines().position(|line| line.ends_with('{')).unwrap() + 2;
+        assert_eq!(
+            state_diagram(&format!("stateDiagram-v2\n{body}")).unwrap_err(),
+            format!("Line {line}: composite state D has more than 1 description")
+        );
+    }
+}
+
+#[test]
+fn a_composite_opened_inside_itself_many_times_is_refused() {
+    let chart = |times: usize| {
+        format!(
+            "stateDiagram-v2\n{}B{}",
+            "state A {".repeat(times),
+            " }".repeat(times)
+        )
+    };
+    assert!(state_diagram(&chart(11)).is_ok());
+    assert_eq!(
+        state_diagram(&chart(20_000)).unwrap_err(),
+        "Line 2: composite states and their regions nest at most 11 deep"
+    );
+}
+
+#[test]
+fn a_class_or_an_empty_label_leaves_a_transition_as_it_is() {
+    let chart = |body: &str| state_diagram(&format!("stateDiagram-v2\n{body}"));
+    for (written, plain) in [
+        ("Abcdefgh:::c %% note", "Abcdefgh"),
+        ("A:::c --> B:::d %% note", "A --> B"),
+        ("A --> B :", "A --> B"),
+        ("A --> B : %% kept", "A --> B: %% kept"),
+    ] {
+        assert_eq!(
+            chart(written).unwrap().text(),
+            chart(plain).unwrap().text(),
+            "{written}"
+        );
+    }
+    // A single % and a # inside a word start no comment.
+    for (body, rest) in [("A --> B% x", "% x"), ("A --> B#x", "#x")] {
+        assert_eq!(
+            chart(body).unwrap_err(),
+            format!("Line 2: expected : and a label after the transition, not '{rest}'")
+        );
+    }
+    assert_eq!(
+        chart(":::c --> B").unwrap_err(),
+        "Line 2: ':::c --> B' is not a state diagram statement this reads"
     );
 }

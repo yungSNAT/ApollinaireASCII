@@ -1,0 +1,13 @@
+erDiagram
+    subgraph sales [Sales side]
+        direction LR
+        CUSTOMER ||--o{ ORDER : places
+        subgraph inner
+            ORDER ||--|{ LINE : has
+        end
+    end
+    subgraph stock
+        PRODUCT
+    end
+    LINE }o--|| PRODUCT : of
+    sales ||--o{ stock : draws

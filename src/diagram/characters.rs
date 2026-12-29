@@ -160,6 +160,11 @@ fn given(held: &str) -> impl Iterator<Item = char> {
     })
 }
 
+/// Whether `c` is part of a held character.
+pub(super) fn is_held(c: char) -> bool {
+    matches!(c, '\u{0e}'..=HELD)
+}
+
 /// Held text as it was given.
 pub(super) fn restored(held: &str) -> String {
     given(held).collect()

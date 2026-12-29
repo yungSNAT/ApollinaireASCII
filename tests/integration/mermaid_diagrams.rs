@@ -94,11 +94,11 @@ fn state_diagram_refuses_invalid_syntax_and_limits() {
         ),
         (
             "stateDiagram-v2\n  A-B --> C",
-            "Line 2: a state is named with ASCII letters, digits and _, or [*], not 'A-B'",
+            "Line 2: 'A-B --> C' is not a state diagram statement this reads",
         ),
         (
             "stateDiagram-v2\n  A-B : bad",
-            "Line 2: a state is named with ASCII letters, digits and _, not 'A-B'",
+            "Line 2: 'A-B : bad' is not a state diagram statement this reads",
         ),
         (
             "stateDiagram-v2\n  state Composite {",
@@ -114,11 +114,11 @@ fn state_diagram_refuses_invalid_syntax_and_limits() {
         ),
         (
             "stateDiagram-v2\n  state \"ok\" as Bad-Id",
-            "Line 2: a state is named with ASCII letters, digits and _, not 'Bad-Id'",
+            "Line 2: a state is named with letters, digits and _./()+=',?!@$|, not 'Bad-Id'",
         ),
         (
             "stateDiagram-v2\n  state Bad-Id",
-            "Line 2: a state is named with ASCII letters, digits and _, not 'Bad-Id'",
+            "Line 2: a state is named with letters, digits and _./()+=',?!@$|, not 'Bad-Id'",
         ),
         (
             "stateDiagram-v2\n  note over A : hi",
@@ -126,7 +126,7 @@ fn state_diagram_refuses_invalid_syntax_and_limits() {
         ),
         (
             "stateDiagram-v2\n  note right of A-B : hi",
-            "Line 2: a state is named with ASCII letters, digits and _, not 'A-B'",
+            "Line 2: a state is named with letters, digits and _./()+=',?!@$|, not 'A-B'",
         ),
         (
             "stateDiagram-v2\n  note right of A\n  end note",
@@ -269,7 +269,7 @@ fn class_diagram_refuses_invalid_syntax_and_limits() {
         ),
         (
             "classDiagram\n  class Bad!Name",
-            "Line 2: a class is named with ASCII letters, digits, _, -, . and a closing ~type~, or in backticks, not 'Bad!Name'",
+            "Line 2: a class is named with letters, digits, _, -, . and a closing ~type~, or in backticks, not 'Bad!Name'",
         ),
         (
             "classDiagram\n  class Foo[\"unclosed",
@@ -277,7 +277,7 @@ fn class_diagram_refuses_invalid_syntax_and_limits() {
         ),
         (
             "classDiagram\n  class ``",
-            "Line 2: a class is named with ASCII letters, digits, _, -, . and a closing ~type~, or in backticks, not '``'",
+            "Line 2: a class is named with letters, digits, _, -, . and a closing ~type~, or in backticks, not '``'",
         ),
         (
             "classDiagram\n  namespace App {",
@@ -289,7 +289,7 @@ fn class_diagram_refuses_invalid_syntax_and_limits() {
         ),
         (
             "classDiagram\n  namespace My App {",
-            "Line 2: a namespace is named with ASCII letters, digits, _ and -, not 'My App'",
+            "Line 2: a namespace is named with letters, digits, _ and -, not 'My App'",
         ),
         (
             "classDiagram\n  namespace a.b.c.d.e.f.g.h.i.j.k.l {",
@@ -309,19 +309,19 @@ fn class_diagram_refuses_invalid_syntax_and_limits() {
         ),
         (
             "classDiagram\n  class A:::",
-            "Line 2: a class is named with ASCII letters, digits, _, -, . and a closing ~type~, or in backticks, not 'A:::'",
+            "Line 2: a class is named with letters, digits, _, -, . and a closing ~type~, or in backticks, not 'A:::'",
         ),
         (
             "classDiagram\n  class A <<svc",
-            "Line 2: a class is named with ASCII letters, digits, _, -, . and a closing ~type~, or in backticks, not 'A <<svc'",
+            "Line 2: a class is named with letters, digits, _, -, . and a closing ~type~, or in backticks, not 'A <<svc'",
         ),
         (
             "classDiagram\n  class A~T~B",
-            "Line 2: a class is named with ASCII letters, digits, _, -, . and a closing ~type~, or in backticks, not 'A~T~B'",
+            "Line 2: a class is named with letters, digits, _, -, . and a closing ~type~, or in backticks, not 'A~T~B'",
         ),
         (
             "classDiagram\n  class A~x",
-            "Line 2: a class is named with ASCII letters, digits, _, -, . and a closing ~type~, or in backticks, not 'A~x'",
+            "Line 2: a class is named with letters, digits, _, -, . and a closing ~type~, or in backticks, not 'A~x'",
         ),
         (
             "classDiagram\n  hello there",
@@ -329,11 +329,11 @@ fn class_diagram_refuses_invalid_syntax_and_limits() {
         ),
         (
             "classDiagram\n  class A~",
-            "Line 2: a class is named with ASCII letters, digits, _, -, . and a closing ~type~, or in backticks, not 'A~'",
+            "Line 2: a class is named with letters, digits, _, -, . and a closing ~type~, or in backticks, not 'A~'",
         ),
         (
             "classDiagram\n  namespace A~T~ {",
-            "Line 2: a namespace is named with ASCII letters, digits, _ and -, not 'A~T~'",
+            "Line 2: a namespace is named with letters, digits, _ and -, not 'A~T~'",
         ),
         (
             "classDiagram\n  namespace M {\n  class A\n  }\n  namespace N {\n  class A",
@@ -345,15 +345,15 @@ fn class_diagram_refuses_invalid_syntax_and_limits() {
         ),
         (
             "classDiagram\n  class a..b",
-            "Line 2: a class is named with ASCII letters, digits, _, -, . and a closing ~type~, or in backticks, not 'a..b'",
+            "Line 2: a class is named with letters, digits, _, -, . and a closing ~type~, or in backticks, not 'a..b'",
         ),
         (
             "classDiagram\n  class a.",
-            "Line 2: a class is named with ASCII letters, digits, _, -, . and a closing ~type~, or in backticks, not 'a.'",
+            "Line 2: a class is named with letters, digits, _, -, . and a closing ~type~, or in backticks, not 'a.'",
         ),
         (
             "classDiagram\n  A--B--C",
-            "Line 2: a class is named with ASCII letters, digits, _, -, . and a closing ~type~, or in backticks, not 'B--C'",
+            "Line 2: a class is named with letters, digits, _, -, . and a closing ~type~, or in backticks, not 'B--C'",
         ),
         (
             "classDiagram\n  note A \"x\"",
@@ -488,7 +488,7 @@ fn er_diagram_refuses_invalid_syntax_and_limits() {
         ),
         (
             "erDiagram\n  BAD!NAME {\n  }",
-            "Line 2: an entity is named with ASCII letters, digits, _ or -, not 'BAD!NAME'",
+            "Line 2: 'BAD!NAME {' is not an ER diagram statement this reads",
         ),
         (
             "erDiagram\n  A ||==o{ B : bad",
@@ -758,5 +758,340 @@ fn class_names_and_relationships_read_as_mermaid_reads_them() {
             "+---------------+",
             "| +b            |"
         ]
+    );
+}
+
+#[test]
+fn golden_flowcharts_classes_and_entities() {
+    mermaid_support::golden("flowchart", 3, None);
+    mermaid_support::golden("class", 1, None);
+    mermaid_support::golden("er", 2, None);
+}
+
+#[test]
+fn class_diagrams_read_every_form_of_a_statement() {
+    let draw = |body: &str| rows(class_diagram(&format!("classDiagram\n{body}")).unwrap());
+    for (written, plain) in [
+        // What changes nothing drawn.
+        (
+            "class A\nlink A \"https://a.b\" \"tip\"\nclick A href \"u\"\ncallback A \"f\"",
+            "class A",
+        ),
+        // Text breaks at a tag and at a written \\n.
+        ("A --> B : one<br/>two", "A --> B : one\\ntwo"),
+        ("A : one<br>two", "A : one\nA : two"),
+        ("A : f(x)<br>two", "A : f(x)\nA : two()"),
+        ("A --> A : one<br>two", "A --> A : one two"),
+        // A name alone draws nothing.
+        ("Foo\nclass A\nA", "class A"),
+        // An interface at both ends is only a mark.
+        ("A ()--() B\nA --> B", "A ()--() B\nA --> B"),
+    ] {
+        if written.contains("f(x)") {
+            assert_eq!(draw(written)[3..5], ["| f(x) |", "| two  |"]);
+        } else {
+            assert_eq!(draw(written), draw(plain), "{written}");
+        }
+    }
+    assert_eq!(
+        rows(class_diagram("classDiagram-v2\nA --> B").unwrap()),
+        draw("A --> B")
+    );
+    assert_eq!(
+        draw("class A~T~[\"One<br>two\"]")[1..3],
+        ["|  One   |", "| two~T~ |"]
+    );
+    assert_eq!(
+        draw("namespace N[\"Up<br>down\"] {\nclass A\n}")[..2],
+        ["+- Up   -+", "|  down  |"]
+    );
+    // Each interface is a box of its own, whatever class has its name.
+    for (relation, boxes) in [
+        ("B ()-- A\nB ()-- A", 3),
+        ("A --() B\nA --() B", 3),
+        ("A ()--() B\nA ()--() B", 2),
+    ] {
+        let chart = draw(relation).concat();
+        assert_eq!(chart.matches(['A', 'B']).count(), boxes, "{relation}");
+        assert!(chart.contains('o'), "{relation}");
+    }
+    assert_eq!(
+        class_diagram("classDiagram\n+ ()-- A").unwrap_err(),
+        "Line 2: a class is named with letters, digits, _, -, . and a closing ~type~, or in backticks, not '+'"
+    );
+}
+
+#[test]
+fn letter_ends_stand_clear_of_text_beside_them() {
+    for (chart, row) in [
+        (
+            "classDiagram\ndirection LR\nA --o B : has",
+            "| A +--has-o| B |",
+        ),
+        (
+            "classDiagram\ndirection LR\nA o-- B : has",
+            "| A |o-has--+ B |",
+        ),
+        ("graph LR\nA --x|has| B", "| A +--has-x| B |"),
+        ("graph LR\nA o--o|has| B", "| A |o-has-o| B |"),
+        ("graph LR\nA -->|has| B", "| A +-has>| B |"),
+    ] {
+        let drawn = rows(mermaid(chart).unwrap());
+        assert_eq!(drawn[1], row, "{chart}");
+    }
+}
+
+#[test]
+fn er_diagrams_read_every_form_of_a_statement() {
+    let draw = |body: &str| rows(er_diagram(&format!("erDiagram\n{body}")).unwrap());
+    for (words, connector) in [
+        ("one to one", "||--||"),
+        ("only one TO 1", "||--||"),
+        ("zero or one to one or zero", "|o--o|"),
+        ("one or more to one or many", "}|--|{"),
+        ("many(1) to 1+", "}|--|{"),
+        ("zero or more to zero or many", "}o--o{"),
+        ("many(0) to 0+", "}o--o{"),
+        ("many optionally to many", "}o..o{"),
+        ("|| .- ||", "||..||"),
+        ("}| -. |{", "}|..|{"),
+        ("o| -- |o", "|o--o|"),
+        ("|{ -- }|", "}|--|{"),
+        ("o{--}o", "}o--o{"),
+    ] {
+        assert_eq!(
+            draw(&format!("A {words} B : x")),
+            draw(&format!("A {connector} B : x")),
+            "{words}"
+        );
+    }
+    for (written, plain) in [
+        ("A||--||B", "A ||--|| B"),
+        ("A ||--|| B:x", "A ||--|| B : x"),
+        ("A:::hot ||--|| B:::hot,cold : x", "A ||--|| B : x"),
+        ("A:::hot, cold {\nint id\n}", "A {\nint id\n}"),
+        ("A[\"The <br> one\"]", "\"The <br> one\""),
+        ("A[One] {\nint id\n}", "One {\nint id\n}"),
+        ("A {\nint id \"a<br>b\"\n}", "A {\nint id \"a b\"\n}"),
+        ("A ||--|| A : a<br>b", "A ||--|| A : a b"),
+        ("SUBGRAPH g\nA\nend", "subgraph g\nA\nend"),
+        (
+            "subgraph g [Two \"wide<br>words\"]\nA\nend",
+            "subgraph g [\"Two wide<br>words\"]\nA\nend",
+        ),
+        ("subgraph \"g h\"\nA\nend", "subgraph g [g h]\nA\nend"),
+        ("one\nto\nmany", "\"one\"\n\"to\"\n\"many\""),
+    ] {
+        assert_eq!(draw(written), draw(plain), "{written}");
+    }
+    for (source, error) in [
+        (
+            "A[One",
+            "Line 2: 'A[One' is not an ER diagram statement this reads",
+        ),
+        (
+            "A[] {",
+            "Line 2: 'A[] {' is not an ER diagram statement this reads",
+        ),
+        (
+            "A::: {",
+            "Line 2: 'A::: {' is not an ER diagram statement this reads",
+        ),
+        (
+            "A:::b, {",
+            "Line 2: 'A:::b, {' is not an ER diagram statement this reads",
+        ),
+        (
+            "A[One] ||--|| B",
+            "Line 2: 'A[One] ||--|| B' is not an ER diagram statement this reads",
+        ),
+        (
+            "A oneone B",
+            "Line 2: 'A oneone B' is not an ER diagram statement this reads",
+        ),
+        (
+            "A ||--|| B x",
+            "Line 2: 'A ||--|| B x' is not an ER diagram statement this reads",
+        ),
+        (
+            "A ||--|| B:::",
+            "Line 2: 'A ||--|| B:::' is not an ER diagram statement this reads",
+        ),
+        (
+            "\"\" ||--|| B",
+            "Line 2: '\"\" ||--|| B' is not an ER diagram statement this reads",
+        ),
+        (
+            "\"*a*\"",
+            "Line 2: Markdown in a name is not drawn; leave out the * in \"*a*\"",
+        ),
+        (
+            "\"`a`\"",
+            "Line 2: Markdown in a name is not drawn; leave out the ` in \"`a`\"",
+        ),
+        ("A\nend", "Line 3: end closes no subgraph"),
+        ("subgraph g\nA", "Line 2: the subgraph has no end"),
+        (
+            "subgraph",
+            "Line 2: a subgraph is written subgraph id or subgraph id [Title], with a name that has spaces in double quotes",
+        ),
+        (
+            "subgraph a b\nend",
+            "Line 2: a subgraph is written subgraph id or subgraph id [Title], with a name that has spaces in double quotes",
+        ),
+        (
+            "subgraph a []\nend",
+            "Line 2: a subgraph is written subgraph id or subgraph id [Title], with a name that has spaces in double quotes",
+        ),
+        (
+            "subgraph a [b\nend",
+            "Line 2: a subgraph is written subgraph id or subgraph id [Title], with a name that has spaces in double quotes",
+        ),
+    ] {
+        assert_eq!(
+            er_diagram(&format!("erDiagram\n{source}")).unwrap_err(),
+            error,
+            "{source}"
+        );
+    }
+    let nested = |depth: usize| {
+        format!(
+            "erDiagram\n{}A\n{}",
+            (0..depth)
+                .map(|i| format!("subgraph s{i}\n"))
+                .collect::<String>(),
+            "end\n".repeat(depth)
+        )
+    };
+    er_diagram(&nested(11)).unwrap();
+    assert_eq!(
+        er_diagram(&nested(12)).unwrap_err(),
+        "Line 13: subgraphs nest at most 11 deep"
+    );
+}
+
+#[test]
+fn text_breaks_at_a_written_newline_outside_maths() {
+    for (text, lines) in [
+        ("a\\nb", &["a", "b"][..]),
+        ("a\\Nb", &["a\\Nb"]),
+        ("a\\", &["a\\"]),
+        ("$$\\neq$$ a\\nb", &["$$\\neq$$ a", "b"]),
+        ("$$\\neq", &["$$", "eq"]),
+        ("$$a$$ $$\\nu$$", &["$$a$$ $$\\nu$$"]),
+    ] {
+        let source = format!("classDiagram\nclass A[\"{text}\"]");
+        let drawn = rows(class_diagram(&source).unwrap());
+        let shown: Vec<_> = drawn[1..drawn.len() - 1]
+            .iter()
+            .map(|row| row.trim_matches(['|', ' ']))
+            .collect();
+        assert_eq!(shown, lines, "{text}");
+    }
+}
+
+#[test]
+fn only_the_written_form_of_a_setting_is_left_out() {
+    let class = |line: &str| class_diagram(&format!("classDiagram\n{line}\nX --> Y"));
+    let state = |line: &str| state_diagram(&format!("stateDiagram-v2\n{line}\nX --> Y"));
+    for line in [
+        "click X \"https://a.b\"",
+        "link X \"https://a.b\"",
+        "callback X \"run\"",
+        "style X fill:red",
+    ] {
+        assert_eq!(
+            class(line).unwrap().text(),
+            class("").unwrap().text(),
+            "{line}"
+        );
+    }
+    for line in [
+        "click X \"https://a.b\"",
+        "scale 350 width",
+        "note \"x\" as N",
+        "style X fill:red",
+    ] {
+        assert_eq!(
+            state(line).unwrap().text(),
+            state("").unwrap().text(),
+            "{line}"
+        );
+    }
+    for (line, name) in [
+        ("link <|-- B", "link"),
+        ("click --> B", "click"),
+        ("click .. B", "click"),
+        ("callback : foo()", "callback"),
+    ] {
+        assert!(class(line).unwrap().text().contains(name), "{line}");
+    }
+    for (line, name) in [
+        ("scale --> bandwidth", "bandwidth"),
+        ("scale : has width", "has width"),
+        ("click --> B", "click"),
+    ] {
+        assert!(state(line).unwrap().text().contains(name), "{line}");
+    }
+    for line in ["note \"x\"", "note \"x\" for N", "scale 1.5 width"] {
+        assert_eq!(
+            state(line).unwrap_err(),
+            format!("Line 2: '{line}' is not a state diagram statement this reads")
+        );
+    }
+}
+
+#[test]
+fn an_entity_keeps_its_first_alias_and_a_subgraph_its_id() {
+    let chart = er_diagram("erDiagram\nA[\"First\"]\nA[Second]\nA ||--|| B : x")
+        .unwrap()
+        .text();
+    assert!(
+        chart.contains("First") && !chart.contains("Second"),
+        "{chart}"
+    );
+    assert_eq!(
+        er_diagram("erDiagram\nsubgraph S [Red]\nA\nend\nsubgraph S [Blue]\nB\nend").unwrap_err(),
+        "Line 5: another subgraph has the id S; give this one an id of its own"
+    );
+}
+
+#[test]
+fn an_accented_namespace_is_drawn_in_ascii() {
+    let chart = class_diagram("classDiagram\nnamespace Fé {\nclass A\n}").unwrap();
+    assert!(chart.text().contains("+- Fe "), "{}", chart.text());
+}
+
+#[test]
+fn a_cardinality_in_words_is_a_whole_word() {
+    for line in ["A one to many_x : y", "A one to manyx : y"] {
+        assert_eq!(
+            er_diagram(&format!("erDiagram\n{line}")).unwrap_err(),
+            format!("Line 2: '{line}' is not an ER diagram statement this reads")
+        );
+    }
+}
+
+#[test]
+fn a_chart_too_wide_says_how_wide_its_links_make_it() {
+    // 6 or 7 texts side by side, 2 columns apart.
+    for (links, least) in [(6, 550), (7, 642)] {
+        let texts: String = (0..links)
+            .map(|to| format!("A -->|{}| B{to}\n", "x".repeat(90)))
+            .collect();
+        assert_eq!(
+            mermaid(&format!("flowchart TD\n{texts}")).unwrap_err(),
+            format!("The flowchart needs at least {least} columns; the limit is 512")
+        );
+    }
+    // 120 links pass a box 204 columns wide.
+    let chart = format!(
+        "flowchart TD\nA --> M[\"{}\"]\nM --> Z\n{}",
+        "m".repeat(200),
+        "A --> Z\n".repeat(120)
+    );
+    assert_eq!(
+        mermaid(&chart).unwrap_err(),
+        "The flowchart needs at least 564 columns; the limit is 512"
     );
 }

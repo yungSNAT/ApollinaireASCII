@@ -1,0 +1,14 @@
+sequenceDiagram
+    autonumber 10 0.5
+    Alice->>Bob: Hello
+    create participant Carl
+    Alice->>Carl: Hi Carl
+    create actor D as Donald<br>Duck
+    Carl->>D: Hi
+    destroy Carl
+    Alice-xCarl: Too many
+    autonumber off
+    Bob->>D: Not numbered
+    autonumber 5
+    destroy Bob
+    Bob->>Alice: Bye

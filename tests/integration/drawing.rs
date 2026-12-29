@@ -823,19 +823,7 @@ fn flowchart_text_reads_mermaid_entity_codes() {
 #[test]
 fn flowchart_text_mermaid_draws_differently_is_refused() {
     let refused = [
-        // An icon or KaTeX maths.
-        (
-            "fa:fa-user",
-            "text holding fa:fa- before a word character is drawn by Mermaid as an icon; put a space before the :",
-        ),
-        (
-            "fab:fa-github x",
-            "text holding fa:fa- before a word character is drawn by Mermaid as an icon; put a space before the :",
-        ),
-        (
-            "see fas:fa-_",
-            "text holding fa:fa- before a word character is drawn by Mermaid as an icon; put a space before the :",
-        ),
+        // KaTeX maths.
         (
             "$$x^2$$",
             "text holding $$ twice is drawn by Mermaid as maths; put a space between 2 of the $",
@@ -912,6 +900,7 @@ fn flowchart_text_mermaid_draws_differently_is_refused() {
         ("graph TD\nA[see x:fa-y] --> B", "see x:fa-y"),
         ("graph TD\nA[FA:fa-user] --> B", "FA:fa-user"),
         ("graph TD\nA[fa:fa- x] --> B", "fa:fa- x"),
+        ("graph TD\nA[see fas:fa-user] --> B", "see fas:fa-user"),
         ("graph TD\nA[x fa y]", "x fa y"),
         ("graph TD\nA[a $ b $ c]", "a $ b $ c"),
     ] {
@@ -940,10 +929,13 @@ fn flowcharts_refuse_what_they_cannot_draw_with_its_line() {
             "Line 2: a node is named with ASCII letters, digits and _; other letters go in its text",
         ),
         ("graph TD\nA[a\tb] --> B", "Line 2: text holds a tab"),
-        ("graph TD\nclick A go", "Line 2: click is not supported"),
         (
-            "graph TD\ndirection LR",
-            "Line 2: direction is not supported",
+            "graph TD\nclick A go",
+            "A flowchart needs at least one node",
+        ),
+        (
+            "graph TD\ndirection up",
+            "Line 2: the direction up is not one of TD, TB, BT, LR or RL",
         ),
         (
             "graph TD\nA[x",
@@ -962,12 +954,32 @@ fn flowcharts_refuse_what_they_cannot_draw_with_its_line() {
             "Line 2: Markdown strings are not supported",
         ),
         (
-            "graph TD\nA --o B",
-            "Line 2: circle and cross link ends are not drawn",
+            "graph TD\nA x--o B",
+            "Line 2: the link at column 3 has different marks at its ends",
         ),
         (
-            "graph TD\nA --x B",
-            "Line 2: circle and cross link ends are not drawn",
+            "graph TD\nA <-- text --x B",
+            "Line 2: the link at column 3 has different marks at its ends",
+        ),
+        (
+            "graph TD\nA o--- B",
+            "Line 2: the link at column 3 has a mark at its start only",
+        ),
+        (
+            "graph TD\nA x-- B",
+            "Line 2: the link at column 3 has a mark at its start only",
+        ),
+        (
+            "graph TD\nA --o A",
+            "Line 2: a link from a node to itself is drawn only as -->",
+        ),
+        (
+            "graph TD\nA e1@--> B\ne1@{ animate: true",
+            "Line 3: the link's metadata at column 1 is not closed",
+        ),
+        (
+            "graph TD\nA e1@ B",
+            "Line 2: expected a link such as --> at column 6",
         ),
         (
             "graph TD\nA <--- B",
@@ -1003,14 +1015,7 @@ fn flowcharts_refuse_what_they_cannot_draw_with_its_line() {
             "Line 2: the link text at column 6 is not closed",
         ),
         ("graph TD\nA -- s -->|t| B", "Line 2: a link has text twice"),
-        (
-            "graph TD\nA -->|| B",
-            "Line 2: link text must hold printable characters and no tab",
-        ),
-        (
-            "graph TD\nA -->|a\tb| B",
-            "Line 2: link text must hold printable characters and no tab",
-        ),
+        ("graph TD\nA -->|a\tb| B", "Line 2: link text holds a tab"),
         (
             "graph TD\nA --> ",
             "Line 2: expected a node name at column 7",
@@ -1276,6 +1281,21 @@ fn flowcharts_draw_loops_joined_names_and_links_that_only_place() {
         drawn("graph TD\nA -->|again| A -->|more| A"),
         ["+---+--+", "| A |  | again, more", "+---+<-+"]
     );
+    // An o or x straight after the link is its end, as Mermaid reads it.
+    for (joined, spaced) in [
+        ("A---oB", "A ---o B"),
+        ("A -- text --oB", "A --o|text| B"),
+        ("A == text ===x B", "A ===x|text| B"),
+        ("A -. text .-oB", "A -.-o|text| B"),
+        ("Ao--oB", "Ao --o B"),
+        ("A --xylo--> B", "A --x ylo --> B"),
+    ] {
+        assert_eq!(
+            drawn(&format!("graph TD\n{joined}")),
+            drawn(&format!("graph TD\n{spaced}")),
+            "{joined}"
+        );
+    }
     for name in ["A-B", "a.b", "a/b", "back-end", "ending-1.2", "default-x"] {
         let plain = drawn(&format!("graph TD\nX[{name}]-->Y\nX --- Z"));
         let joined = format!("graph TD\n{name}-->Y\n{name}---Z");
@@ -1285,22 +1305,6 @@ fn flowcharts_draw_loops_joined_names_and_links_that_only_place() {
         (
             "graph TD\n-A --> B",
             "Line 2: expected a node name at column 1",
-        ),
-        (
-            "graph TD\nA---oB",
-            "Line 2: circle and cross link ends are not drawn",
-        ),
-        (
-            "graph TD\nA -- text --oB",
-            "Line 2: circle and cross link ends are not drawn",
-        ),
-        (
-            "graph TD\nA == text ===x B",
-            "Line 2: circle and cross link ends are not drawn",
-        ),
-        (
-            "graph TD\nA -. text .-oB",
-            "Line 2: circle and cross link ends are not drawn",
         ),
         (
             "graph TD\nA --> end",
@@ -1346,11 +1350,13 @@ fn flowcharts_draw_loops_joined_names_and_links_that_only_place() {
         ["+---+", "| A |", "+---+", "", "+---+", "| B |", "+---+"]
     );
     let apart = drawn("graph TD\nA~~~~B\nA --> C");
-    // An `o` after 2 dashes and before a letter starts a link's text.
-    assert_eq!(
-        drawn("graph TD\nA --on it--> B"),
-        drawn("graph TD\nA -- on it --> B")
-    );
+    // An `o` or `x` after `-.` starts a link's text, though after 2 dashes it ends the link.
+    for text in ["on it", "x"] {
+        assert_eq!(
+            drawn(&format!("graph TD\nA -.{text}.-> B")),
+            drawn(&format!("graph TD\nA -. {text} .-> B"))
+        );
+    }
     let heights =
         ["---", "----", "-----"].map(|link| drawn(&format!("graph TD\nA -- x {link} B")).len());
     assert_eq!(heights, [9, 11, 13]);
@@ -1553,4 +1559,125 @@ fn flowchart_text_goes_on_over_lines_until_it_is_closed() {
     }
     let open = flowchart("graph TD\nA[\"`x\"]").unwrap_err();
     assert_eq!(open, format!("Line 2: {markdown}"));
+}
+
+#[test]
+fn links_go_on_over_line_breaks_as_mermaid_reads_them() {
+    let draw = |body: &str| rows(flowchart(&format!("graph TD\n{body}")).unwrap());
+    for (written, plain) in [
+        ("A\n--> B", "A --> B"),
+        (
+            "A[one]\n\n%% note\n  ==> B[two]\n  -.-> C",
+            "A[one] ==> B[two] -.-> C",
+        ),
+        ("A & B\n--> C", "A & B --> C"),
+        ("A:::r \n-->|x| B", "A -->|x| B"),
+        ("A\n-- x --> B", "A -- x --> B"),
+        ("A\n-. x .-> B\n== y ==> C", "A -. x .-> B == y ==> C"),
+        ("A\n~~~ B", "A ~~~ B"),
+        ("A\n<--> B", "A <--> B"),
+        ("A\no--o B", "A o--o B"),
+        ("A\nx== t ==x B", "A x== t ==x B"),
+        ("Z --> B;A\n--> B", "Z --> B\nA --> B"),
+        ("subgraph s\nA\n--> B\nend", "subgraph s\nA --> B\nend"),
+        // A letter with a space after it is a node.
+        ("A\no --> B", "A\no[o] --> B"),
+        ("A -->\nB", "A --> B"),
+        (
+            "A --> \n\n%% note\n\tB & C -->\nD",
+            "A --> B & C\nB & C --> D",
+        ),
+        ("A ~~~\nB", "A ~~~ B"),
+        ("A -->\n|x| B", "A -->|x| B"),
+        ("A -- x\n-->\nB", "A -- x --> B"),
+        // Blank text is none.
+        ("A -->|\" \"| B", "A --> B"),
+        ("A -- \" \" --> B", "A --> B"),
+        ("A -->|<br>| B", "A --> B"),
+    ] {
+        assert_eq!(draw(written), draw(plain), "{written}");
+    }
+    for (body, error) in [
+        ("A;\n--> B", "Line 3: expected a node name at column 1"),
+        (
+            "A\nstyle A fill:red\n--> B",
+            "Line 4: expected a node name at column 1",
+        ),
+        (
+            "subgraph s\nA\nend\n--> B",
+            "Line 5: expected a node name at column 1",
+        ),
+        ("A\n&B", "Line 3: expected a node name at column 1"),
+        (
+            "A --> x\nx--> B",
+            "Line 3: the link at column 1 has different marks at its ends",
+        ),
+        ("A -->|x|\nB", "Line 2: expected a node name at column 9"),
+        (
+            "A -->\n\n%% note\n",
+            "Line 2: expected a node name at column 6",
+        ),
+        (
+            "A -->\n  B C",
+            "Line 3: expected a link such as --> at column 5",
+        ),
+        (
+            "A -->\nend",
+            "Line 3: Mermaid reads the end in end as a word of its own; name the node another way",
+        ),
+    ] {
+        assert_eq!(
+            flowchart(&format!("graph TD\n{body}")).unwrap_err(),
+            error,
+            "{body}"
+        );
+    }
+}
+
+#[test]
+fn node_names_may_hold_the_marks_mermaid_reads_in_them() {
+    let draw = |body: &str| rows(flowchart(&format!("graph TD\n{body}")).unwrap());
+    for name in [
+        "C#", "C++", "A'", "'A'", "+A", "#A", "?A", "A!", "A#b", "x&y", "a_&_b", "A-+B", "A.'b",
+        "+end", "a&end",
+    ] {
+        assert_eq!(
+            draw(&format!("{name} --> B;C --> {name}[{name}]")),
+            draw(&format!("n[\"{name}\"] --> B\nC --> n")),
+            "{name}"
+        );
+    }
+    assert_eq!(draw("A#;B"), draw("n[A#]\nB"));
+    for (body, error) in [
+        ("A#b;", "Line 2: expected a link such as --> at column 2"),
+        (
+            "A#1b_c; --> B",
+            "Line 2: expected a link such as --> at column 2",
+        ),
+        (
+            "A --> B& C",
+            "Line 2: an & is read only with a space on each side",
+        ),
+        (
+            "A &B",
+            "Line 2: an & is read only with a space on each side",
+        ),
+        (
+            "end' --> A",
+            "Line 2: Mermaid reads the end in end' as a word of its own; name the node another way",
+        ),
+    ] {
+        assert_eq!(
+            flowchart(&format!("graph TD\n{body}")).unwrap_err(),
+            error,
+            "{body}"
+        );
+    }
+    let same = draw("subgraph s[\"Up\\\\down<br>x\"]\nA\nend");
+    assert_eq!(draw("subgraph Up\\\\down\\nx\nA\nend"), same);
+    assert_eq!(
+        chart("flowchart-elk LR\nA --> B"),
+        chart("flowchart LR\nA --> B")
+    );
+    assert_eq!(chart("flowchart-elk\nA --> B"), chart("flowchart\nA --> B"));
 }

@@ -184,32 +184,12 @@ fn flowchart_edge_labels_strip_quotes_and_allow_embedded_delimiters() {
             "Line 2: the link text at column 5 is not closed",
         ),
         (
-            "flowchart TD\n  A -->|\"\"| B",
-            "Line 2: link text must hold printable characters and no tab",
-        ),
-        (
-            "flowchart TD\n  A -->|\"   \"| B",
-            "Line 2: link text must hold printable characters and no tab",
-        ),
-        (
-            "flowchart TD\n  A -- \"\" --> B",
-            "Line 2: link text must hold printable characters and no tab",
-        ),
-        (
-            "flowchart TD\n  A -->|<br>| B",
-            "Line 2: link text must hold printable characters and no tab",
-        ),
-        (
-            "flowchart TD\n  A -->|\"\t\"| B",
-            "Line 2: link text must hold printable characters and no tab",
-        ),
-        (
             "flowchart TD\n  A -->|\"a\tb\"| B",
-            "Line 2: link text must hold printable characters and no tab",
+            "Line 2: link text holds a tab",
         ),
         (
             "flowchart TD\n  A -- \"a\tb\" --> B",
-            "Line 2: link text must hold printable characters and no tab",
+            "Line 2: link text holds a tab",
         ),
         (
             "flowchart TD\n  A -->|\"`**bold**`\"| B",

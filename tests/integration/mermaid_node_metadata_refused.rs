@@ -5,43 +5,11 @@
 
 use apollinaire_ascii::diagram::flowchart;
 
-/// Anything Mermaid refuses, draws without text or with a setting not drawn here, and any
+/// Anything Mermaid refuses or draws with a setting not drawn here, and any
 /// form not proven to read as Mermaid reads it, is refused with its line.
 #[test]
 fn node_metadata_outside_its_grammar_is_refused_with_its_line() {
     let refused = [
-        (
-            "A@{ shape: sm-circ }",
-            "Line 2: the shape sm-circ is drawn with no text",
-        ),
-        (
-            "A@{ shape: start }",
-            "Line 2: the shape start is drawn with no text",
-        ),
-        (
-            "A@{ shape: small-circle }",
-            "Line 2: the shape small-circle is drawn with no text",
-        ),
-        (
-            "A@{ shape: fr-circ }",
-            "Line 2: the shape fr-circ is drawn with no text",
-        ),
-        (
-            "A@{ shape: stop }",
-            "Line 2: the shape stop is drawn with no text",
-        ),
-        (
-            "A@{ shape: framed-circle }",
-            "Line 2: the shape framed-circle is drawn with no text",
-        ),
-        (
-            "A@{ shape: hourglass }",
-            "Line 2: the shape hourglass is drawn with no text",
-        ),
-        (
-            "A@{ shape: collate }",
-            "Line 2: the shape collate is drawn with no text",
-        ),
         (
             "A@{ label: m } & A[n] --> B",
             "Line 2: a node named twice in one group is not read",
@@ -77,19 +45,11 @@ fn node_metadata_outside_its_grammar_is_refused_with_its_line() {
             "Line 2: the node name L_x_y_12 can be a link's name",
         ),
         (
-            "A@{ label: fa:fa-user }",
-            "Line 2: node metadata at column 2 has a label Mermaid draws as other than text",
-        ),
-        (
             "A@{ label: \"a $$xy$$\" }",
             "Line 2: node metadata at column 2 has a label Mermaid draws as other than text",
         ),
         (
             "A@{ label: \"Revenue $$$$\" }",
-            "Line 2: node metadata at column 2 has a label Mermaid draws as other than text",
-        ),
-        (
-            "A@{ label: \"x fab:fa-y\" }",
             "Line 2: node metadata at column 2 has a label Mermaid draws as other than text",
         ),
         ("A@{ shape: Rect }", "Line 2: no such shape: Rect"),
@@ -102,43 +62,9 @@ fn node_metadata_outside_its_grammar_is_refused_with_its_line() {
             "A@{ shape: constructor }",
             "Line 2: no such shape: constructor",
         ),
-        ("A@{ shape: state }", "Line 2: no such shape: state"),
-        ("A@{ shape: icon }", "Line 2: no such shape: icon"),
         (
-            "A@{ shape: f-circ }",
-            "Line 2: the shape f-circ is drawn with no text",
-        ),
-        (
-            "A@{ shape: junction }",
-            "Line 2: the shape junction is drawn with no text",
-        ),
-        (
-            "A@{ shape: fork }",
-            "Line 2: the shape fork is drawn with no text",
-        ),
-        (
-            "A@{ shape: join }",
-            "Line 2: the shape join is drawn with no text",
-        ),
-        (
-            "A@{ shape: bolt }",
-            "Line 2: the shape bolt is drawn with no text",
-        ),
-        (
-            "A@{ shape: cross-circ }",
-            "Line 2: the shape cross-circ is drawn with no text",
-        ),
-        (
-            "A@{ shape: summary }",
-            "Line 2: the shape summary is drawn with no text",
-        ),
-        (
-            "A@{ icon: fa:user }",
-            "Line 2: node metadata icon is not drawn",
-        ),
-        (
-            "A@{ shape: rect, img: x.png }",
-            "Line 2: node metadata img is not drawn",
+            "A@{ icon: \"\" }",
+            "Line 2: node metadata at column 2 has an empty icon",
         ),
         (
             "A@{ animate: true }",
@@ -265,10 +191,6 @@ fn node_metadata_outside_its_grammar_is_refused_with_its_line() {
             "Line 2: node metadata at column 2 has a label Mermaid draws as other than text",
         ),
         (
-            "A@{ label: \"a [b]\" }",
-            "Line 2: node metadata at column 2 has a label Mermaid draws as other than text",
-        ),
-        (
             "A@{ label: http://x }",
             "Line 2: node metadata at column 2 has a label Mermaid draws as other than text",
         ),
@@ -321,22 +243,6 @@ fn node_metadata_outside_its_grammar_is_refused_with_its_line() {
         (
             "A@{ shape: }",
             "Line 2: node metadata at column 2 has an empty shape",
-        ),
-        (
-            "A@{ shape: filled-circle }",
-            "Line 2: the shape filled-circle is drawn with no text",
-        ),
-        (
-            "A@{ shape: crossed-circle }",
-            "Line 2: the shape crossed-circle is drawn with no text",
-        ),
-        (
-            "A@{ shape: com-link }",
-            "Line 2: the shape com-link is drawn with no text",
-        ),
-        (
-            "A@{ shape: lightning-bolt }",
-            "Line 2: the shape lightning-bolt is drawn with no text",
         ),
         (
             "A@{ label: \"  \" }",

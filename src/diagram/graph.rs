@@ -138,6 +138,8 @@ pub(super) fn direction_statement(number: usize, stmt: &str) -> Result<Flow> {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum EndMark {
     Arrow,
+    Circle,
+    Cross,
     Composition,
     Aggregation,
 }
@@ -149,15 +151,14 @@ pub(super) struct BoxNode {
     pub(super) sections: Vec<Vec<String>>,
     /// Self-loop text drawn on the box's non-port side.
     pub(super) self_loop: Option<String>,
-    /// Rows drawn as they are under a rule below the sections, centred and never wrapped: the
-    /// drawing inside a composite state.
+    /// Rows drawn as they are in place of the box: a group's frame and what it holds.
     pub(super) body: Vec<String>,
 }
 
 impl BoxNode {
-    pub(super) fn single(label: String) -> Self {
+    pub(super) fn new(label: Vec<String>) -> Self {
         Self {
-            sections: vec![vec![label]],
+            sections: vec![label],
             self_loop: None,
             body: Vec::new(),
         }
@@ -204,11 +205,6 @@ impl BoxNode {
             .iter()
             .map(|s| s.len() as i32 + 1)
             .sum::<i32>()
-            + if self.body.is_empty() {
-                0
-            } else {
-                self.body.len() as i32 + 1
-            }
     }
 
     /// Extra columns (vertical flow) or rows (horizontal flow) needed by a self-loop.
@@ -370,6 +366,70 @@ pub(super) struct Group {
 
 /// Groups by the node each stands for. No node is in 2 of them, and none is inside itself.
 pub(super) type Groups = BTreeMap<usize, Group>;
+
+/// The groups of a diagram being read, by the node each stands for.
+#[derive(Default)]
+pub(super) struct Nesting {
+    groups: BTreeMap<usize, (Group, Vec<String>)>,
+    /// The group each node is directly inside.
+    homes: HashMap<usize, usize>,
+}
+
+impl Nesting {
+    /// Close a group whose lines name the nodes `named`. As in Mermaid, a node belongs to the first
+    /// group to end that names it, and a group closed before adds its nodes to that one.
+    pub(super) fn close(
+        &mut self,
+        group: usize,
+        title: Vec<String>,
+        flow: Option<Flow>,
+        mut named: Vec<usize>,
+    ) {
+        named.retain(|node| {
+            let free = *node != group && !self.homes.contains_key(node);
+            if free {
+                self.homes.insert(*node, group);
+            }
+            free
+        });
+        self.groups
+            .entry(group)
+            .or_insert_with(|| {
+                let members = Vec::new();
+                (Group { flow, members }, title)
+            })
+            .0
+            .members
+            .extend(named);
+    }
+
+    /// The groups to draw frames for, once every line is read. `label` gives each group's node its
+    /// title. An empty one stays a box.
+    pub(super) fn finish(self, mut label: impl FnMut(usize, Vec<String>)) -> Result<Groups> {
+        for &node in self.groups.keys() {
+            // Naming a group inside another nests it, wherever it is written.
+            let mut nest = vec![node];
+            while let Some(outer) = self.homes.get(&nest[nest.len() - 1]) {
+                if nest.contains(outer) {
+                    let title = self.groups[outer].1.join(" ");
+                    return Err(format!("The subgraph {title} is inside itself"));
+                }
+                if nest.len() == MAX_DEPTH {
+                    return Err(format!("Subgraphs nest at most {MAX_DEPTH} deep"));
+                }
+                nest.push(*outer);
+            }
+        }
+        let mut groups = Groups::new();
+        for (node, (group, title)) in self.groups {
+            label(node, title);
+            if !group.members.is_empty() {
+                groups.insert(node, group);
+            }
+        }
+        Ok(groups)
+    }
+}
 
 pub(super) enum Kind {
     Node(usize),

@@ -5,6 +5,10 @@
 
 use apollinaire_ascii::diagram::flowchart;
 
+fn drawn(body: &str) -> String {
+    flowchart(&format!("graph TD\n{body}")).unwrap().text()
+}
+
 /// Each accepted chart draws exactly as the chart written with brackets beside it: every shape
 /// is the same box, and `label` is the box's text.
 #[test]
@@ -217,4 +221,110 @@ A@{ shape: hex }",
         }
     }
     assert!(wrong.is_empty(), "drawn wrongly:\n{}", wrong.join("\n"));
+}
+
+/// Mermaid draws these shapes without the node's text.
+#[test]
+fn a_shape_with_no_text_is_an_empty_box() {
+    for shape in [
+        "choice",
+        "anchor",
+        "sm-circ",
+        "start",
+        "small-circle",
+        "fr-circ",
+        "stop",
+        "framed-circle",
+        "hourglass",
+        "collate",
+        "f-circ",
+        "junction",
+        "fork",
+        "join",
+        "bolt",
+        "cross-circ",
+        "summary",
+        "filled-circle",
+        "crossed-circle",
+        "com-link",
+        "lightning-bolt",
+    ] {
+        for label in ["", ", label: gone"] {
+            let source = format!("A@{{ shape: {shape}{label} }} --> B");
+            let chart = drawn(&source);
+            assert!(
+                chart.starts_with(" +--+\n |  |\n ++-+\n"),
+                "{source}\n{chart}"
+            );
+            assert!(!chart.contains("gone"), "{source}\n{chart}");
+        }
+    }
+}
+
+/// A picture shows as its label, or its name where it has none.
+#[test]
+fn a_picture_is_its_label_or_its_name() {
+    for (picture, plain) in [
+        ("A@{ icon: \"fa:user\" }", "A[\"fa:user\"]"),
+        (
+            "A@{ img: \"x.png\", h: 60, w: 60, constraint: on }",
+            "A[\"x.png\"]",
+        ),
+        (
+            "A@{ icon: \"fa:user\", form: square, pos: t, label: Ann }",
+            "A[Ann]",
+        ),
+        ("A[Old]@{ icon: \"fa:user\" }", "A[Old]"),
+        ("A@{ shape: icon, label: Ann }", "A[Ann]"),
+        ("A@{ shape: note, label: Ann }", "A[Ann]"),
+        ("A@{ shape: state }", "A"),
+        ("A@{ label: \"[a](b) [c]\" }", "A[\"[a](b) [c]\"]"),
+        ("A@{ label: fa:fa-user }", "A[fa:fa-user]"),
+    ] {
+        assert_eq!(drawn(picture), drawn(plain), "{picture}");
+    }
+}
+
+#[test]
+fn a_node_keeps_its_text_whatever_its_metadata_names() {
+    for (written, plain) in [
+        // A picture's name stands in only for a node with no text.
+        ("A[Hello]@{ icon: \"fa:user\" } --> B", "A[Hello] --> B"),
+        ("A[Hello] --> B\nA@{ img: \"a.png\" }", "A[Hello] --> B"),
+        ("A@{ icon: \"fa:user\" } --> B\nA[Later]", "A[Later] --> B"),
+        ("A@{ icon: \"fa:é\" } --> B", "A[fa:e] --> B"),
+        // The last shape decides whether the text is shown.
+        ("B@{ shape: choice } --> A\nB@{ shape: rect }", "B --> A"),
+        (
+            "B@{ shape: choice, label: Hi } --> A\nB@{ shape: rect }",
+            "B[Hi] --> A",
+        ),
+        ("B@{ shape: choice } --> A\nB[Text]", "B[Text] --> A"),
+        (
+            "B[Text] --> A\nB@{ shape: choice }",
+            "B@{ shape: choice } --> A",
+        ),
+    ] {
+        assert_eq!(drawn(written), drawn(plain), "{written}");
+    }
+}
+
+#[test]
+fn the_id_of_a_link_names_no_node() {
+    assert!(flowchart("flowchart LR\ne1 --> X\nA e1@--> B\ne1@{ animate: true }").is_ok());
+    assert_eq!(
+        flowchart("flowchart LR\nA @--> B").unwrap_err(),
+        "Line 2: expected a link such as --> at column 3"
+    );
+    assert_eq!(
+        flowchart("flowchart LR\nA e1@--> B\nB --> e1").unwrap_err(),
+        "Line 3: e1 is the id of a link; name the node another way"
+    );
+}
+
+#[test]
+fn each_dash_lengthens_a_link() {
+    let widths = ["---", "----", "-----", "------"]
+        .map(|link| drawn(&format!("A {link} B")).lines().count());
+    assert!(widths.is_sorted_by(|a, b| a < b), "{widths:?}");
 }
