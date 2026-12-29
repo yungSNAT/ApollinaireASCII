@@ -8,6 +8,7 @@ use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashMap};
 
 const MAX_ROUTE_COORDS: usize = 72;
+const ENDPOINT_COST: u64 = 20_000;
 
 pub(super) struct RouteEnv<'a> {
     pub(super) boxes: &'a [BoxItem],
@@ -16,6 +17,7 @@ pub(super) struct RouteEnv<'a> {
     pub(super) hull: (i32, i32, i32, i32),
     pub(super) cells: &'a CellGrid,
     pub(super) crossing_cost: u64,
+    pub(super) own_endpoints: [(i32, i32); 2],
 }
 
 fn container_segment_cost(
@@ -106,6 +108,7 @@ pub(super) fn segment_cost(
         }
     }
 
+    let mut endpoint_hits = 0u64;
     for (_, cells) in env.cells.cells(a, b) {
         for cell in cells {
             let (along, crossed) = if horizontal {
@@ -116,9 +119,16 @@ pub(super) fn segment_cost(
             cost += u64::from(cell.boxes) * 100_000
                 + u64::from(along) * 500
                 + u64::from(crossed) * env.crossing_cost;
+            endpoint_hits += u64::from(cell.endpoints);
         }
     }
-    cost
+    let [start_pt, end_pt] = env.own_endpoints;
+    for (idx, pt) in [start_pt, end_pt].into_iter().enumerate() {
+        if (idx == 0 || pt != start_pt) && x0 <= pt.0 && pt.0 <= x1 && y0 <= pt.1 && pt.1 <= y1 {
+            endpoint_hits = endpoint_hits.saturating_sub(u64::from(env.cells.endpoints_at(pt)));
+        }
+    }
+    cost + endpoint_hits * ENDPOINT_COST
 }
 
 fn trim_coords(coords: &mut Vec<i32>, limits: (i32, i32), span: (i32, i32), mid: i32) {

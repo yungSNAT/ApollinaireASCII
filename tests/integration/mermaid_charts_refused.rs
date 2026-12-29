@@ -114,17 +114,17 @@ fn charts_refuse_what_they_cannot_read_with_the_line() {
         ),
         (
             "block
-columns 2
-n0 n1 n2
-n2-- \"word word\" -->n0
-n1-- \"word word\" -->n2
-n2-- \"word word word\" -->n0
-n0-- \"word word\" -->n2
-n2-- \"word\" -->n0
+columns 1
+n0
+n1
 n0-- \"word word word\" -->n1
-n1-- \"word\" -->n0
-n2-- \"word\" -->n0
-n1-- \"word word word word\" -->n2",
+n0-- \"word word word\" -->n1
+n0-- \"word word word\" -->n1
+n0-- \"word word word\" -->n1
+n0-- \"word word word\" -->n1
+n0-- \"word word word\" -->n1
+n0-- \"word word word\" -->n1
+n0-- \"word word word\" -->n1",
             "The labels of the links do not fit between the boxes; use shorter labels",
         ),
         (

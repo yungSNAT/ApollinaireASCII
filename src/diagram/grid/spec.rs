@@ -195,12 +195,13 @@ impl BoxIndex {
     }
 }
 
-/// How many plain boxes cover a cell, and how many edges run through it along its row or column.
+/// How many plain boxes cover a cell, and how many edges run through or end at it.
 #[derive(Clone, Copy, Default)]
 pub(in crate::diagram) struct Cell {
     pub(super) boxes: u32,
     pub(super) across: u32,
     pub(super) down: u32,
+    pub(super) endpoints: u32,
 }
 
 /// Every cell of the hull, so a route's cost is a sum over its own cells however many boxes and
@@ -237,6 +238,27 @@ impl CellGrid {
                 }
             }
         }
+    }
+
+    /// Record an edge endpoint cell so other edges route around it.
+    pub(super) fn add_endpoint(&mut self, pt: (i32, i32)) {
+        if let Some(idx) = self.cell_index(pt) {
+            self.cells[idx].endpoints += 1;
+        }
+    }
+
+    /// Number of edge endpoints recorded at `pt`, or `0` outside the hull.
+    pub(super) fn endpoints_at(&self, pt: (i32, i32)) -> u32 {
+        self.cell_index(pt)
+            .map_or(0, |idx| self.cells[idx].endpoints)
+    }
+
+    fn cell_index(&self, pt: (i32, i32)) -> Option<usize> {
+        let (x0, y0, x1, y1) = self.hull;
+        if pt.0 < x0 || pt.0 > x1 || pt.1 < y0 || pt.1 > y1 {
+            return None;
+        }
+        Some((pt.1 - y0) as usize * (x1 - x0 + 1) as usize + (pt.0 - x0) as usize)
     }
 
     /// The part inside the hull of each row of the rectangle with corners `a` and `b`.
