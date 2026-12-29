@@ -341,43 +341,61 @@ pub(super) fn after_kind<'a>(line: &'a str, kind: &str) -> Option<&'a str> {
     })
 }
 
-/// `text` without the marks Mermaid 13 reads as Markdown: `*` and `_` round emphasis, the
-/// backticks round code and the backslash before a mark that is no mark.
+/// Held `text` without the marks Mermaid 13 reads as Markdown: `*` and `_` round emphasis, the
+/// backticks round code and the backslash before a mark that is no mark. A [`characters::SEAM`]
+/// is left for each, so that what was on either side of it is read as no code or line break.
 fn without_marks(text: &str) -> String {
-    let char_at = |at: usize| text[at..].chars().next();
-    let last = ["*", "_", "**", "__"].map(|mark| text.rfind(mark));
+    // The length of `text` from the last of each mark on.
+    let last = ["*", "_", "**", "__"].map(|mark| text.rfind(mark).map_or(0, |at| text[at..].len()));
     let mut plain = String::with_capacity(text.len());
     // Whether italic and bold text is open, by either mark.
     let mut open = [false; 2];
-    let mut at = 0;
-    while let Some(c) = char_at(at) {
-        let start = at;
-        at += c.len_utf8();
-        let after = char_at(at);
-        match (c, after) {
-            ('\\', Some(mark)) if mark.is_ascii_punctuation() => {
-                plain.push(mark);
-                at += 1;
+    let mut before = None;
+    let mut rest = text;
+    while let Some(c) = rest.chars().next() {
+        rest = &rest[c.len_utf8()..];
+        let previous = before.replace(c);
+        match c {
+            '\\' if rest.starts_with(|c: char| c.is_ascii_punctuation()) => {
+                let (mark, next) = rest.split_at(1);
+                plain.push(characters::SEAM);
+                // Mermaid writes a code as HTML's first, so it draws `\#35;` as `&#35;`.
+                let code = mark == "#" && entity_length(rest).is_some();
+                if code {
+                    plain.push('&');
+                }
+                if !code || next.starts_with(|c: char| c.is_ascii_digit()) {
+                    plain.push_str(mark);
+                }
+                plain.push(characters::SEAM);
+                before = mark.chars().next();
+                rest = next;
             }
-            ('`', _) if let Some(length @ 1..) = text[at..].find('`') => {
-                plain.push_str(&text[at..at + length]);
-                at += length + 1;
+            '`' if let Some((code, next)) = rest.split_once('`')
+                && !code.is_empty() =>
+            {
+                plain.push(characters::SEAM);
+                plain.push_str(code);
+                plain.push(characters::SEAM);
+                rest = next;
             }
-            ('*' | '_', _) => {
-                let double = usize::from(after == Some(c));
-                let end = at + double;
-                let (before, after) = (text[..start].chars().next_back(), char_at(end));
+            '*' | '_' => {
+                let next = rest.strip_prefix(c);
+                let double = usize::from(next.is_some());
+                let next = next.unwrap_or(rest);
+                let after = next.chars().next();
                 let space = |c: Option<char>| c.is_none_or(char::is_whitespace);
                 let word =
                     |c: Option<char>| c.is_some_and(|c| c.is_ascii_alphanumeric() || c == '_');
                 let marks = if open[double] {
-                    !space(before)
+                    !space(previous)
                 } else {
-                    !space(after) && last[2 * double + usize::from(c == '_')] > Some(end)
+                    !space(after) && last[2 * double + usize::from(c == '_')] < next.len()
                 };
-                if marks && !(c == '_' && word(before) && word(after)) {
+                if marks && !(c == '_' && word(previous) && word(after)) {
                     open[double] ^= true;
-                    at = end;
+                    plain.push(characters::SEAM);
+                    rest = next;
                 } else {
                     plain.push(c);
                 }
@@ -386,6 +404,17 @@ fn without_marks(text: &str) -> String {
         }
     }
     plain
+}
+
+/// Each line of `text` [`without_marks`], with a `<br>` between them.
+fn unmarked_lines(number: usize, text: &str) -> Result<String> {
+    let lines = split_breaks(number, text)?.into_iter().map(without_marks);
+    Ok(lines.collect::<Vec<_>>().join("<br>"))
+}
+
+/// Markdown on 1 line as Mermaid 13 draws it. It reads the marks before the codes.
+fn decode_marked(number: usize, text: &str) -> Result<String> {
+    decode_span(number, &unmarked_lines(number, text)?, text)
 }
 
 /// Trim a statement and strip any trailing `%%` comment outside quotes.
@@ -1109,6 +1138,11 @@ fn decode_entities(text: &str) -> Result<String> {
 
 /// `text` with each code that starts with 1 of `marks` as its character.
 fn decode_codes(text: &str, marks: &[char]) -> Result<String> {
+    characters::drawn(&hold_codes(text, marks)?)
+}
+
+/// Held `text` with each code that starts with 1 of `marks` as its character, held too.
+fn hold_codes(text: &str, marks: &[char]) -> Result<String> {
     let mut decoded = String::with_capacity(text.len());
     let mut rest = text;
     while let Some(at) = rest.find(marks) {
@@ -1150,7 +1184,7 @@ fn decode_codes(text: &str, marks: &[char]) -> Result<String> {
         rest = &rest[length..];
     }
     decoded.push_str(rest);
-    characters::drawn(&decoded)
+    Ok(decoded)
 }
 
 /// The lines of Mermaid text, each decoded.

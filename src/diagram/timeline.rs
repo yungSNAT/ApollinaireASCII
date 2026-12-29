@@ -4,8 +4,8 @@
 //! Mermaid timelines (`timeline`) drawn as time periods down an axis with their events; see
 //! [`timeline`].
 
-use super::decode_name;
 use super::graph::wrap_lines;
+use super::{check_dropped, decode_unchecked};
 use crate::{Frame, MAX_HEIGHT, MAX_INPUT_BYTES, Result};
 
 /// Width of a timeline drawn without `--max-width`; longer text wraps.
@@ -189,7 +189,7 @@ impl Reader {
             };
         }
         if let Some(rest) = keyword(stmt, "title") {
-            self.title = Some(decode_name(number, rest.trim())?);
+            self.title = Some(read(number, rest.trim())?);
             return Ok(());
         }
         if let Some(rest) = keyword(stmt, "section") {
@@ -203,7 +203,7 @@ impl Reader {
                     "Line {number}: a timeline has at most {MAX_HEIGHT} sections"
                 ));
             }
-            self.sections.push(decode_name(number, rest.trim())?);
+            self.sections.push(read(number, rest.trim())?);
             // Mermaid keeps the text after `section` and one space, comment included.
             self.keys
                 .push(keyword(raw, "section").map_or(rest, |r| &r[1..]).to_owned());
@@ -254,7 +254,7 @@ impl Reader {
                     "Line {number}: a time period has at most {MAX_HEIGHT} events"
                 ));
             }
-            events.push(decode_name(number, event)?);
+            events.push(read(number, event)?);
             rest = &after[close..];
         }
         let period = period.trim();
@@ -282,7 +282,7 @@ impl Reader {
             ));
         }
         self.periods.push(Period {
-            text: decode_name(number, text)?,
+            text: read(number, text)?,
             section: self.sections.len().checked_sub(1),
             events: events.to_vec(),
         });
@@ -299,8 +299,9 @@ fn entity(text: &str) -> bool {
     name > 0 && text.as_bytes().get(1 + name) == Some(&b';')
 }
 
-/// Each part of `text` between `<br>`, `<br/>` or `<br />` (in any case), trimmed.
-fn each_part(text: &str, mut part: impl FnMut(&str) -> Result<()>) -> Result<()> {
+/// Held `text` as it is drawn, with a new line for each `<br>`, `<br/>` or `<br />` (in any case).
+fn read(number: usize, text: &str) -> Result<String> {
+    let mut lines = String::with_capacity(text.len());
     let (mut start, mut from) = (0, 0);
     while let Some(at) = text[from..].find('<').map(|at| at + from) {
         from = at + 1;
@@ -313,41 +314,39 @@ fn each_part(text: &str, mut part: impl FnMut(&str) -> Result<()>) -> Result<()>
         let tail = text[at + 3..].trim_start_matches([' ', '\t']);
         let tail = tail.strip_prefix('/').unwrap_or(tail);
         if tail.starts_with('>') {
-            part(text[start..at].trim())?;
+            lines.push_str(&text[start..at]);
+            lines.push('\n');
             start = text.len() - tail.len() + 1;
             from = start;
         }
     }
-    part(text[start..].trim())
+    lines.push_str(&text[start..]);
+    check_dropped(number, text, text)?;
+    decode_unchecked(number, &lines)
 }
 
 fn too_tall() -> String {
     format!("The timeline needs more than {MAX_HEIGHT} rows; a drawing has at most {MAX_HEIGHT}")
 }
 
-/// Text split at each `<br>`, then wrapped to `width`; refused, before any row is made, when
-/// it needs more rows than a drawing has.
+/// The lines of `text`, wrapped to `width`; refused, before any row is made, when it needs more
+/// rows than a drawing has.
 fn text_lines(text: &str, width: usize) -> Result<Vec<String>> {
     let mut lines = Vec::new();
-    each_part(text, |part| {
+    for part in text.split('\n').map(str::trim) {
         let filled = part.bytes().filter(|&b| b != b' ').count();
         if lines.len() >= MAX_HEIGHT || filled.div_ceil(width) > MAX_HEIGHT {
             return Err(too_tall());
         }
         lines.extend(wrap_lines(part, width));
-        Ok(())
-    })?;
+    }
     Ok(lines)
 }
 
-/// The longest part of `text` between `<br>` breaks.
+/// The length of the longest line of `text`.
 fn widest(text: &str) -> usize {
-    let mut widest = 0;
-    let _ = each_part(text, |part| {
-        widest = widest.max(part.len());
-        Ok(())
-    });
-    widest
+    let lengths = text.split('\n').map(|line| line.trim().len());
+    lengths.max().unwrap_or(0)
 }
 
 /// A section heading or a period, in the order drawn.
@@ -504,16 +503,17 @@ mod tests {
         super::super::mermaid_lines(source, |number, line| reader.line(number, line)).unwrap();
         let mut out = String::new();
         if let Some(title) = &reader.title {
-            writeln!(out, "title: {title}").unwrap();
+            writeln!(out, "title: {}", title.replace('\n', "<br>")).unwrap();
         }
         for section in &reader.sections {
-            writeln!(out, "section: {section}").unwrap();
+            writeln!(out, "section: {}", section.replace('\n', "<br>")).unwrap();
         }
         for period in &reader.periods {
             let section = period.section.map_or("-", |s| reader.sections[s].as_str());
-            writeln!(out, "period[{section}]: {}", period.text).unwrap();
+            let line = format!("period[{section}]: {}", period.text);
+            writeln!(out, "{}", line.replace('\n', "<br>")).unwrap();
             for event in &period.events {
-                writeln!(out, "event: {event}").unwrap();
+                writeln!(out, "event: {}", event.replace('\n', "<br>")).unwrap();
             }
         }
         out
@@ -524,7 +524,8 @@ mod tests {
     #[test]
     fn parse_matches_mermaids_grammar() {
         crate::diagram::assert_grammar_fixture(
-            include_str!("../../tests/fixtures/timeline-jison.txt"),
+            // A break is read as 1 whichever way it is written.
+            &include_str!("../../tests/fixtures/timeline-jison.txt").replace("<br/>", "<br>"),
             68,
             structure,
         );

@@ -451,8 +451,66 @@ fn a_greek_diagram_has_short_greek_words_and_symbols() {
     for word in ["Pliromi", " me ", "-i>", " beta "] {
         assert!(text.contains(word), "{word}:\n{text}");
     }
-    let text = draw("\u{3bc}\u{3b5}");
+    // A comment is not drawn, so its words count for nothing.
+    let text = draw("\u{3bc}\u{3b5}\"]\n  %% \u{3b1}\u{3b2}\u{3b3}\nC[\"x");
     for word in ["muepsilon", "-eta>", " beta "] {
         assert!(text.contains(word), "{word}:\n{text}");
     }
+}
+
+#[test]
+fn a_mark_that_is_no_ascii_one_is_text() {
+    let star = |text: &str| text.replace('*', "\u{ff0a}").replace('<', "\u{ff1c}");
+    for (source, drawn) in [
+        ("mindmap\n  a[*x* y #42;]", "*x* y *"),
+        ("kanban\n  a[2*3*4]", "2*3*4"),
+        ("block-beta\n  a[\"`*x* y #42;`\"]", "*x* y *"),
+        (
+            "requirementDiagram\nrequirement r {\ntext: \"2*3*4 #42;\"\n}",
+            "text: 2*3*4 *",
+        ),
+        (
+            "requirementDiagram\nrequirement \"*r* #42;\" {\nid: 1\n}",
+            "*r* *",
+        ),
+        ("usecase-beta\n  actor A(\"`*x* y`\")", "*x* y"),
+        ("zenuml\n// 2*3*4\nA->B: x", "2*3*4"),
+        ("timeline\n  title a<br>b\n  2020 : c<br/>d : e", "a<br>b"),
+        ("timeline\n  2020 : c<br/>d : e", "c<br/>d"),
+        ("agentflow\n  a[\"x<br>y\"]", "x<br>y"),
+    ] {
+        let text = draw(&star(source));
+        assert!(text.contains(drawn), "{source}:\n{text}");
+    }
+}
+
+#[test]
+fn a_mark_written_as_a_code_is_text_where_mermaid_reads_marks_first() {
+    for (source, drawn) in [
+        ("mindmap\n  a[\"*b #42;\"]", "*b *"),
+        ("mindmap\n  a[\"`**b** #**1**; c`\"]", "b #1; c"),
+        ("block-beta\n  a[\"`*b* #42;c#42;`\"]", "b *c*"),
+        ("block-beta\n  a[\"`*x<br>y* z`\"]", "*x"),
+        ("mindmap\n  a[\"\\&lt; \\#35;\"]", "&lt; &#35;"),
+        (
+            "requirementDiagram\nrequirement r {\ntext: \"**x*<br>y*\"\n}",
+            "text: *x y*",
+        ),
+        (
+            "requirementDiagram\nrequirement r {\ntext: \"2*3 #42; 4\"\n}",
+            "2*3 * 4",
+        ),
+        ("usecase-beta\n  actor A(\"`*x* #42;y#42;`\")", "x y"),
+        ("agentflow\n  a[\"x<br>y\"]", "| x |"),
+        ("timeline\n  2020 : #lt;br#gt;", "<br>"),
+    ] {
+        let text = draw(source);
+        assert!(text.contains(drawn), "{source}:\n{text}");
+    }
+}
+
+#[test]
+fn a_comment_in_another_script_adds_nothing_to_the_input_size() {
+    let source = format!("graph LR\nA --> B\n%% {}", "\u{429}".repeat(4 << 20));
+    assert_eq!(draw(&source), draw("graph LR\nA --> B"));
 }

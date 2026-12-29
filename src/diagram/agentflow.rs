@@ -277,7 +277,7 @@ impl Reader {
     fn open_flow(&mut self, number: usize, rest: &str) -> Result<()> {
         let (head, inline_meta) = split_inline_meta(number, rest)?;
         let (id, label_lines) = parse_node_expr(number, head)?;
-        let label = label_lines.map_or_else(|| id.clone(), |v| v.join(" / "));
+        let label = label_lines.map_or_else(|| id.clone(), |v| v.join(" "));
         super::graph::check_boundary(number, &id)?;
         super::graph::check_boundary(number, &label)?;
         let outer = self.containers.last().map(|(_, block)| block.clone());
@@ -333,7 +333,7 @@ impl Reader {
         if let Some(lines) = &label_lines
             && let Some(flow) = self.flows.get_mut(id)
         {
-            flow.label = lines.join(" / ");
+            flow.label = lines.join(" ");
             super::graph::check_boundary(number, &flow.label)?;
         }
         let within = self.containers.last().map(|(_, block)| block.clone());
@@ -398,7 +398,7 @@ impl Reader {
             .map(|s| clean_quoted(number, s))
             .transpose()?;
         let label = meta_value(body, "label")
-            .map(|l| clean_quoted(number, l).and_then(|d| split_label_lines(number, &d)))
+            .map(|l| split_label_lines(number, l))
             .transpose()?;
         let collapsed = meta_value(body, "view")
             .map(|v| clean_quoted(number, v))

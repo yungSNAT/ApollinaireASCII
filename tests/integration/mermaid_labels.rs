@@ -193,7 +193,7 @@ fn flowchart_edge_labels_strip_quotes_and_allow_embedded_delimiters() {
         ),
         (
             "flowchart TD\n  A -->|\"`[a](b)`\"| B",
-            "Line 2: a Markdown string is read only without a link, an HTML tag but <br> and a \\ before a # or &",
+            "Line 2: a Markdown string is read only without ]( and any HTML tag but <br>",
         ),
         (
             "flowchart TD\n  A -- \"s\" -->|\"t\"| B",

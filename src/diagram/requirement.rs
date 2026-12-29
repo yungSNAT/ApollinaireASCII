@@ -10,7 +10,7 @@ use super::graph::{
     BoxNode, Edge, EndMark, Flow, Graph, MAX_LINKS, MAX_NODES, count_entry, direction_statement,
     layout_fitted,
 };
-use super::{clean_quoted, split_statements, timeline, without_marks};
+use super::{clean_quoted, decode_marked, split_statements, timeline, unquoted};
 use crate::{Frame, MAX_INPUT_BYTES, Result};
 
 const REQ_TYPES: &[(&str, &str)] = &[
@@ -150,7 +150,9 @@ impl Reader {
         name: &str,
         stereotype: Option<&str>,
     ) -> Result<usize> {
-        let clean = clean_quoted(number, strip_class_suffix(name))?;
+        let name = strip_class_suffix(name);
+        let clean = clean_quoted(number, name)?;
+        let shown = decode_marked(number, unquoted(name))?;
         if clean.is_empty() {
             return Err(format!(
                 "Line {number}: requirement node name cannot be empty"
@@ -158,7 +160,7 @@ impl Reader {
         }
         if let Some(&id) = self.ids.get(&clean) {
             if let Some(kind) = stereotype {
-                self.nodes[id].sections[0] = vec![format!("<<{kind}>>"), without_marks(&clean)];
+                self.nodes[id].sections[0] = vec![format!("<<{kind}>>"), shown];
             }
             return Ok(id);
         }
@@ -168,11 +170,10 @@ impl Reader {
             ));
         }
         let id = self.nodes.len();
-        let name = without_marks(&clean);
         self.ids.insert(clean, id);
         let header = match stereotype {
-            Some(kind) => vec![format!("<<{kind}>>"), name],
-            None => vec![name],
+            Some(kind) => vec![format!("<<{kind}>>"), shown],
+            None => vec![shown],
         };
         self.nodes.push(BoxNode {
             sections: vec![header],
@@ -203,9 +204,9 @@ impl Reader {
                 ));
             }
         };
-        let val = clean_quoted(number, value)?;
+        let value = decode_marked(number, unquoted(value))?;
         count_entry(&mut self.entries, number, "a requirement diagram", "fields")?;
-        let row = format!("{canonical}: {}", without_marks(&val));
+        let row = format!("{canonical}: {value}");
         if self.nodes[node_id].sections.len() == 1 {
             self.nodes[node_id].sections.push(vec![row]);
         } else {

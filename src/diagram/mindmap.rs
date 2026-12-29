@@ -4,7 +4,7 @@
 //! Mermaid mindmaps (`mindmap`) drawn as a tree from the root down; see [`mindmap`].
 
 use super::graph::wrap_lines;
-use super::{after_kind, branches, decode, without_marks};
+use super::{after_kind, branches, decode_marked};
 use crate::{Frame, MAX_HEIGHT, MAX_INPUT_BYTES, MAX_WIDTH, Result};
 
 /// Each node takes a row, so no more can be drawn.
@@ -239,7 +239,7 @@ pub(super) fn label(number: usize, text: &str) -> Result<Vec<String>> {
     }
     lines
         .into_iter()
-        .map(|line| Ok(without_marks(&decode(number, line)?.replace('\t', " "))))
+        .map(|line| Ok(decode_marked(number, line)?.replace('\t', " ")))
         .collect()
 }
 

@@ -173,11 +173,13 @@ fn node_label(number: usize, text: &str) -> Result<Vec<String>> {
     let mut lines = Vec::new();
     for row in markdown.unwrap_or(inner).trim_matches('\n').split('\n') {
         for line in super::split_breaks(number, row)? {
-            let line = super::decode(number, line.trim())?;
+            let text = super::decode(number, line.trim())?;
             lines.push(if markdown.is_some() {
-                super::without_marks(&line)
+                // Mermaid reads the codes before the marks here.
+                let held = super::hold_codes(line.trim(), &['#', '&'])?;
+                super::characters::name(number, &super::without_marks(&held))?
             } else {
-                line
+                text
             });
         }
     }

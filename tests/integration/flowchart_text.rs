@@ -41,6 +41,20 @@ fn markdown_strings_lose_the_marks_round_bold_and_italic_words() {
             "sloato alpha",
         ),
         ("<a\nhref='x'>", "<a<br>href='x'>"),
+        // Text on both sides of a mark is not read as one piece.
+        (r"use \<br\> here", "use #lt;br#gt; here"),
+        ("<*br*> x&am*p*; y", "#lt;br#gt; x#amp;amp; y"),
+        ("#**35**; #*1*;", "#35;35; #35;1;"),
+        (r"a\\*n*", "a#92;n"),
+        (r"$\$x$\$", "$#36;x$#36;"),
+        (
+            r"\#35; \#lt; \&lt; \# \&",
+            "#amp;#35;35; #amp;lt; #amp;lt; # &",
+        ),
+        // What Mermaid reads as no tag or link is text.
+        ("a](b) f(x](y) <b/x> </", "a](b) f(x](y) <b/x> </"),
+        ("<//b> <img src=x> <a b", "<//b> <img src=x> <a b"),
+        ("x<br/>y<BR />z", "x<br>y<br>z"),
         // A list keeps a mark before each item.
         (" - *a*\n -  b", "* a<br>- b"),
         (
@@ -65,6 +79,31 @@ fn markdown_strings_lose_the_marks_round_bold_and_italic_words() {
         draw("subgraph \"`**G**`\"\nX\nend\nB --> G"),
         draw("subgraph s [G]\nX\nend\nB --> G")
     );
+    for (written, drawn) in [
+        // It is linked to, merged and nested by that id.
+        (
+            "subgraph \"`_G_`\"\nX\nend\nB --> _G_",
+            "subgraph s [G]\nX\nend\nB --> s",
+        ),
+        (
+            "subgraph \"`*G*`\" [T]\nX\nend\nB --> G",
+            "subgraph s [T]\nX\nend\nB --> G",
+        ),
+        (
+            "subgraph \"`G `\" [T]\nX\nend\nB --> G",
+            "subgraph s [T]\nX\nend\nB --> s",
+        ),
+        (
+            "subgraph \"`*G*`\"\nX\nend\nsubgraph \"`*G*`\"\nY\nend",
+            "subgraph s [G]\nX\nend\nsubgraph s [G]\nY\nend",
+        ),
+        (
+            "subgraph subGraph0\nsubgraph \"`*G*`\"\nX\nend\nend",
+            "subgraph a [subGraph0]\nsubgraph b [G]\nX\nend\nend",
+        ),
+    ] {
+        assert_eq!(draw(written), draw(drawn), "{written}");
+    }
     assert_eq!(
         draw("subgraph \"`G`\"\nX\nend\nB --> G"),
         draw("subgraph G\nX\nend\nB --> G")
@@ -94,20 +133,32 @@ fn markdown_strings_that_mermaid_draws_as_more_than_text_are_refused() {
         "<b>x</b>",
         "x</i>",
         "<SUB >x",
-        "<img src='x'/>",
-        "a \\#35;",
-        "a \\&lt;",
+        "x<br class=x>",
+        "x <br / >",
+        "x</br>",
+        "<a href='x'>",
+        "<a title='x<y' href='z'>t",
     ] {
         assert_eq!(
             refused(&format!("A[\"`{text}`\"]")),
-            "Line 2: a Markdown string is read only without a link, an HTML tag but <br> and a \\ before a # or &",
+            "Line 2: a Markdown string is read only without ]( and any HTML tag but <br>",
             "{text}"
         );
+    }
+    for tag in "a b del em i ins s strike strong sub sup u".split(' ') {
+        let error = refused(&format!("A[\"`x <{tag}>y</{tag}>`\"]"));
+        assert!(error.contains("any HTML tag but <br>"), "{tag}: {error}");
     }
     assert_eq!(
         refused("A[\"`x\"]"),
         "Line 2: a Markdown string is text between 2 backticks"
     );
+    for title in ["a\tb", "`a\tb`"] {
+        assert_eq!(
+            refused(&format!("subgraph \"{title}\"\nX\nend")),
+            "Line 2: text holds a tab"
+        );
+    }
     // Text after a Markdown string is Markdown too, which is not read.
     assert_eq!(
         refused("A[\"`x`\" y]"),
@@ -125,6 +176,18 @@ fn text_goes_on_after_its_closing_quote_as_mermaid_reads_it() {
         ),
         (r#"A["x" y]"#, r#"A["x y"]"#),
         (r#"A["" y; z]"#, r#"A["y; z"]"#),
+        ("A[\"`x`\"\n]", "A[x]"),
+        ("A -- \"`x`\"\n%% c\n--> B", "A -- x --> B"),
+        (r#"A -- "x" (y) --> B"#, r#"A -- "x (y)" --> B"#),
+        // In a slanted shape a quote after a space is text.
+        (
+            r#"A[/ "x"/] --> B[/ "x" y\]"#,
+            r##"A[x] --> B["#quot;x#quot; y"]"##,
+        ),
+        (
+            r#"A[\ "`*x*`"\] --> B[/"a b"a"" /]"#,
+            r##"A["#96;*x*#96;"] --> B["a ba#quot;#quot;"]"##,
+        ),
         (
             r#"A[/"x" y/z/] --> B(("x" y))"#,
             r#"A["x y/z"] --> B["x y"]"#,
