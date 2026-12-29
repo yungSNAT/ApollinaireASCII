@@ -16,6 +16,7 @@ use scan::{
     block_scalar, key_value, plain_line, plain_more, rewritten, scalar, text_typed, yaml_printable,
 };
 use std::borrow::Cow;
+use std::collections::HashSet;
 
 const MAX_MAPPING_DEPTH: usize = 16;
 
@@ -132,7 +133,7 @@ fn find_closing_line<'a, I: Iterator<Item = (usize, &'a str)> + Clone>(
 enum SeqItem<'a> {
     Empty,
     Scalar,
-    Map(usize, Vec<&'a str>),
+    Map(usize, HashSet<&'a str>),
 }
 
 struct SeqState<'a> {
@@ -151,7 +152,7 @@ struct FlowBuf {
 #[derive(Default)]
 struct FrontState<'a> {
     keys: Vec<&'a str>,
-    levels: Vec<(usize, Vec<&'a str>)>,
+    levels: Vec<(usize, HashSet<&'a str>)>,
     opens: Option<&'a str>,
     block: Option<(usize, Option<usize>, usize)>,
     plain: Option<usize>,
@@ -293,17 +294,16 @@ impl<'a> FrontState<'a> {
                 SeqItem::Scalar => return Err(format!("Line {number}: {NOT_READ}")),
                 SeqItem::Empty => {
                     let key = parse_seq_map_entry(number, content)?;
-                    seq.item = SeqItem::Map(depth, vec![key]);
+                    seq.item = SeqItem::Map(depth, HashSet::from([key]));
                 }
                 SeqItem::Map(col, seen) => {
                     if depth != *col {
                         return Err(format!("Line {number}: {NOT_READ}"));
                     }
                     let key = parse_seq_map_entry(number, content)?;
-                    if seen.contains(&key) {
+                    if !seen.insert(key) {
                         return Err(format!("Line {number}: {REPEAT_KEY}"));
                     }
-                    seen.push(key);
                 }
             }
             return Ok(true);
@@ -326,11 +326,11 @@ impl<'a> FrontState<'a> {
                     return Err(format!("Line {number}: {NOT_READ}"));
                 }
                 self.keys.push(key);
-                self.levels.push((depth, Vec::new()));
+                self.levels.push((depth, HashSet::new()));
             }
             _ => {
                 if self.levels.is_empty() {
-                    self.levels.push((depth, Vec::new()));
+                    self.levels.push((depth, HashSet::new()));
                 }
                 while self.levels.len() > 1 && self.levels.last().is_some_and(|&(at, _)| at > depth)
                 {
@@ -355,11 +355,11 @@ impl<'a> FrontState<'a> {
         let Some((key, rest)) = key_value(content) else {
             return Err(format!("Line {number}: {NOT_READ}"));
         };
-        if self.levels.last_mut().is_some_and(|(_, read)| {
-            let repeated = read.contains(&key);
-            read.push(key);
-            repeated
-        }) {
+        if self
+            .levels
+            .last_mut()
+            .is_some_and(|(_, read)| !read.insert(key))
+        {
             return Err(format!("Line {number}: {REPEAT_KEY}"));
         }
         let value = scalar(rest);
@@ -474,7 +474,7 @@ fn parse_seq_item_start<'a>(number: usize, depth: usize, content: &'a str) -> Re
     if key_value(rest).is_some() {
         let key = parse_seq_map_entry(number, rest)?;
         let col = depth + (content.len() - rest.len());
-        return Ok(SeqItem::Map(col, vec![key]));
+        return Ok(SeqItem::Map(col, HashSet::from([key])));
     }
     if matches!(scalar(rest), Some(Some(_))) || validate_single_flow(rest) {
         return Ok(SeqItem::Scalar);
@@ -551,5 +551,24 @@ mod tests {
         ] {
             assert!(mermaid(bad).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn duplicate_keys_are_rejected_per_mapping_and_sequence_item_at_scale() {
+        let ok_scoped = "---\na:\n  x: 1\nb:\n  x: 2\nitems:\n  - k: 1\n    m: 2\n  - k: 3\n    m: 4\n---\npie\n  \"a\" : 1";
+        assert!(mermaid(ok_scoped).is_ok());
+
+        let dup_map = "---\na: 1\na: 2\n---\npie\n  \"a\" : 1";
+        assert!(mermaid(dup_map).unwrap_err().contains(super::REPEAT_KEY));
+
+        let dup_seq = "---\nitems:\n  - k: 1\n    k: 2\n---\npie\n  \"a\" : 1";
+        assert!(mermaid(dup_seq).unwrap_err().contains(super::REPEAT_KEY));
+
+        let mut many_keys = String::from("---\n");
+        for i in 0..2_000 {
+            many_keys.push_str(&format!("k{i}: {i}\n"));
+        }
+        many_keys.push_str("---\npie\n  \"a\" : 1");
+        assert!(mermaid(&many_keys).is_ok());
     }
 }

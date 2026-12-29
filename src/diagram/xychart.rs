@@ -294,8 +294,26 @@ fn push_xy_row(
     }
 }
 
+fn check_row_limit(count: usize) -> Result<()> {
+    if count > crate::MAX_HEIGHT {
+        return Err(format!(
+            "The xychart exceeds the {}-row limit",
+            crate::MAX_HEIGHT
+        ));
+    }
+    Ok(())
+}
+
 fn draw(r: &Reader, max_width: Option<usize>) -> Result<Frame> {
     let cap = super::check_min_width(max_width, 10, "xychart")?;
+    let min_rows = r
+        .series
+        .iter()
+        .map(|s| s.points.len())
+        .max()
+        .unwrap_or(0)
+        .max(r.x.names.len());
+    check_row_limit(min_rows)?;
     let (mut lo, mut hi) = r.y.range.unwrap_or((0.0, f64::NEG_INFINITY));
     for (value, _) in r.series.iter().flat_map(|s| &s.points) {
         lo = lo.min(*value);
@@ -326,6 +344,7 @@ fn draw(r: &Reader, max_width: Option<usize>) -> Result<Frame> {
     rows.extend((0..r.x.names.len()).map(|at| (at as f64, 0.0)));
     rows.sort_by(|a, b| a.0.total_cmp(&b.0));
     rows.dedup_by_key(|row| row.0);
+    check_row_limit(rows.len())?;
     let labels: Vec<String> = rows
         .iter()
         .map(|&(place, x)| match r.x.names.get(place as usize) {
@@ -479,5 +498,44 @@ xychart-beta
             xy_chart(trailing).unwrap_err(),
             "Line 2: `trailing` is not the y-axis range `min --> max`"
         );
+    }
+
+    #[test]
+    fn xychart_enforces_exact_max_height_row_bound() {
+        let limit = format!("The xychart exceeds the {}-row limit", crate::MAX_HEIGHT);
+        assert!(check_row_limit(crate::MAX_HEIGHT).is_ok());
+        assert_eq!(check_row_limit(crate::MAX_HEIGHT + 1).unwrap_err(), limit);
+
+        let csv = |n: usize| {
+            (1..=n)
+                .map(|i| i.to_string())
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        let ok = format!("xychart-beta\n  bar [{}]\n", csv(crate::MAX_HEIGHT));
+        assert_eq!(xy_chart(&ok).unwrap().height(), crate::MAX_HEIGHT);
+
+        let with_title = format!(
+            "xychart-beta\n  title \"Header\"\n  bar [{}]\n",
+            csv(crate::MAX_HEIGHT)
+        );
+        assert_eq!(xy_chart(&with_title).unwrap_err(), limit);
+
+        let over_series = format!("xychart-beta\n  bar [{}]\n", csv(crate::MAX_HEIGHT + 1));
+        assert_eq!(xy_chart(&over_series).unwrap_err(), limit);
+
+        let names = (1..=crate::MAX_HEIGHT + 1)
+            .map(|i| format!("c{i}"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let over_names = format!("xychart-beta\n  x-axis [{names}]\n  bar [1]\n");
+        assert_eq!(xy_chart(&over_names).unwrap_err(), limit);
+
+        let merged_over = format!(
+            "xychart-beta\n  bar [{}]\n  line [{}]\n",
+            csv(150),
+            csv(151)
+        );
+        assert_eq!(xy_chart(&merged_over).unwrap_err(), limit);
     }
 }
