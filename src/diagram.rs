@@ -1224,9 +1224,9 @@ const TAGS: [&str; 12] = [
     "b", "br", "del", "em", "i", "ins", "s", "strike", "strong", "sub", "sup", "u",
 ];
 
-/// The length of the HTML tag at the start of `text` if Mermaid 13 draws nothing for it. `link` is
+/// What follows the HTML tag at the start of `text` if Mermaid 13 draws nothing for it. `link` is
 /// whether an `<a>` is open before it: only then is an `</a>` such a tag, and only else an `<a>`.
-fn tag_length(text: &str, link: &mut bool) -> Option<usize> {
+fn after_tag<'a>(text: &'a str, link: &mut bool) -> Option<&'a str> {
     let tag = text.strip_prefix('<')?;
     let name = tag.strip_prefix('/').unwrap_or(tag);
     let closes = name.len() < tag.len();
@@ -1245,11 +1245,9 @@ fn tag_length(text: &str, link: &mut bool) -> Option<usize> {
         let end = unquoted_angle(rest)?;
         (end == 0 || rest.starts_with(char::is_whitespace)).then_some(end)?
     };
-    if !rest[end..].starts_with('>') {
-        return None;
-    }
+    let after = rest[end..].strip_prefix('>')?;
     *link ^= name.eq_ignore_ascii_case("a");
-    Some(text.len() - rest.len() + end + 1)
+    Some(after)
 }
 
 /// Where the first `<` or `>` outside quotes is.
@@ -1274,9 +1272,9 @@ fn without_tags(line: &str, marks: bool, link: &mut bool) -> String {
     while let Some(at) = rest.find(|c| c == '<' || marks && matches!(c, '`' | '\\')) {
         let (before, after) = rest.split_at(at);
         plain.push_str(before);
-        if let Some(length) = tag_length(after, link) {
+        if let Some(next) = after_tag(after, link) {
             plain.push(characters::TAG);
-            rest = &after[length..];
+            rest = next;
             continue;
         }
         let kept = match after.split_at(1) {

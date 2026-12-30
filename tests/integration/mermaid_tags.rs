@@ -188,6 +188,23 @@ fn class_relations_lose_the_tags_in_their_numbers() {
 }
 
 #[test]
+fn a_tag_in_backticks_is_text_in_markdown_alone() {
+    let message = draw("sequenceDiagram\nA->>B: `<b>x</b>` y").join("\n");
+    assert!(message.contains(" `x` y "), "{message}");
+    for (text, drawn) in [
+        ("a `<b>x</b>` y", "a <b>x</b> y"),
+        ("a ``<b>x</b>`` y", "a `<b>x</b>` y"),
+        ("a `` <b>x</b> y", "a `` x y"),
+    ] {
+        let rows = draw(&format!("mindmap\n  root\n    {text}"));
+        assert!(rows[1].ends_with(&format!("- {drawn}")), "{rows:?}");
+    }
+    // A `\` before anything else is drawn, whatever it is before.
+    assert_eq!(label("`\\é<b>x</b> y`"), ["\\ex y"]);
+    assert_eq!(label("`<b>x</b> y\\`"), ["x y\\"]);
+}
+
+#[test]
 fn a_class_keeps_a_stereotype_that_looks_like_a_tag() {
     let drawn =
         draw("classDiagram\nclass A {\n<<b>>\n<<c <i>d</i>>>\n+x<b>\n}\n<<i>> B").join("\n");
@@ -199,10 +216,10 @@ fn a_class_keeps_a_stereotype_that_looks_like_a_tag() {
 
 #[test]
 fn a_gantt_section_breaks_at_a_closing_br_tag_too() {
-    let source = "gantt\ndateFormat YYYY-MM-DD\nsection a</br>b</BR />c</br x>d</b>e</ br>
+    let source = "gantt\ndateFormat YYYY-MM-DD\nsection a</br>b</BR />c</br x>d</b>e</ br></p >
 x</br>y :2026-01-01, 9d";
     let drawn = draw(source);
-    assert!(drawn[0].starts_with("a b cde</ br>"), "{drawn:?}");
+    assert!(drawn[0].starts_with("a b cde</ br></p >"), "{drawn:?}");
     assert!(drawn[1].trim_start().starts_with("xy "), "{drawn:?}");
 }
 
