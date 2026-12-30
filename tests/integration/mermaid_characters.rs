@@ -236,6 +236,15 @@ fn text_that_differs_only_outside_ascii_names_2_things() {
         mermaid("pie\n\"caf\u{e9}\" : 1\n\"cafe\" : 1").unwrap_err(),
         "Line 3: caf\u{e9} and cafe would both be drawn as cafe"
     );
+    // A name with other marks, codes or line breaks is another one, as it is written.
+    for (first, second) in [("*e*", "#42;e#42;"), ("a<br>b", "a#lt;br#gt;b")] {
+        let text = draw(&format!(
+            "requirementDiagram\nrequirement \"{first}\" {{\nid: 1\n}}\nrequirement \"{second}\" {{\nid: 2\n}}"
+        ));
+        assert_eq!(text.matches("<<requirement>>").count(), 2, "{text}");
+    }
+    let text = draw("requirementDiagram\nrequirement \"\\#9;\" {\nid: 1\n}");
+    assert!(text.contains(" &#9; "), "{text}");
     // A name is what is drawn, with no marks.
     for source in [
         "requirementDiagram\nrequirement \"\\*$*\" {\nid: 1\n}\nrequirement \"*e*\" {\nid: 2\n}",
@@ -335,6 +344,9 @@ fn a_picture_on_its_own_line_leaves_no_line() {
         "graph TD\nA[\"\u{1f464}\"]",
         "graph TD\nA[\"\u{1f464}<br/>\u{1f680}\"]",
         "graph TD\nA[\"\u{1f464}<br/>\"]",
+        "graph TD\nA[\"#32;<br>\u{1f464}\"]",
+        "mindmap\n  a[\"&nbsp;<br>**\u{1f464}**\"]",
+        "usecase-beta\nactor A(\"`#96; #96;<br>**\u{1f464}**`\")",
         "sequenceDiagram\nA->>B: \u{1f464}",
         "pie\n\"\u{1f464}\" : 1",
         "journey\n\u{301}: 5",
@@ -472,8 +484,13 @@ fn a_greek_diagram_has_short_greek_words_and_symbols() {
         assert!(text.contains(word), "{word}:\n{text}");
     }
     // A comment is not drawn, so its words count for nothing.
+    // Text that starts with a `#` is drawn, but for front matter's comments.
+    let text = self::draw("graph LR\nA[\"x\n#\u{3b1}\u{3b2}\u{3b3}\"] --> B[\u{3bc}\u{3b5}]");
+    assert!(text.contains("| me |"), "{text}");
     let yaml = "---\n# \u{3b1}\u{3b2}\u{3b3}\n---\ngraph LR\nA[\u{3bc}\u{3b5}]";
     assert!(self::draw(yaml).contains("muepsilon"));
+    let first = "%% \u{3b1}\u{3b2}\u{3b3}\ngraph LR\nA[\u{3bc}\u{3b5}]";
+    assert!(self::draw(first).contains("muepsilon"));
     let text = draw("\u{3bc}\u{3b5}\"]\n  %% \u{3b1}\u{3b2}\u{3b3}\nC[\"x");
     for word in ["muepsilon", "-eta>", " beta "] {
         assert!(text.contains(word), "{word}:\n{text}");

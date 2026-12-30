@@ -10,7 +10,7 @@ use super::graph::{
     BoxNode, Edge, EndMark, Flow, Graph, MAX_LINKS, MAX_NODES, count_entry, direction_statement,
     layout_fitted,
 };
-use super::{decode_marked, hold_codes, split_statements, timeline, unquoted};
+use super::{decode_marked, split_statements, timeline, unquoted};
 use crate::{Frame, MAX_INPUT_BYTES, Result};
 
 const REQ_TYPES: &[(&str, &str)] = &[
@@ -151,15 +151,15 @@ impl Reader {
         stereotype: Option<&str>,
     ) -> Result<usize> {
         let name = strip_class_suffix(name);
-        let shown = decode_marked(number, unquoted(name))?;
-        // The name as written, as 2 with other marks are 2 names.
-        let clean = hold_codes(unquoted(name), &['#', '&'])?;
+        // Mermaid tells names apart as they are written.
+        let name = unquoted(name);
+        let shown = decode_marked(number, name)?;
         if shown.is_empty() {
             return Err(format!(
                 "Line {number}: requirement node name cannot be empty"
             ));
         }
-        if let Some(&id) = self.ids.get(&clean) {
+        if let Some(&id) = self.ids.get(name) {
             if let Some(kind) = stereotype {
                 self.nodes[id].sections[0] = vec![format!("<<{kind}>>"), shown];
             }
@@ -171,7 +171,7 @@ impl Reader {
             ));
         }
         let id = self.nodes.len();
-        self.ids.insert(clean, id);
+        self.ids.insert(name.to_owned(), id);
         let header = match stereotype {
             Some(kind) => vec![format!("<<{kind}>>"), shown],
             None => vec![shown],

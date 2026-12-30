@@ -247,14 +247,31 @@ pub(super) fn syntax<'a>(raw: &'a str, text: &'a str) -> &'a str {
 pub(super) fn held<T>(source: &str, draw: impl FnOnce(&str) -> Result<T>) -> Result<T> {
     NAMES.set(None);
     let source = super::treeview::unboxed(source);
-    // Not a comment, of Mermaid's or of front matter.
-    let drawn = |line: &&str| {
-        let line = line.trim_start();
-        !line.starts_with("%%") && !line.starts_with('#')
-    };
-    let mut lines = source.lines().filter(drawn);
-    GREEK.set(!source.is_ascii() && lines.any(|line| latin::is_greek_text(letters(line.chars()))));
+    GREEK.set(is_greek(&source)?);
     draw(&encode(&source)?).map_err(|error| restored(&error))
+}
+
+/// Whether a line of `source` that is no comment holds a Greek word.
+fn is_greek(source: &str) -> Result<bool> {
+    if source.is_ascii() {
+        return Ok(false);
+    }
+    let body = body(source)?;
+    Ok(numbered_lines(source).any(|(number, line)| {
+        let start = line.trim_start();
+        let comment = if number < body { "#" } else { "%%" };
+        !start.starts_with(comment) && latin::is_greek_text(letters(line.chars()))
+    }))
+}
+
+/// The number of the first line after front matter.
+fn body(source: &str) -> Result<usize> {
+    let mut unread = |_, _: &[&str], _: &str| Ok(());
+    let body = front_lines(source, &mut unread)?
+        .0
+        .peek()
+        .map(|line| line.0);
+    Ok(body.unwrap_or(usize::MAX))
 }
 
 /// Mermaid text with each character outside ASCII held. Front matter is left as it is, and a
@@ -266,14 +283,13 @@ fn encode(source: &str) -> Result<Cow<'_, str>> {
     {
         return Ok(source.into());
     }
-    let mut unread = |_, _: &[&str], _: &str| Ok(());
-    let body = front_lines(source, &mut unread)?.0.peek().map(|l| l.0);
+    let body = body(source)?;
     let mut text = String::with_capacity(source.len());
     for (number, line) in numbered_lines(source) {
         if number > 1 {
             text.push('\n');
         }
-        if body.is_none_or(|body| number < body) {
+        if number < body {
             text.push_str(line);
             continue;
         }

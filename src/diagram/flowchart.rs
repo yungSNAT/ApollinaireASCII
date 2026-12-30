@@ -1289,25 +1289,26 @@ fn read_text(
         })
     };
     // Mermaid's lexer ends unquoted text at these; between marks, brackets and | as well.
-    let marks = if consume { "\"[](){}|" } else { "\"" };
+    let marks = match consume {
+        true if slanted => "[](){}",
+        true => "\"[](){}|",
+        false => "\"",
+    };
     let inner = if quotes && c.eat("\"") {
         let mut more = !c.rest().starts_with('`');
         let mut inner = quoted(c, what, start)?;
         while c.eat("\"\"") {}
+        more &= !c.rest().starts_with('"');
         // Mermaid reads on to the close, past any empty "", so "say \"hi\"" keeps each \ alone.
         while more {
             inner += &c.until(|rest| closed(rest, marks), what, start)?;
             more = c.eat("\"\"");
-            if more && slanted {
-                inner += "\"\"";
-            }
         }
         c.skip_breaks()?;
         inner
     } else {
         let plain = c.until(|rest| closed(rest, ""), what, start)?;
-        let mark = |c| marks.contains(c) && (quotes || c != '"');
-        if c.number > start.number && plain.contains(mark) {
+        if c.number > start.number && plain.contains(|c| marks.contains(c)) {
             return Err(start.fault(
                 what,
                 "is not closed, or its text needs double quotes around all of it",

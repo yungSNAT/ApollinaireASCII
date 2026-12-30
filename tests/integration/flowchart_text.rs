@@ -196,7 +196,8 @@ fn text_goes_on_after_its_closing_quote_as_mermaid_reads_it() {
         (r#"A[/"x"""/] --> B[\"x"""""/]"#, "A[x] --> B[x]"),
         (r#"A[/"x"""y""""/]"#, r##"A["xy#quot;#quot;#quot;#quot;"]"##),
         ("A[/ \"x\ny\"/]", "A[\"x<br>y\"]"),
-        ("A[/ x\"y\nz/]", "A[\"x#quot;y<br>z\"]"),
+        ("A[/x\"y|\nz/]", "A[\"x#quot;y|<br>z\"]"),
+        (r#"A[/"x" y|"z"/]"#, r##"A["x y|#quot;z#quot;"]"##),
         (
             r#"A[\ "`*x*`"\] --> B[/"a b"a"" /]"#,
             r##"A["#96;*x*#96;"] --> B["a ba#quot;#quot;"]"##,
@@ -218,6 +219,7 @@ fn text_goes_on_after_its_closing_quote_as_mermaid_reads_it() {
         r#"A["say "hi" now"]"#,
         r#"A["x" (y)]"#,
         r#"A["x" y"]"#,
+        r#"A[/"x""y"/]"#,
         "A[\"x\"\nB[\"y\"]",
     ] {
         assert_eq!(

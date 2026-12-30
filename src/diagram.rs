@@ -1247,9 +1247,13 @@ pub(super) fn split_breaks(number: usize, text: &str) -> Result<Vec<&str>> {
 
 /// Leave out each line that is only a picture, unless there is no other text.
 fn keep_shown(lines: &mut Vec<impl AsRef<str>>) {
-    let shown = |line: &str| characters::plain(line.trim());
+    let shown = |line: &str| {
+        // A code that is refused is so when its line is read.
+        let held = hold_codes(line, &['#', '&']).unwrap_or_else(|_| line.to_owned());
+        characters::plain(held.trim())
+    };
     let mut texts = lines.iter().filter_map(|line| shown(line.as_ref()));
-    if texts.any(|text| !text.is_empty()) {
+    if texts.any(|text| !text.trim().is_empty()) {
         lines.retain(|line| shown(line.as_ref()).is_some());
     }
 }
