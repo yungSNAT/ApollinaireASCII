@@ -44,7 +44,7 @@ pub fn pie(source: &str) -> Result<Frame> {
 }
 
 pub(super) fn pie_fitted(source: &str, max_width: Option<usize>) -> Result<Frame> {
-    super::characters::named_by_text();
+    super::characters::named_by_text(true);
     if source.len() > MAX_INPUT_BYTES {
         return Err("The pie chart exceeds the 16 MiB input limit".into());
     }

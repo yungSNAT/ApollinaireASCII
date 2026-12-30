@@ -23,7 +23,7 @@ pub(super) const CLOSES: &[&str] = &["))", ")", "]", "}}", "(-", "-)", "((", "("
 ///   indented less, and only the first node, the root, may have no parent.
 /// - A node is its text alone, or an id followed by its text in a shape: `[..]`, `(..)`,
 ///   `((..))`, `))..((`, `)..(` or `{{..}}`. Every shape is drawn alike. Text may be
-///   double-quoted, may use entity codes such as `#59;`, and breaks at `<br>`, `<br/>` or `</br>`.
+///   double-quoted, may use entity codes such as `#59;`, and breaks at `<br>` or `<br/>`.
 ///   In a shape it may go on over several lines. Marks of emphasis such as `**` are left out.
 /// - `::icon(..)` and `:::class` lines are skipped: the output has no icons or colour.
 ///
@@ -181,7 +181,7 @@ fn split_id(text: &str) -> Option<(&str, &str)> {
     Some(text.split_at(id))
 }
 
-/// A node's lines of text, broken at each `<br>`, `<br/>`, `<br />` or `</br>`.
+/// A node's lines of text, broken at each `<br>`, `<br/>` or `<br />`.
 pub(super) fn label(number: usize, text: &str) -> Result<Vec<String>> {
     let unclosed = || unclosed(number);
     let (inner, after) = if let Some((_, rest)) = split_id(text) {
@@ -232,11 +232,9 @@ pub(super) fn label(number: usize, text: &str) -> Result<Vec<String>> {
     }
     let mut lines = Vec::new();
     for row in inner.split('\n') {
-        for line in super::split_breaks(number, row)? {
-            let text = without_marks(line, true);
-            check_dropped(number, &text, line)?;
-            lines.push(text);
-        }
+        check_dropped(number, row, row)?;
+        let texts = super::split_breaks(number, row, true)?;
+        lines.extend(texts.iter().map(|text| without_marks(text, true)));
     }
     keep_shown(&mut lines);
     if lines.iter().all(|line| line.trim().is_empty()) {

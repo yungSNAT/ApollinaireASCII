@@ -187,7 +187,7 @@ fn node_metadata_outside_its_grammar_is_refused_with_its_line() {
             "Line 2: node metadata at column 2 has a label Mermaid draws as other than text",
         ),
         (
-            "A@{ label: \"a<br>b\" }",
+            "A@{ label: \"a & b\" }",
             "Line 2: node metadata at column 2 has a label Mermaid draws as other than text",
         ),
         (

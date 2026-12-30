@@ -416,8 +416,8 @@ fn without_marks(text: &str, codes: bool) -> String {
 
 /// Each line of `text` [`without_marks`], with a `<br>` between them.
 fn unmarked_lines(number: usize, text: &str) -> Result<String> {
-    let lines = split_breaks(number, text)?.into_iter();
-    let lines: Vec<_> = lines.map(|line| without_marks(line, true)).collect();
+    let lines = split_breaks(number, text, true)?;
+    let lines: Vec<_> = lines.iter().map(|line| without_marks(line, true)).collect();
     Ok(lines.join("<br>"))
 }
 
@@ -475,13 +475,25 @@ pub(super) fn prepend_title(
     };
     let cap = max_width.unwrap_or(crate::MAX_WIDTH).min(crate::MAX_WIDTH);
     let mut lines = Vec::new();
-    push_wrapped(
-        &mut lines,
-        &characters::ascii(title).unwrap_or_default(),
-        cap,
-    );
+    for line in title.split('\n') {
+        push_wrapped(
+            &mut lines,
+            &characters::ascii(line).unwrap_or_default(),
+            cap,
+        );
+    }
     lines.extend(frame.text().lines().map(str::to_string));
     lines_to_frame(lines, max_width, kind)
+}
+
+/// The title `text` in front matter as it is drawn, with a new line for each line break.
+fn front_title_text(number: usize, text: &str) -> Result<String> {
+    let held = characters::hold_all(text).unwrap_or_default();
+    let lines = split_breaks(number, &held, false)?;
+    let lines = lines
+        .iter()
+        .map(|line| characters::plain(line).unwrap_or_default());
+    Ok(lines.collect::<Vec<_>>().join("\n"))
 }
 
 pub(super) fn lines_to_frame(
@@ -735,15 +747,16 @@ pub(super) fn with_front_title(source: &str, render: Render) -> Result<crate::Fr
         let mut front_title = None;
         let _ = mermaid_lines_with(
             source,
-            |_, path, value| {
+            |number, path, value| {
                 if path == ["title"] {
-                    front_title = Some(value);
+                    front_title = Some(front_title_text(number, value));
                 }
                 Ok(())
             },
             |_, _| Ok(()),
         );
-        prepend_title(frame, front_title, None, "diagram")
+        let front_title = front_title.transpose()?;
+        prepend_title(frame, front_title.as_deref(), None, "diagram")
     })
 }
 
@@ -762,9 +775,9 @@ fn mermaid_held(source: &str, max_width: Option<usize>) -> Result<crate::Frame> 
         (None, None, None::<usize>, None);
     mermaid_lines_with(
         source,
-        |_, path, value| {
+        |number, path, value| {
             if path == ["title"] {
-                front_title = Some(value);
+                front_title = Some(front_title_text(number, value)?);
             }
             Ok(())
         },
@@ -805,7 +818,7 @@ fn mermaid_held(source: &str, max_width: Option<usize>) -> Result<crate::Frame> 
             flowchart::flowchart_fitted(source, max_width)?
         }
     };
-    prepend_title(frame, front_title, max_width, "diagram")
+    prepend_title(frame, front_title.as_deref(), max_width, "diagram")
 }
 
 /// Split a Mermaid line at each `;` outside double quotes and `#entity;` codes.
@@ -984,14 +997,14 @@ fn decode(number: usize, text: &str) -> Result<String> {
 /// `text` as 1 line of a drawing: its codes as their characters, and a space for each line break.
 pub(super) fn decode_span(number: usize, text: &str, source: &str) -> Result<String> {
     check_dropped(number, text, source)?;
-    let lines = split_breaks(number, text)?;
-    if let [line] = lines[..] {
+    let lines = split_breaks(number, text, false)?;
+    if let [line] = &lines[..] {
         return decode_unchecked(number, line);
     }
     let mut row = String::new();
     for line in lines
-        .into_iter()
-        .map(str::trim)
+        .iter()
+        .map(|line| line.trim())
         .filter(|line| !line.is_empty())
     {
         if !row.is_empty() {
@@ -1198,22 +1211,99 @@ fn hold_codes(text: &str, marks: &[char]) -> Result<String> {
 
 /// The lines of Mermaid text, each decoded.
 fn text_lines(number: usize, text: &str) -> Result<Vec<String>> {
-    split_breaks(number, text)?
-        .into_iter()
-        .map(|line| decode(number, line.trim()))
+    check_dropped(number, text, text)?;
+    split_breaks(number, text, false)?
+        .iter()
+        .map(|line| decode_unchecked(number, line.trim()))
         .collect()
 }
 
-/// Split Mermaid text at HTML line-break tags (`<\/?br\s*\/?>`, case-insensitive), matching
-/// Mermaid's `lineBreakRegex`, and at each written `\n` outside `$$` maths, refusing more than
-/// [`crate::MAX_HEIGHT`] breaks.
-pub(super) fn split_breaks(number: usize, text: &str) -> Result<Vec<&str>> {
+/// The HTML tags but `<a>` that Mermaid 13 draws nothing for. A `<br>` is one when it is no line
+/// break: `</br>` or `<br class=x>`.
+const TAGS: [&str; 12] = [
+    "b", "br", "del", "em", "i", "ins", "s", "strike", "strong", "sub", "sup", "u",
+];
+
+/// The length of the HTML tag at the start of `text` if Mermaid 13 draws nothing for it. `link` is
+/// whether an `<a>` is open before it: only then is an `</a>` such a tag, and only else an `<a>`.
+fn tag_length(text: &str, link: &mut bool) -> Option<usize> {
+    let tag = text.strip_prefix('<')?;
+    let name = tag.strip_prefix('/').unwrap_or(tag);
+    let closes = name.len() < tag.len();
+    let (name, rest) = name.split_at(name.find(|c: char| !c.is_ascii_alphabetic())?);
+    let end = if !name.eq_ignore_ascii_case("a") {
+        let end = rest.find(['<', '>'])?;
+        let known = TAGS.iter().any(|tag| name.eq_ignore_ascii_case(tag));
+        let inner = &rest[..end];
+        let whole = matches!(inner, "" | "/") || inner.starts_with(char::is_whitespace);
+        (known && whole).then_some(end)?
+    } else if closes != *link {
+        return None;
+    } else if closes {
+        rest.len() - rest.trim_start().len()
+    } else {
+        let end = unquoted_angle(rest)?;
+        (end == 0 || rest.starts_with(char::is_whitespace)).then_some(end)?
+    };
+    if !rest[end..].starts_with('>') {
+        return None;
+    }
+    *link ^= name.eq_ignore_ascii_case("a");
+    Some(text.len() - rest.len() + end + 1)
+}
+
+/// Where the first `<` or `>` outside quotes is.
+fn unquoted_angle(text: &str) -> Option<usize> {
+    let mut quote = None;
+    text.char_indices().find_map(|(at, c)| {
+        match quote {
+            None if matches!(c, '<' | '>') => return Some(at),
+            None => quote = Some(c).filter(|c| matches!(c, '"' | '\'')),
+            Some(mark) => quote = Some(mark).filter(|mark| *mark != c),
+        }
+        None
+    })
+}
+
+/// A line of Mermaid text with a [`characters::TAG`] for each HTML tag it draws nothing for. The
+/// `<` of any other is kept from starting one later. `marks` is whether the text is Markdown, where
+/// a tag in code or after a `\` is text. `link` is whether an `<a>` is open.
+fn without_tags(line: &str, marks: bool, link: &mut bool) -> String {
+    let mut plain = String::with_capacity(line.len());
+    let mut rest = line;
+    while let Some(at) = rest.find(|c| c == '<' || marks && matches!(c, '`' | '\\')) {
+        let (before, after) = rest.split_at(at);
+        plain.push_str(before);
+        if let Some(length) = tag_length(after, link) {
+            plain.push(characters::TAG);
+            rest = &after[length..];
+            continue;
+        }
+        let kept = match after.split_at(1) {
+            ("`", code) => code
+                .find('`')
+                .filter(|end| *end > 0)
+                .map_or(1, |end| end + 2),
+            ("\\", mark) if mark.starts_with(['<', '`', '\\']) => 2,
+            _ => 1,
+        };
+        let (kept, next) = after.split_at(kept);
+        plain.push_str(&kept.replace('<', "<\u{7f}"));
+        rest = next;
+    }
+    plain.push_str(rest);
+    plain
+}
+
+/// The lines of Mermaid text between its HTML line-break tags (`<br\s*\/?>`, case-insensitive)
+/// and at each written `\n` outside `$$` maths, each [`without_tags`], refusing more than
+/// [`crate::MAX_HEIGHT`] breaks. `marks` is whether the text is Markdown.
+pub(super) fn split_breaks(number: usize, text: &str, marks: bool) -> Result<Vec<String>> {
     let lower = text.to_ascii_lowercase();
     let mut lines = Vec::new();
     let mut at = 0;
     let tag = |tail: &str| {
-        let tail = tail.strip_prefix('/').unwrap_or(tail).strip_prefix("br")?;
-        let tail = tail.trim_start_matches([' ', '\t']);
+        let tail = tail.strip_prefix("br")?.trim_start_matches([' ', '\t']);
         let tail = tail.strip_prefix('/').unwrap_or(tail).strip_prefix('>')?;
         Some(tail.len())
     };
@@ -1241,20 +1331,25 @@ pub(super) fn split_breaks(number: usize, text: &str) -> Result<Vec<&str>> {
         }
     }
     lines.push(&text[at..]);
+    let mut link = false;
+    let lines = lines.into_iter();
+    let mut lines = lines
+        .map(|line| without_tags(line, marks, &mut link))
+        .collect();
     keep_shown(&mut lines);
     Ok(lines)
 }
 
 /// Leave out each line that is only a picture, unless there is no other text.
-fn keep_shown(lines: &mut Vec<impl AsRef<str>>) {
+fn keep_shown(lines: &mut Vec<String>) {
     let shown = |line: &str| {
         // A code that is refused is so when its line is read.
         let held = hold_codes(line, &['#', '&']).unwrap_or_else(|_| line.to_owned());
         characters::plain(held.trim())
     };
-    let mut texts = lines.iter().filter_map(|line| shown(line.as_ref()));
+    let mut texts = lines.iter().filter_map(|line| shown(line));
     if texts.any(|text| !text.trim().is_empty()) {
-        lines.retain(|line| shown(line.as_ref()).is_some());
+        lines.retain(|line| shown(line).is_some());
     }
 }
 

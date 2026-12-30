@@ -193,7 +193,7 @@ fn flowchart_edge_labels_strip_quotes_and_allow_embedded_delimiters() {
         ),
         (
             "flowchart TD\n  A -->|\"`[a](b)`\"| B",
-            "Line 2: a Markdown string is read only without ]( and any HTML tag but <br>",
+            "Line 2: a Markdown string is read only without ](",
         ),
         (
             "flowchart TD\n  A -- \"s\" -->|\"t\"| B",
@@ -277,10 +277,9 @@ fn multiline_br_labels_render_across_nodes_edges_and_directions() {
         .join("\n")
     );
 
-    // Every Mermaid `<\/?br\s*\/?>` variant (case-insensitive) breaks lines in nodes and edges.
+    // Every Mermaid `<br\s*\/?>` variant (case-insensitive) breaks lines in nodes and edges.
     for tag in [
-        "<br>", "<BR>", "<bR>", "<br/>", "<BR/>", "<br />", "<Br   />", "</br>", "</BR>", "</br >",
-        "</BR/>",
+        "<br>", "<BR>", "<bR>", "<br/>", "<BR/>", "<br />", "<Br   />",
     ] {
         let node_out = draw(&format!("flowchart TD\n  A[one{tag}two]"));
         assert_eq!(
@@ -296,7 +295,7 @@ fn multiline_br_labels_render_across_nodes_edges_and_directions() {
     }
 
     // Non-break tags remain literal text.
-    for tag in ["<br/ >", "<br//>", "<brx>", "<b>hi</b>", "<tag>"] {
+    for tag in ["<br/ >", "<br//>", "<brx>", "<tag>"] {
         let out = draw(&format!("flowchart TD\n  A[\"x{tag}y\"]"));
         assert!(out.contains(&format!("| x{tag}y |")), "{tag:?}:\n{out}");
     }

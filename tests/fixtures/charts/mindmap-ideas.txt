@@ -1,9 +1,9 @@
-Ideas                         
-|-- A quoted label            
-|   over 2 lines              
-|-- Bold and soft             
-|   |-- Cloud                 
-|   |-- Bang                  
-|   `-- Hexagon               
-|-- Plain <a href="x">link</a>
-`-- Quoted "inside" text      
+Ideas                   
+|-- A quoted label      
+|   over 2 lines        
+|-- Bold and soft       
+|   |-- Cloud           
+|   |-- Bang            
+|   `-- Hexagon         
+|-- Plain link          
+`-- Quoted "inside" text

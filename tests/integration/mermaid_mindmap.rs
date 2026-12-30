@@ -84,13 +84,8 @@ fn mindmap_fits_a_narrow_width_or_says_how_wide_it_must_be() {
 
 #[test]
 fn mindmap_breaks_text_at_every_br_form_mermaid_matches() {
-    // Mermaid 12.3.0's pattern is /<\/?br\s*\/?>/gi; a line here can hold only spaces and tabs.
+    // Mermaid 13.0.0's pattern is /<br\s*\/?>/gi; a line here can hold only spaces and tabs.
     for tag in [
-        "</br>",
-        "</BR>",
-        "</br >",
-        "</BR/>",
-        "</br\t>",
         "<br>",
         "<BR>",
         "<bR>",
@@ -113,6 +108,11 @@ fn mindmap_breaks_text_at_every_br_form_mermaid_matches() {
         let source = format!("mindmap\n  A[one{tag}two]");
         let drawn = format!("one{}two", tag.replace('\t', " "));
         assert_eq!(rows(mindmap(&source).unwrap()), [drawn], "{tag:?}");
+    }
+    // These are tags, though no line break.
+    for tag in ["</br>", "</BR>", "</br >", "</BR/>", "</br\t>", "<br x>"] {
+        let source = format!("mindmap\n  A[one{tag}two]");
+        assert_eq!(rows(mindmap(&source).unwrap()), ["onetwo"], "{tag:?}");
     }
 }
 

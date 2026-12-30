@@ -352,9 +352,17 @@ impl Reader {
 
     fn add_member(&mut self, number: usize, class_id: usize, raw: &str) -> Result<()> {
         count_entry(&mut self.entries, number, "a class diagram", "members")?;
-        let lines = text_lines(number, raw)?;
+        // The marks round a stereotype's name are part of no tag.
+        let raw = raw.trim();
+        let name = raw
+            .strip_prefix("<<")
+            .and_then(|raw| raw.strip_suffix(">>"));
+        let lines = match name {
+            Some(name) => vec![format!("<<{}>>", decode(number, name)?)],
+            None => text_lines(number, raw)?,
+        };
         let member = lines.join(" ");
-        let syntax = super::characters::syntax(raw.trim(), &member);
+        let syntax = super::characters::syntax(raw, &member);
         let class = &mut self.classes[class_id];
         if syntax.starts_with("<<") && syntax.ends_with(">>") {
             class.stereotypes.extend(lines);
@@ -483,6 +491,8 @@ impl Reader {
         };
         let (left_name, card_left) = split_left_card(relation.left.trim());
         let (card_right, right_name) = split_right_card(relation.right.trim());
+        let card = |card: Option<&str>| card.map(|card| decode(number, card)).transpose();
+        let (card_left, card_right) = (card(card_left)?, card(card_right)?);
         // A `()` at 1 end only makes the name there an interface, drawn anew each time.
         let circle = |mark: Option<EndMark>| mark == Some(EndMark::Circle);
         let ends = (circle(relation.tail), circle(relation.head));
@@ -499,8 +509,7 @@ impl Reader {
         let mut text = text_lines(number, label_part.unwrap_or_default())?;
         // An arrowhead does not show an extension's triangle, so its symbol says it.
         let tag = relation.symbol.contains('|').then_some(relation.symbol);
-        let edge_text = compose_edge_label(tag, card_left, card_right, &text[0]);
-        text[0] = super::characters::name(number, &edge_text)?;
+        text[0] = compose_edge_label(tag, card_left, card_right, &text[0]);
         if from == to {
             count_entry(&mut self.entries, number, "a class diagram", "members")?;
             let mut node = BoxNode {
@@ -634,8 +643,8 @@ fn split_right_card(text: &str) -> (Option<&str>, &str) {
 
 fn compose_edge_label(
     tag: Option<&str>,
-    card_left: Option<&str>,
-    card_right: Option<&str>,
+    card_left: Option<String>,
+    card_right: Option<String>,
     label: &str,
 ) -> String {
     let mut parts: Vec<String> = Vec::new();
@@ -644,7 +653,7 @@ fn compose_edge_label(
     }
     match (card_left, card_right) {
         (Some(l), Some(r)) => parts.push(format!("{l} to {r}")),
-        (Some(c), None) | (None, Some(c)) => parts.push(c.to_owned()),
+        (Some(c), None) | (None, Some(c)) => parts.push(c),
         (None, None) => {}
     }
     if !label.is_empty() {

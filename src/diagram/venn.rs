@@ -28,7 +28,7 @@ pub fn venn(source: &str) -> Result<Frame> {
 }
 
 pub(super) fn venn_fitted(source: &str, max_width: Option<usize>) -> Result<Frame> {
-    super::characters::named_by_text();
+    super::characters::named_by_text(true);
     let mut reader = Reader::default();
     super::parse_kind_lines(
         source,

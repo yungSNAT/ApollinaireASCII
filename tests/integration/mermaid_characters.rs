@@ -17,7 +17,7 @@ fn draw(source: &str) -> String {
 }
 
 /// A diagram of each type, in the order they are listed, with `$` where text goes.
-const TYPES: &str = r#"flowchart TD
+pub const TYPES: &str = r#"flowchart TD
 A["$"] --> B
 
 sequenceDiagram

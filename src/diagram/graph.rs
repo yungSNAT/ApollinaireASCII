@@ -8,7 +8,7 @@
 //! are placed over their neighbours and channels are routed with orthogonal jogs. [`group`] draws
 //! frames round groups of boxes, each laid out this way on its own.
 
-use super::{decode, split_breaks};
+use super::text_lines;
 use crate::{Frame, MAX_HEIGHT, MAX_WIDTH, Result};
 use std::collections::{BTreeMap, HashMap};
 
@@ -331,12 +331,9 @@ impl Note {
     }
 
     pub(super) fn add(&mut self, number: usize, text: &str) -> Result<()> {
-        for line in split_breaks(number, text)? {
-            let line = decode(number, line.trim())?;
-            if !line.is_empty() {
-                self.text.push(line);
-            }
-        }
+        let lines = text_lines(number, text)?;
+        self.text
+            .extend(lines.into_iter().filter(|line| !line.is_empty()));
         Ok(())
     }
 

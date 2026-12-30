@@ -217,10 +217,7 @@ fn with_data(number: usize, mut lines: Vec<String>, data: &str) -> Result<Vec<St
         if value.is_empty() || !matches!(key, "label" | "ticket" | "assigned" | "priority") {
             continue;
         }
-        let text = super::split_breaks(number, &value)?
-            .into_iter()
-            .map(|line| super::decode(number, line.trim()))
-            .collect::<Result<Vec<_>>>()?;
+        let text = super::text_lines(number, &value)?;
         if key == "label" {
             lines = text;
         } else {

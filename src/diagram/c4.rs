@@ -76,7 +76,7 @@ pub fn c4(source: &str) -> Result<Frame> {
 }
 
 pub(super) fn c4_fitted(source: &str, max_width: Option<usize>) -> Result<Frame> {
-    super::characters::named_by_text();
+    super::characters::named_by_text(false);
     let mut reader = Reader::default();
     super::parse_kind_lines(source, "C4 diagram", HEADERS, true, |number, _, trimmed| {
         reader.statement(number, trimmed)
@@ -193,8 +193,8 @@ impl<'a> Args<'a> {
         if text.trim().is_empty() {
             return Ok(Vec::new());
         }
-        split_breaks(self.number, text)?
-            .into_iter()
+        split_breaks(self.number, text, false)?
+            .iter()
             .map(|line| decode_span(self.number, line.trim(), source))
             .collect()
     }

@@ -218,7 +218,7 @@ fn kanban_cards_read_their_data_as_yaml() {
             "Do (ABC-1, High)",
             "New text (It's Sam)",
             "Go (12)",
-            "Tag (<b class=\"k\">T-1</b>)",
+            "Tag (T-1)",
             "One line ",
             "and more (A B)",
             "!bare",
