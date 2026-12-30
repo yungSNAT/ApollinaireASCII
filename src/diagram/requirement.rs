@@ -57,7 +57,7 @@ pub fn requirement_diagram(source: &str) -> Result<Frame> {
 }
 
 pub(super) fn requirement_fitted(source: &str, max_width: Option<usize>) -> Result<Frame> {
-    super::characters::named_by_text(false);
+    super::characters::named_by_text();
     if source.len() > MAX_INPUT_BYTES {
         return Err("The requirement diagram exceeds the 16 MiB input limit".into());
     }

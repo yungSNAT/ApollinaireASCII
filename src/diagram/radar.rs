@@ -29,7 +29,7 @@ pub fn radar(source: &str) -> Result<Frame> {
 }
 
 pub(super) fn radar_fitted(source: &str, max_width: Option<usize>) -> Result<Frame> {
-    super::characters::named_by_text(true);
+    super::characters::named_by_text();
     let mut reader = Reader {
         show_legend: true,
         ticks: 5,

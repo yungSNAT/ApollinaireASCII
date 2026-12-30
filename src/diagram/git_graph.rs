@@ -61,7 +61,7 @@ pub fn git_graph(source: &str) -> Result<Frame> {
 }
 
 pub(super) fn git_graph_fitted(source: &str, max_width: Option<usize>) -> Result<Frame> {
-    super::characters::named_by_text(false);
+    super::characters::named_by_text();
     draw(&parse(source)?, max_width)
 }
 

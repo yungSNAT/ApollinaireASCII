@@ -983,6 +983,12 @@ pub(super) fn clean_quoted(number: usize, raw: &str) -> Result<String> {
     decode(number, unquoted(raw))
 }
 
+/// The name `raw`, quoted or not.
+fn clean_name(number: usize, raw: &str) -> Result<Name> {
+    let text = unquoted(raw);
+    Name::read(number, text, text)
+}
+
 /// `raw` without the white space and then the quotes round it.
 pub(super) fn unquoted(raw: &str) -> &str {
     let raw = raw.trim();
@@ -1013,6 +1019,32 @@ pub(super) fn decode_span(number: usize, text: &str, source: &str) -> Result<Str
         row.push_str(&decode_unchecked(number, line)?);
     }
     Ok(row)
+}
+
+/// A name that is told from the others as Mermaid does it: `<b>a</b>` is not `a`, though both are
+/// drawn alike.
+#[derive(Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+struct Name {
+    /// As it is drawn.
+    text: String,
+    /// With its tags and line breaks as they are written.
+    written: String,
+}
+
+impl Name {
+    /// The name `text`, from `source`.
+    fn read(number: usize, text: &str, source: &str) -> Result<Self> {
+        Ok(Self {
+            text: decode_span(number, text, source)?,
+            written: decode_unchecked(number, text)?,
+        })
+    }
+}
+
+impl std::fmt::Display for Name {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.text)
+    }
 }
 
 /// `text` with its codes as their characters, and each line break as it is written.

@@ -237,7 +237,7 @@ The first statement of the text picks any other diagram:
 - `zenuml` draws participants, groups, `->` and `method()` messages, `new`, `return`, comments, notes over participants (`ref`), dividers (`== text ==`) and `if`, `while`, `opt`, `par`, `critical`, `section`, `try` and other blocks, each framed.
 - The 4 railroad notations have their own table below.
 
-As Mermaid 13 does, text in every type leaves out the HTML tags `<a>`, `<b>`, `<del>`, `<em>`, `<i>`, `<ins>`, `<s>`, `<strike>`, `<strong>`, `<sub>`, `<sup>` and `<u>`, opening or closing, in any letter case and with any attributes, and a `<br>` that is no line break, such as `</br>` or `<br class="x">`. So `<i class="fa fa-car"></i> Car` is drawn as `Car`. Any other tag is text, as is every tag in a tree view, a Git graph's commit, branch or tag and an event model's data. In a pie, radar, sankey, venn or Wardley diagram, 2 names that only a tag tells apart are refused.
+As Mermaid 13 does, text leaves out the HTML tags `<a>`, `<b>`, `<del>`, `<em>`, `<i>`, `<ins>`, `<s>`, `<strike>`, `<strong>`, `<sub>`, `<sup>` and `<u>`, opening or closing, in any letter case and with or without attributes, and a `<br>` that is no line break, such as `</br>` or `<br class="x">`. So `<i class="fa fa-car"></i> Car` is drawn as `Car`. Any other tag is text, as is every tag in a tree view, a Git graph's commit, branch or tag, an event model's data and the parts of a railroad diagram's rules.
 
 In class, ER and state diagrams text breaks at `<br>` or a written `\n`, and style statements, `:::` classes and `click` are skipped. As in Mermaid, `accTitle` and `accDescr` are read past in every type that has them.
 

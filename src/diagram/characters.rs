@@ -114,17 +114,14 @@ const MARKS: &[(&str, &str)] = &[
 thread_local! {
     /// In a diagram whose things are named by their text, the held text behind each text drawn.
     static NAMES: RefCell<Option<HashMap<String, String>>> = const { RefCell::new(None) };
-    /// Whether 2 of those texts are not the same when only 1 has an HTML tag.
-    static TAGGED: Cell<bool> = const { Cell::new(false) };
     /// Whether the diagram being read is in Greek, so its shortest words are no symbols.
     static GREEK: Cell<bool> = const { Cell::new(false) };
 }
 
-/// The diagram being read names things by their text, so no 2 of its texts may be drawn alike.
-/// `tags` is whether that goes for texts that only an HTML tag tells apart.
-pub(super) fn named_by_text(tags: bool) {
+/// The diagram being read names things by their text, so no 2 of its texts may be drawn alike,
+/// unless only HTML tags tell them apart.
+pub(super) fn named_by_text() {
     NAMES.set(Some(HashMap::new()));
-    TAGGED.set(tags);
 }
 
 /// The ASCII for a character outside it, or `None` for one with no ASCII form.
@@ -335,13 +332,9 @@ pub(super) fn alike(first: &str, second: &str, text: &str) -> String {
 /// Held text from a diagram as it is drawn.
 pub(super) fn drawn(held: &str) -> Result<String> {
     let text = plain(held).ok_or("this text has nothing to draw in ASCII")?;
-    let mut held = held.replace(SEAM, "");
-    if !TAGGED.get() {
-        // The space beside a tag may be drawn or not.
-        let words = held.replace(TAG, "");
-        held = words.split_whitespace().collect::<Vec<_>>().join(" ");
-    }
-    let held = &held;
+    // The space beside a tag may be drawn or not.
+    let words = held.replace([SEAM, TAG], "");
+    let held = &words.split_whitespace().collect::<Vec<_>>().join(" ");
     let other = NAMES.with_borrow_mut(|names| {
         let first = names.as_mut()?.entry(text.clone()).or_insert(held.clone());
         (first != held).then(|| first.clone())

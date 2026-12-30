@@ -6,7 +6,7 @@
 
 use std::collections::HashSet;
 
-use super::{check_min_width, clean_quoted, graph::wrap_lines, push_wrapped};
+use super::{Name, check_min_width, clean_name, clean_quoted, graph::wrap_lines, push_wrapped};
 use crate::{Frame, Result};
 
 const MAX_REGIONS: usize = 64;
@@ -28,7 +28,7 @@ pub fn venn(source: &str) -> Result<Frame> {
 }
 
 pub(super) fn venn_fitted(source: &str, max_width: Option<usize>) -> Result<Frame> {
-    super::characters::named_by_text(true);
+    super::characters::named_by_text();
     let mut reader = Reader::default();
     super::parse_kind_lines(
         source,
@@ -56,7 +56,7 @@ enum Target {
 #[derive(Default)]
 struct Reader {
     title: Option<String>,
-    defined: HashSet<String>,
+    defined: HashSet<Name>,
     sets: Vec<Region>,
     unions: Vec<Region>,
     last: Option<Target>,
@@ -186,11 +186,11 @@ impl Reader {
         self.check_capacity(number)?;
         let (head, size) = split_size(number, rest)?;
         let (id_raw, label) = split_bracket_label(number, head)?;
-        let id = clean_quoted(number, id_raw)?;
-        if id.is_empty() {
+        let id = clean_name(number, id_raw)?;
+        if id.text.is_empty() {
             return Err(format!("Line {number}: set name cannot be empty"));
         }
-        let header = format_header(label.as_deref().unwrap_or(&id), None, size.as_deref());
+        let header = format_header(label.as_deref().unwrap_or(&id.text), None, size.as_deref());
         self.defined.insert(id);
         let idx = self.sets.len();
         self.sets.push(Region {
@@ -207,8 +207,8 @@ impl Reader {
         let (ids_raw, label) = split_bracket_label(number, head)?;
         let mut names = Vec::new();
         for part in split_csv_outside_quotes(ids_raw) {
-            let name = clean_quoted(number, part)?;
-            if name.is_empty() {
+            let name = clean_name(number, part)?;
+            if name.text.is_empty() {
                 return Err(format!("Line {number}: empty set name in union"));
             }
             if !self.defined.contains(&name) {
@@ -216,7 +216,7 @@ impl Reader {
                     "Line {number}: union references undefined set `{name}`"
                 ));
             }
-            names.push(name);
+            names.push(name.text);
         }
         if names.len() < 2 {
             return Err(format!("Line {number}: union needs at least two sets"));

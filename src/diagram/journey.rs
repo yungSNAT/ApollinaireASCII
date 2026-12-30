@@ -6,7 +6,7 @@
 
 use super::graph::wrap_lines;
 use super::timeline::accessibility;
-use super::{after_kind, decode, entity_length, number_text, split_statements};
+use super::{Name, after_kind, decode, entity_length, number_text, split_statements};
 use crate::{Frame, MAX_HEIGHT, MAX_INPUT_BYTES, MAX_WIDTH, Result};
 
 /// Each task takes a row, so no more can be drawn.
@@ -73,7 +73,7 @@ struct Reader {
     /// The line of an `accDescr {` block still open.
     block: Option<usize>,
     title: Option<String>,
-    sections: Vec<String>,
+    sections: Vec<Name>,
     tasks: Vec<Task>,
 }
 
@@ -154,7 +154,7 @@ impl Reader {
                         "Line {number}: a user journey has at most {MAX_TASKS} sections"
                     ));
                 }
-                self.sections.push(decode(number, rest)?);
+                self.sections.push(Name::read(number, rest, rest)?);
             }
             _ => self.task(number, stmt)?,
         }
@@ -243,6 +243,8 @@ fn draw(reader: &Reader, max_width: Option<usize>) -> Result<Frame> {
     // Each wrapped row holds at most `width` bytes other than spaces, so a text with more is
     // refused before it is wrapped.
     let wrap = |text: &str, width: usize| {
+        // No task may have a name to draw.
+        let width = width.max(1);
         let filled = text.bytes().filter(|byte| *byte != b' ').count();
         if filled.div_ceil(width) > MAX_HEIGHT {
             return Err(format!(
@@ -259,13 +261,13 @@ fn draw(reader: &Reader, max_width: Option<usize>) -> Result<Frame> {
     // As Mermaid does, a heading starts where the section's name changes.
     let mut section = None;
     for (task, score) in reader.tasks.iter().zip(&scores) {
-        let name = task.section.map(|index| reader.sections[index].as_str());
+        let name = task.section.map(|index| &reader.sections[index]);
         // A name only changes to another name: tasks before the first section come first.
         if name != section
             && let Some(name) = name
         {
             section = Some(name);
-            lines.extend(wrap(name, budget)?);
+            lines.extend(wrap(&name.text, budget)?);
         }
         let pad = if label > indent(task) {
             indent(task)

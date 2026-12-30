@@ -141,12 +141,40 @@ fn a_link_stays_open_on_the_next_line_of_its_text() {
 }
 
 #[test]
-fn names_that_only_a_tag_tells_apart_are_refused() {
+fn names_that_only_a_tag_tells_apart_are_drawn_apart() {
+    let pie = "pie title <b>a</b>\n\"<b>a</b>\" : 1\n\"<i>a</i>\" : 2\n\"a\" : 5\n\"<b>a</b>\" : 9";
+    let pie = draw(pie).join("\n");
+    for share in [" 13%", " 25%", " 63%"] {
+        assert!(pie.contains(share), "{share}:\n{pie}");
+    }
+    let sankey = draw("sankey-beta\n<b>a</b>,b,1\n<i>a</i>,<b>a</b>,2\n<i>a</i>,b,4").join("\n");
+    for text in ["a (6) ", "a (2) ", "[Stage 2 -> 3]"] {
+        assert!(sankey.contains(text), "{text}:\n{sankey}");
+    }
+    let venn =
+        "venn-beta\nset \"<b>a</b>\"\nset \"a\"\nunion \"<b>a</b>\",\"a\"\ntext \"<i>a</i>\"";
+    assert!(draw(venn).join("\n").contains("| a & a |"));
     assert_eq!(
-        mermaid("pie\n\"<b>a</b>\" : 1\n\"a\" : 2").unwrap_err(),
-        "Line 3: <...>a<...> and a would both be drawn as a"
+        mermaid("venn-beta\nset \"<b>a</b>\"\nset b\nunion \"a\",b").unwrap_err(),
+        "Line 4: union references undefined set `a`"
     );
-    assert_eq!(draw("sankey-beta\n<b>a</b>,b,1\n<b>a</b>,c,1").len(), 3);
+    let wardley = "wardley-beta\ntitle <b>a</b>\ncomponent \"<b>a</b>\" [0.5, 0.5]
+component a [0.3, 0.3]\na -> \"<b>a</b>\"\nevolve \"<b>a</b>\" 0.8\nnote \"<i>a</i>\" [0.1, 0.1]
+pipeline a {\n  component \"<i>a</i>\" [0.4]\n}";
+    let wardley = draw(wardley).join("\n");
+    for text in [
+        "A: a (0.50, 0.50) -> 0.80",
+        "B: a (0.30, 0.30)\n",
+        "Pipeline B a: C a",
+        "  a -> a",
+    ] {
+        assert!(wardley.contains(text), "{text}:\n{wardley}");
+    }
+    let radar =
+        "radar-beta\ntitle <b>S</b>\naxis a[\"<i>S</i>\"], b[\"S\"], c\ncurve x[\"S\"]{1,2,3}";
+    assert_eq!(draw(radar)[0], "S");
+    let journey = "journey\nsection <b>A</b>\nx: 5: Me\nsection A\ny: 5: Me\nsection A\nz: 5: Me";
+    assert_eq!(draw(journey).iter().filter(|row| *row == "A").count(), 2);
     // These have names of their own.
     let source = "requirementDiagram\nrequirement a {\ntext: \"<b>x</b>\"\nrisk: low\n}
 requirement b {\ntext: \"x\"\n}";
@@ -154,6 +182,16 @@ requirement b {\ntext: \"x\"\n}";
     for text in ["<b>x</b>", "<i class='fa'></i> x", "x <b></b> "] {
         let source = format!("C4Context\nPerson(a, \"{text}\")\nPerson(b, \"x\")");
         assert_eq!(draw(&source).join("\n").matches(" x ").count(), 2);
+    }
+}
+
+#[test]
+fn a_journey_whose_names_are_only_tags_is_drawn() {
+    for name in ["<b></b>", "<i class='fa'></i>", "<br>"] {
+        assert_eq!(
+            draw(&format!("journey\n{name}: 5: Me"))[0].trim_start(),
+            "[#####] 5 :)  Me"
+        );
     }
 }
 
