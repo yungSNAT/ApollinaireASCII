@@ -5,7 +5,8 @@
 
 use super::graph::{BoxNode, Edge, EndMark, Flow, MAX_LINKS, count_link, parse_direction};
 use super::{
-    clean_quoted, handle_block_or_acc, split_breaks, split_unquoted, strip_inline_comment,
+    clean_quoted, decode_span, handle_block_or_acc, split_breaks, split_unquoted,
+    strip_inline_comment, unquoted,
 };
 use crate::Result;
 
@@ -176,8 +177,8 @@ pub(super) fn parse_node_expr(number: usize, raw: &str) -> Result<(String, Optio
             let id = clean[..pos].trim();
             if is_node_id(id) {
                 check_label(number, inner)?;
-                let text = clean_quoted(number, inner.trim().trim_matches('`'))?;
-                return Ok((id.to_string(), Some(split_label_lines(number, &text)?)));
+                let lines = split_label_lines(number, inner.trim().trim_matches('`'))?;
+                return Ok((id.to_string(), Some(lines)));
             }
         }
     }
@@ -218,14 +219,16 @@ fn is_node_id(s: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.'))
 }
 
-/// Split decoded Mermaid label text on `<br>` tags and trim empty rows, preserving one blank row.
+/// The rows of a Mermaid label, quoted or not, split at its `<br>` tags. Empty rows are dropped,
+/// but for 1 where there is no other.
 pub(super) fn split_label_lines(number: usize, text: &str) -> Result<Vec<String>> {
-    let lines: Vec<String> = split_breaks(number, text)?
+    let text = unquoted(text);
+    let lines = split_breaks(number, text)?;
+    let lines = lines
         .into_iter()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_string)
-        .collect();
+        .map(|line| decode_span(number, line.trim(), text));
+    let mut lines = lines.collect::<Result<Vec<_>>>()?;
+    lines.retain(|line| !line.trim().is_empty());
     Ok(if lines.is_empty() {
         vec![String::new()]
     } else {

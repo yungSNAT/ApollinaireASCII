@@ -294,7 +294,7 @@ fn timeline_refuses_what_it_cannot_draw_with_the_line() {
 
 #[test]
 fn timeline_draws_only_printable_ascii_and_refuses_other_bytes() {
-    for source in ["timeline\n2002 : \u{4e2d}", "timeline\n\u{42e} : x"] {
+    for source in ["timeline\n2002 : \u{4e2d}", "timeline\n\u{4e2d} : x"] {
         let error = mermaid(source).unwrap_err();
         assert!(error.contains("cannot be written in ASCII"), "{error}");
     }

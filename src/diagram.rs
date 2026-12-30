@@ -43,6 +43,7 @@ mod ishikawa;
 mod journey;
 mod kanban;
 mod lane_syntax;
+mod latin;
 mod markdown;
 mod mindmap;
 mod packet;
@@ -122,10 +123,11 @@ pub use zenuml::zenuml;
 /// (`railroad-ebnf`, `railroad-abnf`, `railroad-peg`, `railroad`) or `zenuml`.
 ///
 /// In every type, text holding characters outside ASCII is written in ASCII: accented Latin
-/// letters without their accents, and quotes, dashes, arrows and other common marks as `"`, `-`,
+/// letters without their accents, Cyrillic, Greek, Korean and Japanese kana spelt in Latin
+/// letters, and quotes, dashes, arrows and other common marks as `"`, `-`,
 /// `->` and the like, always as text and never as Mermaid syntax. `\u{2705}` is `[ok]`,
 /// `\u{274c}` is `[no]`, `\u{26a0}` is `[!]` and `\u{2753}` is `?`; most other emoji are left
-/// out. Text with nothing left to draw, any other character, such as a Chinese or Cyrillic one,
+/// out. Text with nothing left to draw, any other character, such as a Chinese one,
 /// except on a comment line, and 2 texts that would be drawn alike in a type that tells things
 /// apart by their text are refused with their line number.
 ///
@@ -339,76 +341,89 @@ pub(super) fn after_kind<'a>(line: &'a str, kind: &str) -> Option<&'a str> {
     })
 }
 
-/// `text` without the `*` and `_` that mark emphasis in Markdown, the backticks round code and
-/// the backslash before a mark that is no mark.
-fn without_marks(text: &str) -> String {
-    let mut chars: Vec<Option<char>> = text.chars().map(Some).collect();
-    // The runs of `*` and of `_` that may open emphasis: where each starts and what is left of it.
-    let mut open: [Vec<(usize, usize)>; 2] = Default::default();
-    let mut read = 0;
-    for start in 0..chars.len() {
-        if start < read {
-            continue;
-        }
-        let Some(mark @ ('*' | '_' | '`' | '\\')) = chars[start] else {
-            continue;
-        };
-        if mark == '\\' {
-            let marked = chars.get(start + 1).copied().flatten();
-            if marked.is_some_and(|c| c.is_ascii_punctuation()) {
-                chars[start] = None;
-            }
-            read = start + 2;
-            continue;
-        }
-        let same = chars[start..].iter().take_while(|&&c| c == Some(mark));
-        let mut left = same.count();
-        let end = start + left;
-        read = end;
-        let kind = match mark {
-            '*' => 0,
-            '_' => 1,
-            _ => {
-                let close = chars[end..].iter().position(|&c| c == Some('`'));
-                if let (1, Some(length)) = (left, close) {
-                    chars[start] = None;
-                    chars[end + length] = None;
-                    read = end + length;
+/// Held `text` without the marks Mermaid 13 reads as Markdown: `*` and `_` round emphasis, the
+/// backticks round code and the backslash before a mark that is no mark. A [`characters::SEAM`]
+/// is left for each, so that what was on either side of it is read as no code or line break.
+/// `codes` is whether Mermaid reads entity codes such as `#35;` in the text after this.
+fn without_marks(text: &str, codes: bool) -> String {
+    // The length of `text` from the last of each mark on.
+    let last = ["*", "_", "**", "__"].map(|mark| text.rfind(mark).map_or(0, |at| text[at..].len()));
+    let mut plain = String::with_capacity(text.len());
+    // Whether italic and bold text is open, by either mark.
+    let mut open = [false; 2];
+    let mut before = None;
+    let mut rest = text;
+    while let Some(c) = rest.chars().next() {
+        rest = &rest[c.len_utf8()..];
+        let previous = before.replace(c);
+        match c {
+            '\\' if rest.starts_with(|c: char| c.is_ascii_punctuation()) => {
+                let (mark, next) = rest.split_at(1);
+                plain.push(characters::SEAM);
+                // Mermaid writes a code it knows as HTML's first, so `\#35;` is drawn `&#35;` and
+                // `\#lt;` `&lt;`. Any other is left whole, to be refused as it is with no `\`.
+                let code = entity_length(rest).filter(|_| codes && mark == "#");
+                let code = code.map(|length| &rest[1..length - 1]);
+                let (written, known) = match code {
+                    None => (mark, true),
+                    Some(code) if code.bytes().all(|b| b.is_ascii_digit()) => ("&#", true),
+                    Some(code) => {
+                        let known = ENTITIES.iter().any(|known| known.0 == code);
+                        (if known { "&" } else { mark }, known)
+                    }
+                };
+                plain.push_str(written);
+                if known {
+                    plain.push(characters::SEAM);
                 }
-                continue;
+                before = mark.chars().next();
+                rest = next;
             }
-        };
-        // Whether white space, or that or punctuation, is beside the run. A mark taken out counts
-        // as punctuation.
-        let side = |beside: Option<&Option<char>>| match beside {
-            Some(Some(c)) => (c.is_whitespace(), !c.is_alphanumeric()),
-            Some(None) => (false, true),
-            None => (true, true),
-        };
-        let (before, after) = (side(chars[..start].last()), side(chars.get(end)));
-        let opens = !after.0 && (!after.1 || before.1) && (mark == '*' || before.1);
-        let closes = !before.0 && (!before.1 || after.1) && (mark == '*' || after.1);
-        while closes && let Some((opened, length)) = open[kind].pop() {
-            let used = left.min(length);
-            chars[opened + length - used..opened + length].fill(None);
-            chars[end - left..end - left + used].fill(None);
-            left -= used;
-            let other = &mut open[1 - kind];
-            let (Ok(after) | Err(after)) = other.binary_search_by_key(&opened, |run| run.0);
-            other.truncate(after);
-            if let rest @ 1.. = length - used {
-                open[kind].push((opened, rest));
-                break;
+            '`' if let Some((code, next)) = rest.split_once('`')
+                && !code.is_empty() =>
+            {
+                plain.push(characters::SEAM);
+                plain.push_str(code);
+                plain.push(characters::SEAM);
+                rest = next;
             }
-            if left == 0 {
-                break;
+            '*' | '_' => {
+                let next = rest.strip_prefix(c);
+                let double = usize::from(next.is_some());
+                let next = next.unwrap_or(rest);
+                let after = next.chars().next();
+                let space = |c: Option<char>| c.is_none_or(char::is_whitespace);
+                let word =
+                    |c: Option<char>| c.is_some_and(|c| c.is_ascii_alphanumeric() || c == '_');
+                let marks = if open[double] {
+                    !space(previous)
+                } else {
+                    !space(after) && last[2 * double + usize::from(c == '_')] < next.len()
+                };
+                if marks && !(c == '_' && word(previous) && word(after)) {
+                    open[double] ^= true;
+                    plain.push(characters::SEAM);
+                    rest = next;
+                } else {
+                    plain.push(c);
+                }
             }
-        }
-        if opens && left > 0 {
-            open[kind].push((end - left, left));
+            _ => plain.push(c),
         }
     }
-    chars.into_iter().flatten().collect()
+    plain
+}
+
+/// Each line of `text` [`without_marks`], with a `<br>` between them.
+fn unmarked_lines(number: usize, text: &str) -> Result<String> {
+    let lines = split_breaks(number, text)?.into_iter();
+    let lines: Vec<_> = lines.map(|line| without_marks(line, true)).collect();
+    Ok(lines.join("<br>"))
+}
+
+/// Markdown on 1 line as Mermaid 13 draws it. It reads the marks before the codes.
+fn decode_marked(number: usize, text: &str) -> Result<String> {
+    decode_span(number, &unmarked_lines(number, text)?, text)
 }
 
 /// Trim a statement and strip any trailing `%%` comment outside quotes.
@@ -1132,6 +1147,11 @@ fn decode_entities(text: &str) -> Result<String> {
 
 /// `text` with each code that starts with 1 of `marks` as its character.
 fn decode_codes(text: &str, marks: &[char]) -> Result<String> {
+    characters::drawn(&hold_codes(text, marks)?)
+}
+
+/// Held `text` with each code that starts with 1 of `marks` as its character, held too.
+fn hold_codes(text: &str, marks: &[char]) -> Result<String> {
     let mut decoded = String::with_capacity(text.len());
     let mut rest = text;
     while let Some(at) = rest.find(marks) {
@@ -1173,7 +1193,7 @@ fn decode_codes(text: &str, marks: &[char]) -> Result<String> {
         rest = &rest[length..];
     }
     decoded.push_str(rest);
-    characters::drawn(&decoded)
+    Ok(decoded)
 }
 
 /// The lines of Mermaid text, each decoded.
@@ -1221,12 +1241,21 @@ pub(super) fn split_breaks(number: usize, text: &str) -> Result<Vec<&str>> {
         }
     }
     lines.push(&text[at..]);
-    // A picture on a line of its own leaves no line, unless there is no other text.
-    let shown = |line: &&str| characters::plain(line.trim());
-    if lines.iter().filter_map(shown).any(|line| !line.is_empty()) {
-        lines.retain(|line| shown(line).is_some());
-    }
+    keep_shown(&mut lines);
     Ok(lines)
+}
+
+/// Leave out each line that is only a picture, unless there is no other text.
+fn keep_shown(lines: &mut Vec<impl AsRef<str>>) {
+    let shown = |line: &str| {
+        // A code that is refused is so when its line is read.
+        let held = hold_codes(line, &['#', '&']).unwrap_or_else(|_| line.to_owned());
+        characters::plain(held.trim())
+    };
+    let mut texts = lines.iter().filter_map(|line| shown(line.as_ref()));
+    if texts.any(|text| !text.trim().is_empty()) {
+        lines.retain(|line| shown(line.as_ref()).is_some());
+    }
 }
 
 /// Whether a trimmed line is a Markdown code fence that may hold Mermaid text: ```` ``` ```` or

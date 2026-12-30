@@ -23,6 +23,7 @@ mod drawing;
 mod element_files;
 mod elements;
 mod flowchart_subgraph;
+mod flowchart_text;
 mod frame_ranges;
 mod generator;
 mod layers;

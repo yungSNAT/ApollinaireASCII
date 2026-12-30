@@ -236,6 +236,23 @@ fn text_that_differs_only_outside_ascii_names_2_things() {
         mermaid("pie\n\"caf\u{e9}\" : 1\n\"cafe\" : 1").unwrap_err(),
         "Line 3: caf\u{e9} and cafe would both be drawn as cafe"
     );
+    // A name with other marks, codes or line breaks is another one, as it is written.
+    for (first, second) in [("*e*", "#42;e#42;"), ("a<br>b", "a#lt;br#gt;b")] {
+        let text = draw(&format!(
+            "requirementDiagram\nrequirement \"{first}\" {{\nid: 1\n}}\nrequirement \"{second}\" {{\nid: 2\n}}"
+        ));
+        assert_eq!(text.matches("<<requirement>>").count(), 2, "{text}");
+    }
+    let text = draw("requirementDiagram\nrequirement \"\\#9;\" {\nid: 1\n}");
+    assert!(text.contains(" &#9; "), "{text}");
+    // A name is what is drawn, with no marks.
+    for source in [
+        "requirementDiagram\nrequirement \"\\*$*\" {\nid: 1\n}\nrequirement \"*e*\" {\nid: 2\n}",
+        "usecase-beta\nactor A(\"`**$**`\")\nactor B(\"**e**\")",
+    ] {
+        let text = draw(&source.replace('$', "\u{e9}"));
+        assert_eq!(text, draw(&source.replace('$', "e")), "{source}");
+    }
     // Written alike, they are 1 name, as in ASCII.
     let source = "sankey-beta\ncaf\u{e9},b,1\nb,c,1\ncaf\u{e9},c,1";
     assert_eq!(draw(source), draw(&source.replace('\u{e9}', "e")));
@@ -311,10 +328,25 @@ fn a_picture_on_its_own_line_leaves_no_line() {
     ] {
         assert_eq!(draw(source), draw("graph TD\nA[User]"), "{source}");
     }
+    for (before, after) in [
+        ("mindmap\n  a[\"`", "`\"]"),
+        ("kanban\n  a[\"`", "`\"]"),
+        ("usecase-beta\n  actor A(\"`", "`\")"),
+        ("requirementDiagram\nrequirement r {\ntext: \"", "\"\n}"),
+        ("block-beta\n  a[\"`", "`\"]"),
+        ("graph LR\nA[\"`", "`\"]"),
+    ] {
+        let source = format!("{before}User<br>**\u{1f464}**{after}");
+        let plain = draw(&format!("{before}User{after}"));
+        assert_eq!(draw(&source), plain, "{source}");
+    }
     for source in [
         "graph TD\nA[\"\u{1f464}\"]",
         "graph TD\nA[\"\u{1f464}<br/>\u{1f680}\"]",
         "graph TD\nA[\"\u{1f464}<br/>\"]",
+        "graph TD\nA[\"#32;<br>\u{1f464}\"]",
+        "mindmap\n  a[\"&nbsp;<br>**\u{1f464}**\"]",
+        "usecase-beta\nactor A(\"`#96; #96;<br>**\u{1f464}**`\")",
         "sequenceDiagram\nA->>B: \u{1f464}",
         "pie\n\"\u{1f464}\" : 1",
         "journey\n\u{301}: 5",
@@ -336,8 +368,8 @@ fn a_character_with_no_ascii_form_is_refused_unless_nothing_draws_it() {
             "Line 2: \u{4e2d} (U+4E2D) cannot be written in ASCII",
         ),
         (
-            "pie\r\n\r\"\u{416}\" : 1",
-            "Line 3: \u{416} (U+0416) cannot be written in ASCII",
+            "pie\r\n\r\"\u{4e2d}\" : 1",
+            "Line 3: \u{4e2d} (U+4E2D) cannot be written in ASCII",
         ),
         // A control character in the text is not one of those the parsers are given.
         (
@@ -362,7 +394,7 @@ fn a_character_with_no_ascii_form_is_refused_unless_nothing_draws_it() {
     let plain = draw("graph TD\nA --> B");
     for source in [
         "graph TD\n%% \u{4e2d}\u{1f680}\nA --> B",
-        "```mermaid\ngraph TD\n  %%\u{416}\nA --> B\n```",
+        "```mermaid\ngraph TD\n  %%\u{4e2d}\nA --> B\n```",
         "---\nname: \u{4e2d}\n---\ngraph TD\nA --> B",
     ] {
         assert_eq!(draw(source), plain, "{source}");
@@ -394,7 +426,7 @@ fn errors_show_the_text_and_its_column_as_given() {
         ),
         (
             "graph TD\n\u{e9} --> A",
-            "Line 2: expected a node name at column 1",
+            "Line 2: a node is named with ASCII letters, digits and _; other letters go in its text",
         ),
         (
             "sequenceDiagram\nparticipant Usu\u{e1}rio\nUsuario->>B: x",
@@ -441,4 +473,87 @@ fn a_front_matter_title_is_written_in_ascii() {
     assert_eq!(text.lines().next().map(str::trim), Some("Cafe - menu"));
     let narrow = mermaid_with_max_width(source, 14).unwrap().text();
     assert!(narrow.starts_with("Cafe - menu"), "{narrow}");
+}
+
+#[test]
+fn a_greek_diagram_has_short_greek_words_and_symbols() {
+    let draw = |text: &str| draw(&format!("graph LR\nA[\"{text}\"] -->|\u{3ae}| B[\u{3b2}]"));
+    // `\u{3ae}` is a word beside other words, and a symbol with none in the diagram.
+    let text = draw("\u{3a0}\u{3bb}\u{3b7}\u{3c1}\u{3c9}\u{3bc}\u{3ae}<br>\u{3bc}\u{3b5}");
+    for word in ["Pliromi", " me ", "-i>", " beta "] {
+        assert!(text.contains(word), "{word}:\n{text}");
+    }
+    // A comment is not drawn, so its words count for nothing.
+    // Text that starts with a `#` is drawn, but for front matter's comments.
+    let text = self::draw("graph LR\nA[\"x\n#\u{3b1}\u{3b2}\u{3b3}\"] --> B[\u{3bc}\u{3b5}]");
+    assert!(text.contains("| me |"), "{text}");
+    let yaml = "---\n# \u{3b1}\u{3b2}\u{3b3}\n---\ngraph LR\nA[\u{3bc}\u{3b5}]";
+    assert!(self::draw(yaml).contains("muepsilon"));
+    let first = "%% \u{3b1}\u{3b2}\u{3b3}\ngraph LR\nA[\u{3bc}\u{3b5}]";
+    assert!(self::draw(first).contains("muepsilon"));
+    let text = draw("\u{3bc}\u{3b5}\"]\n  %% \u{3b1}\u{3b2}\u{3b3}\nC[\"x");
+    for word in ["muepsilon", "-eta>", " beta "] {
+        assert!(text.contains(word), "{word}:\n{text}");
+    }
+}
+
+#[test]
+fn a_mark_that_is_no_ascii_one_is_text() {
+    let star = |text: &str| text.replace('*', "\u{ff0a}").replace('<', "\u{ff1c}");
+    for (source, drawn) in [
+        ("mindmap\n  a[*x* y #42;]", "*x* y *"),
+        ("kanban\n  a[2*3*4]", "2*3*4"),
+        ("block-beta\n  a[\"`*x* y #42;`\"]", "*x* y *"),
+        (
+            "requirementDiagram\nrequirement r {\ntext: \"2*3*4 #42;\"\n}",
+            "text: 2*3*4 *",
+        ),
+        (
+            "requirementDiagram\nrequirement \"*r* #42;\" {\nid: 1\n}",
+            "*r* *",
+        ),
+        ("usecase-beta\n  actor A(\"`*x* y`\")", "*x* y"),
+        ("zenuml\n// 2*3*4\nA->B: x", "2*3*4"),
+        ("timeline\n  title a<br>b\n  2020 : c<br/>d : e", "a<br>b"),
+        ("timeline\n  2020 : c<br/>d : e", "c<br/>d"),
+        ("agentflow\n  a[\"x<br>y\"]", "x<br>y"),
+    ] {
+        let text = draw(&star(source));
+        assert!(text.contains(drawn), "{source}:\n{text}");
+    }
+}
+
+#[test]
+fn a_mark_written_as_a_code_is_text_where_mermaid_reads_marks_first() {
+    for (source, drawn) in [
+        ("mindmap\n  a[\"*b #42;\"]", "*b *"),
+        ("mindmap\n  a[\"`**b** #**1**; c`\"]", "b #1; c"),
+        ("block-beta\n  a[\"`*b* #42;c#42;`\"]", "b *c*"),
+        ("block-beta\n  a[\"`*x<br>y* z`\"]", "*x"),
+        ("mindmap\n  a[\"\\&lt; \\#35;\"]", "&lt; &#35;"),
+        ("zenuml\n// \\#35; \\#lt; \\&lt;\nA->B: x", "#35; #lt; &lt;"),
+        (
+            "requirementDiagram\nrequirement r {\ntext: \"**x*<br>y*\"\n}",
+            "text: *x y*",
+        ),
+        (
+            "requirementDiagram\nrequirement r {\ntext: \"2*3 #42; 4\"\n}",
+            "2*3 * 4",
+        ),
+        ("usecase-beta\n  actor A(\"`*x* #42;y#42;`\")", "x y"),
+        ("agentflow\n  a[\"x<br>y\"]", "| x |"),
+        ("timeline\n  2020 : #lt;br#gt;", "<br>"),
+    ] {
+        let text = draw(source);
+        assert!(text.contains(drawn), "{source}:\n{text}");
+    }
+}
+
+#[test]
+fn a_comment_in_another_script_adds_nothing_to_the_input_size() {
+    let source = format!("graph LR\nA --> B\n%% {}", "\u{429}".repeat(4 << 20));
+    assert_eq!(draw(&source), draw("graph LR\nA --> B"));
+    // Nor does leaving a character out make a directive of the lines after it.
+    let source = "graph LR\nA --> B\n%%\u{2192}{ x\nB --> C\n%% y }%%\nC --> D";
+    assert_eq!(draw(source), draw("graph LR\nA --> B\nB --> C\nC --> D"));
 }

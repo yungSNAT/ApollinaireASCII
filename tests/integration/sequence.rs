@@ -488,8 +488,8 @@ fn unsupported_or_malformed_statements_are_refused_with_their_line() {
             "Line 2: 'title' is not a statement this reads",
         ),
         (
-            "sequenceDiagram\n A->>B: caf\u{42d}",
-            "Line 2: \u{42d} (U+042D) cannot be written in ASCII",
+            "sequenceDiagram\n A->>B: caf\u{4e2d}",
+            "Line 2: \u{4e2d} (U+4E2D) cannot be written in ASCII",
         ),
     ] {
         assert_eq!(refused(source), error, "{source:?}");
@@ -693,8 +693,8 @@ fn mermaid_reads_the_diagram_type_from_the_first_statement() {
         ),
         // A bad character or fence is reported before the type, with its line.
         (
-            "caf\u{42d}",
-            "Line 1: \u{42d} (U+042D) cannot be written in ASCII",
+            "caf\u{4e2d}",
+            "Line 1: \u{4e2d} (U+4E2D) cannot be written in ASCII",
         ),
         ("```rust\n```", "Line 1: only a mermaid code block is read"),
         (

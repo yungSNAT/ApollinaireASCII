@@ -173,15 +173,22 @@ fn node_label(number: usize, text: &str) -> Result<Vec<String>> {
     let mut lines = Vec::new();
     for row in markdown.unwrap_or(inner).trim_matches('\n').split('\n') {
         for line in super::split_breaks(number, row)? {
-            let line = super::decode(number, line.trim())?;
-            lines.push(if markdown.is_some() {
-                super::without_marks(&line)
-            } else {
-                line
+            let line = line.trim();
+            super::check_dropped(number, line, line)?;
+            let held = super::hold_codes(line, &['#', '&']);
+            let held = held.map_err(|error| format!("Line {number}: {error}"))?;
+            // Mermaid reads the codes before the marks here.
+            lines.push(match markdown {
+                Some(_) => super::without_marks(&held, false),
+                None => held,
             });
         }
     }
-    Ok(lines)
+    super::keep_shown(&mut lines);
+    let lines = lines
+        .iter()
+        .map(|line| super::characters::name(number, line));
+    lines.collect()
 }
 
 /// An id and its label, if the text gives one: `Id`, `"Name"`, `Id("Label")` or `Id[Label]`.

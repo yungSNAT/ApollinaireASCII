@@ -26,10 +26,14 @@ use std::collections::{HashMap, HashSet};
 ///   text defaults to its name, and a later shape replaces it. A written `\n` breaks a line
 ///   too, as in Mermaid, and so does a new line inside any text, a link's or a subgraph's
 ///   title's too. Unquoted text that goes on over lines may hold no bracket, `|` or `"`. A
-///   Markdown string, ``"`text`"``, is read when every line starts with a letter or `(` and
-///   holds no Markdown.
+///   Markdown string, ``"`text`"``, is drawn as Mermaid 13.0.0 draws it: without the marks round
+///   bold and italic words, a list with a `*` before each item, or a `-` in a list inside it. One
+///   holding a link or a tag but `<br>` is refused. Text may go on
+///   after its closing quote, past any empty `""`, so `["say \"hi\""]` is `say \hi\`.
 /// - Links: `-->`, `--o`, `--x`, `---`, `<-->`, `o--o`, `x--x`, dotted `-.->` and `-.-`, thick
-///   `==>` and `===`, drawn alike; each extra `-`, `.` or `=` asks for one more rank. Text on a
+///   `==>` and `===`, drawn alike; each extra `-`, `.` or `=` asks for one more rank. A dotted
+///   link may leave out its first `-` (`.->`, `<.->`), and one that then starts with a `.` needs
+///   a space after a name. Text on a
 ///   link, written `-->|text|` or `-- text -->` (optionally double-quoted, with `<br>` line
 ///   breaks), takes a rank of its own between its ends. A link `-->` from a node to itself loops
 ///   back beside its box. `~~~` places a node as a link would and draws nothing. A link may start
@@ -80,8 +84,8 @@ use std::collections::{HashMap, HashSet};
 ///   group no such link reaches runs `LR` in a `TD` chart or group and `TB` in any other.
 ///
 /// `click`, `direction` outside a subgraph and a link's id (`A e1@--> B`) and settings change
-/// nothing drawn. A link with an arrowhead at its start only (`A <-- B`), Markdown and any other
-/// syntax are refused with their line number. Where links cross, the vertical line is kept,
+/// nothing drawn. A link with an arrowhead at its start only (`A <-- B`) and any other syntax
+/// are refused with their line number. Where links cross, the vertical line is kept,
 /// so `+` marks only a link's own bends and where it meets a box or a subgraph's frame. At most
 /// 1,024 nodes and 4,096 links, and the drawing must fit 512 columns by 256 rows.
 ///
@@ -503,14 +507,20 @@ impl Parser {
         }
         c.skip_spaces();
         let start = c.spot(c.at);
-        let name = if c.eat("\"") {
-            let mut name = quoted(c, "the subgraph's title", start)?;
+        let (id, name) = if c.eat("\"") {
+            let text = c.until(|rest| rest.find('"'), "the subgraph's title", start)?;
+            c.at += 1;
+            // Mermaid's id for a title keeps the marks of its Markdown.
+            let id = text
+                .strip_prefix('`')
+                .and_then(|text| text.strip_suffix('`'));
+            let mut id = id.unwrap_or(&text).to_string();
             // Mermaid counts a space after the title as in it.
             if matches!(c.peek(), Some(b' ' | b'\t')) {
-                name.push(' ');
+                id.push(' ');
                 c.skip_spaces();
             }
-            name
+            (id, unmarked(start, text)?)
         } else {
             let end = c.rest().find(['[', ';']).unwrap_or(c.rest().len());
             let name = c.rest()[..end].to_string();
@@ -525,17 +535,20 @@ impl Parser {
                     mark.escape_debug()
                 )));
             }
-            name
+            (name.clone(), name)
         };
         let open = c.at;
         let (id, title) = if c.eat("[") {
             if matches!(c.peek(), Some(b'[' | b'(' | b'/' | b'\\' | b'|')) {
                 return Err(c.error("a subgraph's title goes in one pair of square brackets"));
             }
-            (Some(name.trim().to_string()), text(c, &["]"], open)?)
+            (Some(id.trim().to_string()), text(c, &["]"], open)?)
         } else {
-            let id = (!name.contains(char::is_whitespace)).then(|| name.clone());
-            (id, drawn(start, name.trim())?)
+            let title = drawn(start, name.trim())?;
+            if name.trim().contains('\t') {
+                return Err(start.error("text holds a tab"));
+            }
+            ((!id.contains(char::is_whitespace)).then_some(id), title)
         };
         c.skip_spaces();
         if !matches!(c.peek(), None | Some(b';')) {
@@ -653,16 +666,16 @@ impl Parser {
     }
     fn node(&mut self, c: &mut Cursor) -> Result<usize> {
         let name = c.name().to_string();
+        if c.rest()[name.len()..].starts_with(characters::HELD) {
+            return Err(c.error(
+                "a node is named with ASCII letters, digits and _; other letters go in its text",
+            ));
+        }
         if name.is_empty() {
             return Err(c.error(&format!(
                 "expected a node name at column {}",
                 c.column(c.at)
             )));
-        }
-        if c.rest()[name.len()..].starts_with(characters::HELD) {
-            return Err(c.error(
-                "a node is named with ASCII letters, digits and _; other letters go in its text",
-            ));
         }
         // Digits before the word are a name of their own to Mermaid.
         let word = name.split(|c: char| !c.is_ascii_alphanumeric() && c != '_');
@@ -725,6 +738,12 @@ impl Parser {
             if c.rest().starts_with("@{") {
                 return Err(c.error("node metadata after a class is not read"));
             }
+        }
+        let named = !c.line[..c.at].ends_with([']', ')', '}']);
+        if named && c.peek() == Some(b'.') {
+            return Err(c.error(
+                "Mermaid reads a . straight after a name as part of it; a link starts after a space",
+            ));
         }
         Ok(index)
     }
@@ -1169,81 +1188,140 @@ pub(super) fn scalar(value: &str) -> std::result::Result<&str, String> {
 }
 
 /// Double-quoted text, read from after its opening quote to after its closing one. A Markdown
-/// string is its text if Markdown would draw that as it is.
+/// string is the text Mermaid draws for it.
 fn quoted(c: &mut Cursor, what: &str, start: Spot) -> Result<String> {
     let text = c.until(|rest| rest.find('"'), what, start)?;
     c.at += 1;
-    let Some(markdown) = text.strip_prefix('`') else {
-        return Ok(text);
-    };
-    let plain = markdown.strip_suffix('`');
-    let plain = plain
-        .filter(|text| no_markdown(text.trim()))
-        .map(str::to_owned);
-    plain.ok_or_else(|| {
-        start.error("a Markdown string is read only when each line starts with a letter or ( and holds no Markdown")
-    })
+    unmarked(start, text)
 }
 
-/// Whether Markdown draws `text` as it is written, a row for each line.
-fn no_markdown(text: &str) -> bool {
-    let word = |b: Option<&u8>| b.is_some_and(u8::is_ascii_alphanumeric);
-    let bytes = text.as_bytes();
-    let inside =
-        |(at, _): (usize, &str)| at > 0 && word(bytes.get(at - 1)) && word(bytes.get(at + 1));
-    let lower = text.to_ascii_lowercase();
-    // A character held for its ASCII form is outside ASCII, so no mark of Markdown's.
-    let starts = |c: char| c.is_ascii_alphabetic() || c == '(' || c == characters::HELD;
-    !text.contains(['*', '`', '~', '\\', '<', '>', '&', '@', '#'])
-        && !["://", "www.", "  \n"]
-            .iter()
-            .any(|mark| lower.contains(mark))
-        && text.match_indices('_').all(inside)
-        && text
-            .split('\n')
-            .all(|line| line.trim_start().starts_with(starts))
+/// `text` from between double quotes, or what Mermaid draws for it where it is a Markdown string.
+fn unmarked(start: Spot, text: String) -> Result<String> {
+    match text.strip_prefix('`') {
+        Some(text) => markdown(start, text),
+        None => Ok(text),
+    }
+}
+
+/// The HTML tags Mermaid 13 draws as other than text.
+const TAGS: [&str; 13] = [
+    "a", "b", "br", "del", "em", "i", "ins", "s", "strike", "strong", "sub", "sup", "u",
+];
+
+/// The text Mermaid 13 draws for a Markdown string, given from after its first backtick.
+fn markdown(start: Spot, text: &str) -> Result<String> {
+    let text = text.strip_suffix('`').map(str::trim);
+    let text = text
+        .filter(|text| !text.is_empty() && !text.contains('`'))
+        .ok_or_else(|| start.error("a Markdown string is text between 2 backticks"))?;
+    // Every tag ends at a `>`.
+    let tags = &text[..text.rfind('>').map_or(0, |end| end + 1)];
+    let tag = |(at, _): (usize, &str)| {
+        let text = &tags[at + 1..];
+        let tag = text.strip_prefix('/').unwrap_or(text);
+        let end = tag.find(|c: char| !c.is_ascii_alphabetic());
+        let (name, rest) = tag.split_at(end.unwrap_or(0));
+        let end = rest.find(['<', '>', '\n']).unwrap_or(0);
+        let (inner, end) = rest.split_at(end);
+        // A quoted value of a link may hold any of these.
+        let link = name.eq_ignore_ascii_case("a") && rest.starts_with([' ', '\t']);
+        let closed = end.starts_with('>') || link;
+        let breaks = name.eq_ignore_ascii_case("br") && matches!(inner.trim_start(), "" | "/");
+        closed
+            && (inner.starts_with(char::is_whitespace) || matches!(inner, "" | "/"))
+            && !(breaks && !text.starts_with('/'))
+            && TAGS.iter().any(|tag| name.eq_ignore_ascii_case(tag))
+    };
+    let link = text
+        .split_once('[')
+        .is_some_and(|(_, text)| text.contains("]("));
+    if link || tags.match_indices('<').any(tag) {
+        return Err(
+            start.error("a Markdown string is read only without ]( and any HTML tag but <br>")
+        );
+    }
+    let text = text.replace('\n', "<br>");
+    let mut lines = Vec::new();
+    let mut outer = usize::MAX;
+    for line in super::split_breaks(start.number, &text)? {
+        let row = line.trim();
+        if row.is_empty() {
+            continue;
+        }
+        let indent = line.len() - line.trim_start().len();
+        let item = row.strip_prefix("- ").or_else(|| row.strip_prefix("* "));
+        let mark = match item {
+            None => "",
+            Some(_) if indent > outer => "- ",
+            Some(_) => {
+                outer = indent;
+                "* "
+            }
+        };
+        let row = super::without_marks(item.unwrap_or(row).trim_start(), true);
+        lines.push(format!("{mark}{row}"));
+    }
+    Ok(lines.join("\n"))
 }
 
 /// Reads a label at `c` (after optional spaces) up to one of `closes`, dropping surrounding double
 /// quotes and consuming the closing mark when `consume` is true. It may go on over several lines,
-/// each trimmed. Rejects Markdown when quoted, or also when unquoted if `reject_unquoted_markdown`
-/// is true. The errors call the label `what`, and it starts at `start`.
+/// each trimmed. The errors call the label `what`, and it starts at `start`.
 fn read_text(
     c: &mut Cursor,
     closes: &[&str],
     consume: bool,
-    reject_unquoted_markdown: bool,
     what: &str,
     start: Spot,
 ) -> Result<String> {
+    // Mermaid reads a quote after a space in a slanted shape as text.
+    let slanted = closes.iter().any(|close| close.starts_with(['/', '\\']));
+    let quotes = !(slanted && matches!(c.peek(), Some(b' ' | b'\t')));
     c.skip_spaces();
-    let inner = if c.eat("\"") {
-        let inner = quoted(c, what, start)?;
-        c.skip_spaces();
-        inner
-    } else {
-        // One pass, as a search for each mark would read past the first of them.
-        let closed = |rest: &str| {
-            (0..rest.len()).find(|at| {
-                let rest = &rest.as_bytes()[*at..];
-                closes
+    // One pass, as a search for each mark would read past the first of them.
+    let closed = |rest: &str, marks: &str| {
+        rest.bytes().enumerate().position(|(at, b)| {
+            let rest = &rest.as_bytes()[at..];
+            marks.as_bytes().contains(&b)
+                || closes
                     .iter()
                     .any(|close| rest.starts_with(close.as_bytes()))
-            })
-        };
-        let plain = c.until(closed, what, start)?;
-        // Mermaid's lexer ends unquoted text at these; between marks, brackets and | as well.
-        let marks = if consume { "\"[](){}|" } else { "\"" };
+        })
+    };
+    // Mermaid's lexer ends unquoted text at these; between marks, brackets and | as well.
+    let marks = match consume {
+        true if slanted => "[](){}",
+        true => "\"[](){}|",
+        false => "\"",
+    };
+    let inner = if quotes && c.eat("\"") {
+        let mut more = !c.rest().starts_with('`');
+        let mut inner = quoted(c, what, start)?;
+        while c.eat("\"\"") {}
+        more &= !c.rest().starts_with('"');
+        // Mermaid reads on to the close, past any empty "", so "say \"hi\"" keeps each \ alone.
+        while more {
+            inner += &c.until(|rest| closed(rest, marks), what, start)?;
+            more = c.eat("\"\"");
+        }
+        c.skip_breaks()?;
+        inner
+    } else {
+        let plain = c.until(|rest| closed(rest, ""), what, start)?;
         if c.number > start.number && plain.contains(|c| marks.contains(c)) {
             return Err(start.fault(
                 what,
                 "is not closed, or its text needs double quotes around all of it",
             ));
         }
-        if reject_unquoted_markdown && plain.trim_start().starts_with('`') {
-            return Err(start.error("Markdown strings are not supported"));
+        let within = plain
+            .trim()
+            .strip_prefix('"')
+            .and_then(|text| text.strip_suffix('"'));
+        match within {
+            Some(within) => within.to_string(),
+            _ => plain,
         }
-        plain
     };
     let close = closes.iter().find(|close| c.rest().starts_with(**close));
     let close = close.ok_or_else(|| start.fault(what, "is not closed"))?;
@@ -1257,14 +1335,7 @@ fn read_text(
 /// Text up to the first of `closes`, which is consumed; quotes around it are dropped.
 fn text(c: &mut Cursor, closes: &[&str], open: usize) -> Result<Vec<String>> {
     let start = c.spot(open);
-    let found = read_text(
-        c,
-        closes,
-        /* consume = */ true,
-        /* reject_unquoted_markdown = */ true,
-        "the shape",
-        start,
-    )?;
+    let found = read_text(c, closes, /* consume = */ true, "the shape", start)?;
     if found.contains('\t') {
         return Err(start.error("text holds a tab"));
     }
@@ -1306,7 +1377,10 @@ fn tail(c: &mut Cursor) -> Option<EndMark> {
 /// Whether `text` starts a link.
 fn starts_link(text: &str) -> bool {
     let line = text.strip_prefix(['x', 'o', '<']).unwrap_or(text);
-    text.starts_with("~~~") || ["--", "==", "-."].iter().any(|mark| line.starts_with(mark))
+    text.starts_with("~~~")
+        || ["--", "==", "-.", ".-", ".."]
+            .iter()
+            .any(|mark| line.starts_with(mark))
 }
 
 /// The link at the cursor, its ends still to be set, and the space after it.
@@ -1357,40 +1431,31 @@ fn link(c: &mut Cursor) -> Result<Edge> {
     let head = if letter { None } else { head(c) };
     let dashes = body.bytes().all(|b| b == b'-');
     let equals = body.bytes().all(|b| b == b'=');
-    let dots = body.len().saturating_sub(2);
+    // The first `-` of a dotted link may be left out.
+    let dots = body.strip_suffix('-').unwrap_or_default();
+    let dots = dots.strip_prefix('-').unwrap_or(dots);
     let (mut text, head, length) = match body.len() {
         0 | 1 => return Err(not_a_link(c)),
         2 if head.is_none() && (dashes || equals || body == "-.") => {
             let found = text_link(c, body.as_bytes()[1], spot);
             // Without a closing mark, `A <-- B` is a link with a start arrowhead only.
-            let open = spot.fault("the link text", "is not closed");
             found.map_err(|why| match tail {
-                Some(mark) if why.starts_with(&open) => uneven(mark, None),
+                Some(mark) if why.starts_with(&spot.fault("the link text", "is not closed")) => {
+                    uneven(mark, None)
+                }
                 _ => why,
             })?
         }
         // The arm above takes 2 marks without a head, so an open link here has at least 3.
         n if dashes || equals => (None, head, if head.is_some() { n - 1 } else { n - 2 }),
-        _ if body.starts_with('-')
-            && body.ends_with('-')
-            && body[1..body.len() - 1].bytes().all(|b| b == b'.') =>
-        {
-            (None, head, dots)
-        }
+        _ if !dots.is_empty() && dots.bytes().all(|b| b == b'.') => (None, head, dots.len()),
         _ => return Err(not_a_link(c)),
     };
     // Mermaid takes line breaks after the mark as part of it, though not after `|text|`.
     c.skip_breaks()?;
     if c.eat("|") {
         let pipe = c.spot(c.at - 1);
-        let found = read_text(
-            c,
-            &["|"],
-            /* consume = */ true,
-            /* reject_unquoted_markdown = */ false,
-            "the link text",
-            pipe,
-        )?;
+        let found = read_text(c, &["|"], /* consume = */ true, "the link text", pipe)?;
         if text.is_some() {
             return Err(c.error("a link has text twice"));
         }
@@ -1437,7 +1502,6 @@ fn text_link(
         c,
         &[mark],
         /* consume = */ false,
-        /* reject_unquoted_markdown = */ false,
         "the link text",
         start,
     )?;

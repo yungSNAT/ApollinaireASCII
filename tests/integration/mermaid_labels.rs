@@ -172,7 +172,7 @@ fn flowchart_edge_labels_strip_quotes_and_allow_embedded_delimiters() {
             "Line 2: the link text at column 8 is not closed",
         ),
         (
-            "flowchart TD\n  A -->|\"a\" extra| B",
+            "flowchart TD\n  A -->|\"a\" \"b\"| B",
             "Line 2: the link text at column 8 is not closed",
         ),
         (
@@ -180,7 +180,7 @@ fn flowchart_edge_labels_strip_quotes_and_allow_embedded_delimiters() {
             "Line 2: the link text at column 5 is not closed",
         ),
         (
-            "flowchart TD\n  A -- \"a\" extra --> B",
+            "flowchart TD\n  A -- \"a\" \"b\" --> B",
             "Line 2: the link text at column 5 is not closed",
         ),
         (
@@ -192,12 +192,8 @@ fn flowchart_edge_labels_strip_quotes_and_allow_embedded_delimiters() {
             "Line 2: link text holds a tab",
         ),
         (
-            "flowchart TD\n  A -->|\"`**bold**`\"| B",
-            "Line 2: a Markdown string is read only when each line starts with a letter or ( and holds no Markdown",
-        ),
-        (
-            "flowchart TD\n  A -- \"`**bold**`\" --> B",
-            "Line 2: a Markdown string is read only when each line starts with a letter or ( and holds no Markdown",
+            "flowchart TD\n  A -->|\"`[a](b)`\"| B",
+            "Line 2: a Markdown string is read only without ]( and any HTML tag but <br>",
         ),
         (
             "flowchart TD\n  A -- \"s\" -->|\"t\"| B",

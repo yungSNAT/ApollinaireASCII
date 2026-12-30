@@ -537,7 +537,7 @@ impl<'a> Reader<'a> {
         }
         let lines: Result<Vec<String>> = comments
             .iter()
-            .map(|comment| Ok(without_marks(&self.shown(comment)?)))
+            .map(|comment| self.shown(&without_marks(comment, false)))
             .collect();
         self.step(Step::Note(Over::Next, lines?.join("\n")))
     }

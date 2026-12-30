@@ -8,12 +8,18 @@
 //! character is held as control characters, which no parser reads as syntax or as part of a name,
 //! and [`drawn`] writes its ASCII in the text to draw.
 
-use super::{front_lines, numbered_lines};
+use super::{front_lines, latin, numbered_lines};
 use crate::{Result, lettering::typed};
-use std::{borrow::Cow, cell::RefCell, collections::HashMap};
+use std::{
+    borrow::Cow,
+    cell::{Cell, RefCell},
+    collections::HashMap,
+};
 
 /// Starts a held character. Its code follows in base 16, as [`DIGITS`] digits from [`ZERO`] up.
 pub(super) const HELD: char = '\u{1e}';
+/// Stands where [`super::without_marks`] took a mark out. It is no character of the text.
+pub(super) const SEAM: char = '\u{7f}';
 const DIGITS: u32 = 5;
 const ZERO: u32 = 0x0e;
 
@@ -29,6 +35,10 @@ const LATIN_ADDITIONAL: &str = "AaBbBbBbCcDdDdDdDdDdEeEeEeEeEeFfGgHhHhHhHhHhIiIi
     htwyas????AaAaAaAaAaAaAaAaAaAaAaAaEeEeEeEeEeEeEeEeIiIiOoOoOoOoOoOoOoOoOoOoOoOoUuUuUuUuUuUu\
     UuYyYyYyYy??????";
 
+/// The full-width forms from U+FF01.
+const WIDE: &str = "!\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`\
+    abcdefghijklmnopqrstuvwxyz{|}~";
+
 /// Other characters and the ASCII for them. Nothing is written for the first: a soft hyphen,
 /// joiners, direction marks and what turns a character into an emoji.
 const MARKS: &[(&str, &str)] = &[
@@ -36,7 +46,10 @@ const MARKS: &[(&str, &str)] = &[
         "\u{ad}\u{200b}\u{200c}\u{200d}\u{200e}\u{200f}\u{2060}\u{20e3}\u{fe0e}\u{fe0f}¿¡",
         "",
     ),
-    ("„″", "\""),
+    ("„″「」『』", "\""),
+    ("、", ","),
+    ("。", "."),
+    ("・", " "),
     ("«", "<<"),
     ("»", ">>"),
     ("‚‹›′", "'"),
@@ -67,7 +80,7 @@ const MARKS: &[(&str, &str)] = &[
     ("ℹ", "[i]"),
     ("⚠", "[!]"),
     ("❗", "!"),
-    ("❓", "?"),
+    ("❓？", "?"),
     ("‼", "!!"),
     ("⁉", "!?"),
     ("©", "(c)"),
@@ -81,7 +94,7 @@ const MARKS: &[(&str, &str)] = &[
     ("¹", "1"),
     ("²", "2"),
     ("³", "3"),
-    ("µμ", "u"),
+    ("µ", "u"),
     ("Æ", "AE"),
     ("æ", "ae"),
     ("Œ", "OE"),
@@ -98,6 +111,8 @@ const MARKS: &[(&str, &str)] = &[
 thread_local! {
     /// In a diagram whose things are named by their text, the held text behind each text drawn.
     static NAMES: RefCell<Option<HashMap<String, String>>> = const { RefCell::new(None) };
+    /// Whether the diagram being read is in Greek, so its shortest words are no symbols.
+    static GREEK: Cell<bool> = const { Cell::new(false) };
 }
 
 /// The diagram being read names things by their text, so no 2 of its texts may be drawn alike.
@@ -117,6 +132,7 @@ fn written(c: char) -> Option<&'static str> {
     }
     letter(LATIN, 0xc0)
         .or_else(|| letter(LATIN_ADDITIONAL, 0x1e00))
+        .or_else(|| letter(WIDE, 0xff01))
         .or_else(|| typed(c))
         .or_else(|| MARKS.iter().find(|mark| mark.0.contains(c)).map(|m| m.1))
 }
@@ -124,6 +140,38 @@ fn written(c: char) -> Option<&'static str> {
 /// Whether a character is an accent written after its letter.
 fn accent(c: char) -> bool {
     ('\u{300}'..='\u{333}').contains(&c)
+}
+
+/// The letters outside Latin that are spelt as another when an accent is written after them.
+const ACCENTED: [(char, char, char); 11] = [
+    ('г', '\u{301}', 'ѓ'),
+    ('к', '\u{301}', 'ќ'),
+    ('α', '\u{301}', 'ά'),
+    ('ε', '\u{301}', 'έ'),
+    ('ο', '\u{301}', 'ό'),
+    ('и', '\u{306}', 'й'),
+    ('у', '\u{306}', 'ў'),
+    ('е', '\u{308}', 'ё'),
+    ('і', '\u{308}', 'ї'),
+    ('ι', '\u{308}', 'ϊ'),
+    ('υ', '\u{308}', 'ϋ'),
+];
+
+/// `text` with no accent on its own: each is joined to its letter, or left out.
+fn letters(text: impl Iterator<Item = char>) -> impl Iterator<Item = char> {
+    let mut text = text.peekable();
+    let joined = std::iter::from_fn(move || {
+        let c = text.next()?;
+        let accent = text.peek().copied().filter(|c| accent(*c));
+        let small = c.to_lowercase().next();
+        let known = |known: &&(char, char, char)| Some(known.0) == small && Some(known.1) == accent;
+        Some(match ACCENTED.iter().find(known) {
+            Some(known) if Some(c) == small => known.2,
+            Some(known) => known.2.to_uppercase().next().unwrap_or(c),
+            None => c,
+        })
+    });
+    joined.filter(|c| !accent(*c))
 }
 
 /// Whether a character is a picture, such as an emoji.
@@ -138,7 +186,7 @@ pub(super) fn hold(text: &mut String, c: char) -> bool {
         text.push(c);
     } else if !c.is_ascii() && c.is_whitespace() {
         text.push(' ');
-    } else if written(c).is_some() || picture(c) {
+    } else if written(c).is_some() || latin::is_spelt(c) || picture(c) {
         text.push(HELD);
         let digits = (0..DIGITS).rev().map(|at| c as u32 >> (4 * at) & 0xf);
         text.extend(digits.filter_map(|digit| char::from_u32(ZERO + digit)));
@@ -152,7 +200,7 @@ pub(super) fn hold(text: &mut String, c: char) -> bool {
 pub(super) fn given_indices(held: &str) -> impl Iterator<Item = (usize, char)> {
     let mut held = held.char_indices();
     std::iter::from_fn(move || {
-        let (at, first) = held.next()?;
+        let (at, first) = held.find(|(_, c)| *c != SEAM)?;
         if first != HELD {
             return Some((at, first));
         }
@@ -199,7 +247,31 @@ pub(super) fn syntax<'a>(raw: &'a str, text: &'a str) -> &'a str {
 pub(super) fn held<T>(source: &str, draw: impl FnOnce(&str) -> Result<T>) -> Result<T> {
     NAMES.set(None);
     let source = super::treeview::unboxed(source);
+    GREEK.set(is_greek(&source)?);
     draw(&encode(&source)?).map_err(|error| restored(&error))
+}
+
+/// Whether a line of `source` that is no comment holds a Greek word.
+fn is_greek(source: &str) -> Result<bool> {
+    if source.is_ascii() {
+        return Ok(false);
+    }
+    let body = body(source)?;
+    Ok(numbered_lines(source).any(|(number, line)| {
+        let start = line.trim_start();
+        let comment = if number < body { "#" } else { "%%" };
+        !start.starts_with(comment) && latin::is_greek_text(letters(line.chars()))
+    }))
+}
+
+/// The number of the first line after front matter.
+fn body(source: &str) -> Result<usize> {
+    let mut unread = |_, _: &[&str], _: &str| Ok(());
+    let body = front_lines(source, &mut unread)?
+        .0
+        .peek()
+        .map(|line| line.0);
+    Ok(body.unwrap_or(usize::MAX))
 }
 
 /// Mermaid text with each character outside ASCII held. Front matter is left as it is, and a
@@ -211,20 +283,28 @@ fn encode(source: &str) -> Result<Cow<'_, str>> {
     {
         return Ok(source.into());
     }
-    let mut unread = |_, _: &[&str], _: &str| Ok(());
-    let body = front_lines(source, &mut unread)?.0.peek().map(|l| l.0);
+    let body = body(source)?;
     let mut text = String::with_capacity(source.len());
     for (number, line) in numbered_lines(source) {
         if number > 1 {
             text.push('\n');
         }
-        if body.is_none_or(|body| number < body) {
+        if number < body {
             text.push_str(line);
             continue;
         }
         let start = line.trim_start();
-        let comment = start.starts_with("%%") && !start.starts_with("%%{");
-        if let Some(c) = line.chars().find(|c| !hold(&mut text, *c) && !comment) {
+        if start.starts_with("%%") && !start.starts_with("%%{") {
+            // A space for each, as joining what is beside it could make a `%%{` directive.
+            let ascii = |c| {
+                if matches!(c, '\t' | ' '..='~') {
+                    c
+                } else {
+                    ' '
+                }
+            };
+            text.extend(line.chars().map(ascii));
+        } else if let Some(c) = line.chars().find(|c| !hold(&mut text, *c)) {
             return Err(format!(
                 "Line {number}: {} (U+{:04X}) cannot be written in ASCII",
                 c.escape_debug(),
@@ -248,8 +328,9 @@ pub(super) fn alike(first: &str, second: &str, text: &str) -> String {
 /// Held text from a diagram as it is drawn.
 pub(super) fn drawn(held: &str) -> Result<String> {
     let text = plain(held).ok_or("this text has nothing to draw in ASCII")?;
+    let held = &held.replace(SEAM, "");
     let other = NAMES.with_borrow_mut(|names| {
-        let first = names.as_mut()?.entry(text.clone()).or_insert(held.into());
+        let first = names.as_mut()?.entry(text.clone()).or_insert(held.clone());
         (first != held).then(|| first.clone())
     });
     match other {
@@ -263,17 +344,24 @@ pub(super) fn plain(held: &str) -> Option<String> {
     let mut text = String::with_capacity(held.len());
     // Whether a picture was the last thing read, after a space or at the start.
     let mut gap = false;
-    for c in given(held) {
+    let greek_text = GREEK.get() || latin::is_greek_text(letters(given(held)));
+    let mut before = None;
+    let mut chars = letters(given(held)).peekable();
+    while let Some(c) = chars.next() {
         if c == ' ' && gap {
             // A picture goes with the space after it, or else the one before it.
         } else if c.is_ascii() {
             text.push(c);
+            gap = false;
+        } else if latin::is_spelt(c) {
+            latin::spell(&mut text, c, before, chars.peek().copied(), greek_text);
             gap = false;
         } else {
             let ascii = written(c).unwrap_or_default();
             text += ascii;
             gap = ascii.is_empty() && (text.is_empty() || text.ends_with(' '));
         }
+        before = Some(c);
     }
     if gap {
         text.truncate(text.trim_end().len());
