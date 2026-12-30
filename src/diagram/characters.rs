@@ -335,8 +335,13 @@ pub(super) fn alike(first: &str, second: &str, text: &str) -> String {
 /// Held text from a diagram as it is drawn.
 pub(super) fn drawn(held: &str) -> Result<String> {
     let text = plain(held).ok_or("this text has nothing to draw in ASCII")?;
-    let mark = |c| c == SEAM || c == TAG && !TAGGED.get();
-    let held = &held.replace(mark, "");
+    let mut held = held.replace(SEAM, "");
+    if !TAGGED.get() {
+        // The space beside a tag may be drawn or not.
+        let words = held.replace(TAG, "");
+        held = words.split_whitespace().collect::<Vec<_>>().join(" ");
+    }
+    let held = &held;
     let other = NAMES.with_borrow_mut(|names| {
         let first = names.as_mut()?.entry(text.clone()).or_insert(held.clone());
         (first != held).then(|| first.clone())
@@ -375,7 +380,7 @@ pub(super) fn plain(held: &str) -> Option<String> {
         text.truncate(text.trim_end().len());
     }
     // Mermaid draws no text for one that holds only tags.
-    (!text.is_empty() || held.chars().all(|c| matches!(c, TAG | ' '))).then_some(text)
+    (!text.is_empty() || given(held).all(|c| matches!(c, TAG | ' '))).then_some(text)
 }
 
 /// Text that no parser reads, such as a title in front matter, as it is drawn.

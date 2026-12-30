@@ -10,7 +10,7 @@ use super::characters::given_indices;
 use super::sequence::{
     Arrow, Diagram, Event, Lane, MAX_EVENTS, MAX_PARTICIPANTS, Place, draw_fitted,
 };
-use super::{decode_codes, parse_kind_lines, prepend_title, split_breaks, without_marks};
+use super::{decode_codes, parse_kind_lines, prepend_title, split_linked_breaks, without_marks};
 use crate::{Frame, Result};
 
 /// How deep blocks nest.
@@ -343,13 +343,14 @@ impl<'a> Reader<'a> {
     /// Text as it is drawn, with a new line for each line break. ZenUML shows a code such as `#35;`
     /// as it is written.
     fn shown(&self, text: &str) -> Result<String> {
-        self.drawn(text, false)
+        self.drawn(text, false, &mut false)
     }
 
     /// Text [`shown`](Self::shown), without its Markdown marks where `marks` says it has some.
-    fn drawn(&self, text: &str, marks: bool) -> Result<String> {
+    /// `link` is whether an `<a>` is open.
+    fn drawn(&self, text: &str, marks: bool, link: &mut bool) -> Result<String> {
         let at = self.at.saturating_sub(1);
-        let lines = split_breaks(self.line(at), &joined(text), marks)?;
+        let lines = split_linked_breaks(self.line(at), &joined(text), marks, link)?;
         let lines = lines.iter().map(|line| {
             let unmarked = marks.then(|| without_marks(line, false));
             decode_codes(unmarked.as_ref().unwrap_or(line).trim(), &['&'])
@@ -550,9 +551,10 @@ impl<'a> Reader<'a> {
         if comments.is_empty() {
             return Ok(());
         }
+        let mut link = false;
         let lines: Result<Vec<String>> = comments
             .iter()
-            .map(|comment| self.drawn(comment, true))
+            .map(|comment| self.drawn(comment, true, &mut link))
             .collect();
         self.step(Step::Note(Over::Next, lines?.join("\n")))
     }

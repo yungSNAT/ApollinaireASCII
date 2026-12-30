@@ -171,12 +171,13 @@ fn node_label(number: usize, text: &str) -> Result<Vec<String>> {
     let inner = super::unquoted(text);
     let markdown = inner.strip_prefix('`').and_then(|s| s.strip_suffix('`'));
     let mut lines = Vec::new();
+    let mut link = false;
     for row in markdown.unwrap_or(inner).trim_matches('\n').split('\n') {
         super::check_dropped(number, row, row)?;
         // Mermaid reads its own codes before the tags and marks here, and HTML's after them.
         let row = super::hold_codes(row, &['#']);
         let row = row.map_err(|error| format!("Line {number}: {error}"))?;
-        for line in super::split_breaks(number, &row, markdown.is_some())? {
+        for line in super::split_linked_breaks(number, &row, markdown.is_some(), &mut link)? {
             let line = line.trim();
             lines.push(match markdown {
                 Some(_) => super::without_marks(line, false),

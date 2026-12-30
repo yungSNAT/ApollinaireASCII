@@ -1211,8 +1211,14 @@ fn hold_codes(text: &str, marks: &[char]) -> Result<String> {
 
 /// The lines of Mermaid text, each decoded.
 fn text_lines(number: usize, text: &str) -> Result<Vec<String>> {
+    linked_text_lines(number, text, &mut false)
+}
+
+/// The [`text_lines`] of a line of text that goes on over several. `link` is whether an `<a>` is
+/// open.
+fn linked_text_lines(number: usize, text: &str, link: &mut bool) -> Result<Vec<String>> {
     check_dropped(number, text, text)?;
-    split_breaks(number, text, false)?
+    split_linked_breaks(number, text, false, link)?
         .iter()
         .map(|line| decode_unchecked(number, line.trim()))
         .collect()
@@ -1297,6 +1303,17 @@ fn without_tags(line: &str, marks: bool, link: &mut bool) -> String {
 /// and at each written `\n` outside `$$` maths, each [`without_tags`], refusing more than
 /// [`crate::MAX_HEIGHT`] breaks. `marks` is whether the text is Markdown.
 pub(super) fn split_breaks(number: usize, text: &str, marks: bool) -> Result<Vec<String>> {
+    split_linked_breaks(number, text, marks, &mut false)
+}
+
+/// [`split_breaks`] for a line of text that goes on over several. `link` is whether an `<a>` is
+/// open.
+fn split_linked_breaks(
+    number: usize,
+    text: &str,
+    marks: bool,
+    link: &mut bool,
+) -> Result<Vec<String>> {
     let lower = text.to_ascii_lowercase();
     let mut lines = Vec::new();
     let mut at = 0;
@@ -1329,11 +1346,8 @@ pub(super) fn split_breaks(number: usize, text: &str, marks: bool) -> Result<Vec
         }
     }
     lines.push(&text[at..]);
-    let mut link = false;
     let lines = lines.into_iter();
-    let mut lines = lines
-        .map(|line| without_tags(line, marks, &mut link))
-        .collect();
+    let mut lines = lines.map(|line| without_tags(line, marks, link)).collect();
     keep_shown(&mut lines);
     Ok(lines)
 }

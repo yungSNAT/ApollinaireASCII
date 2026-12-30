@@ -357,10 +357,14 @@ impl Reader {
         let name = raw
             .strip_prefix("<<")
             .and_then(|raw| raw.strip_suffix(">>"));
-        let lines = match name {
-            Some(name) => vec![format!("<<{}>>", decode(number, name)?)],
-            None => text_lines(number, raw)?,
-        };
+        let mut lines = text_lines(number, name.unwrap_or(raw))?;
+        if name.is_some() {
+            lines[0].insert_str(0, "<<");
+            lines
+                .last_mut()
+                .expect("text has at least 1 line")
+                .push_str(">>");
+        }
         let member = lines.join(" ");
         let syntax = super::characters::syntax(raw, &member);
         let class = &mut self.classes[class_id];

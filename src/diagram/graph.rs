@@ -8,7 +8,7 @@
 //! are placed over their neighbours and channels are routed with orthogonal jogs. [`group`] draws
 //! frames round groups of boxes, each laid out this way on its own.
 
-use super::text_lines;
+use super::linked_text_lines;
 use crate::{Frame, MAX_HEIGHT, MAX_WIDTH, Result};
 use std::collections::{BTreeMap, HashMap};
 
@@ -320,6 +320,8 @@ pub(super) struct Graph {
 pub(super) struct Note {
     pub(super) line: usize,
     text: Vec<String>,
+    /// Whether an `<a>` is open.
+    link: bool,
 }
 
 impl Note {
@@ -327,11 +329,12 @@ impl Note {
         Self {
             line,
             text: Vec::new(),
+            link: false,
         }
     }
 
     pub(super) fn add(&mut self, number: usize, text: &str) -> Result<()> {
-        let lines = text_lines(number, text)?;
+        let lines = linked_text_lines(number, text, &mut self.link)?;
         self.text
             .extend(lines.into_iter().filter(|line| !line.is_empty()));
         Ok(())

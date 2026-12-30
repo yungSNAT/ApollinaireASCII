@@ -231,9 +231,10 @@ pub(super) fn label(number: usize, text: &str) -> Result<Vec<String>> {
         ));
     }
     let mut lines = Vec::new();
+    let mut link = false;
     for row in inner.split('\n') {
         check_dropped(number, row, row)?;
-        let texts = super::split_breaks(number, row, true)?;
+        let texts = super::split_linked_breaks(number, row, true, &mut link)?;
         lines.extend(texts.iter().map(|text| without_marks(text, true)));
     }
     keep_shown(&mut lines);

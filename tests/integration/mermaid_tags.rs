@@ -93,6 +93,7 @@ fn tags_are_left_out_as_mermaid_reads_them() {
     assert_eq!(label("a<br><b></b><br>b"), ["a", "", "b"]);
     assert_eq!(label("<b><br>\u{1f680}</b><br>b"), ["", "b"]);
     assert_eq!(label("<i class='fa fa-ban'></i>"), [""]);
+    assert_eq!(label("`**<i class='fa fa-ban'></i>**`"), [""]);
 }
 
 #[test]
@@ -118,6 +119,28 @@ fn markdown_keeps_tags_in_code_and_after_a_backslash() {
 }
 
 #[test]
+fn a_link_stays_open_on_the_next_line_of_its_text() {
+    for source in [
+        "graph LR\nA[\"$\"]",
+        "graph LR\nA[\"`$`\"]",
+        "mindmap\n  root[\"$\"]",
+        "kanban\n  c1[col]\n    t1[\"$\"]",
+        "usecase-beta\nactor A(\"`$`\")",
+        "stateDiagram-v2\nnote right of s1\n$\nend note\ns1 --> s2",
+        "zenuml\n// $\nA->B: m",
+    ] {
+        let next = if source.contains("//") { "\n// " } else { "\n" };
+        let with = |first: &str, last: &str| {
+            draw(&source.replace('$', &format!("{first}{next}{last}"))).join("\n")
+        };
+        let drawn = with("p <a href=u>q", "r</a> s");
+        assert_eq!(drawn, with("p q", "r s"), "{source}");
+        // An `<a>` in a link is text.
+        assert!(with("<a>p", "<a>q").contains("<a>q"), "{source}");
+    }
+}
+
+#[test]
 fn names_that_only_a_tag_tells_apart_are_refused() {
     assert_eq!(
         mermaid("pie\n\"<b>a</b>\" : 1\n\"a\" : 2").unwrap_err(),
@@ -128,14 +151,16 @@ fn names_that_only_a_tag_tells_apart_are_refused() {
     let source = "requirementDiagram\nrequirement a {\ntext: \"<b>x</b>\"\nrisk: low\n}
 requirement b {\ntext: \"x\"\n}";
     assert_eq!(draw(source).join("\n").matches("text: x").count(), 2);
-    let source = "C4Context\nPerson(a, \"<b>x</b>\")\nPerson(b, \"x\")";
-    assert_eq!(draw(source).join("\n").matches(" x ").count(), 2);
+    for text in ["<b>x</b>", "<i class='fa'></i> x", "x <b></b> "] {
+        let source = format!("C4Context\nPerson(a, \"{text}\")\nPerson(b, \"x\")");
+        assert_eq!(draw(&source).join("\n").matches(" x ").count(), 2);
+    }
 }
 
 #[test]
 fn a_front_matter_title_loses_its_tags_and_breaks() {
-    let source = "---\ntitle: <b>Caf\u{e9}</b> <i> menu</i><br>&lt;b&gt;\n---\npie\n\"a\" : 1";
-    assert_eq!(draw(source)[..2], ["Cafe menu", "&lt;b&gt;"]);
+    let source = "---\ntitle: <b>Caf\u{e9}</b> <i> menu</i><br>x\n---\npie\n\"a\" : 1";
+    assert_eq!(draw(source)[..2], ["Cafe menu", "x"]);
 }
 
 #[test]
@@ -207,8 +232,9 @@ fn a_tag_in_backticks_is_text_in_markdown_alone() {
 #[test]
 fn a_class_keeps_a_stereotype_that_looks_like_a_tag() {
     let drawn =
-        draw("classDiagram\nclass A {\n<<b>>\n<<c <i>d</i>>>\n+x<b>\n}\n<<i>> B").join("\n");
-    for text in ["<<b>>", "<<c d>>", "<<i>>", "| +x"] {
+        draw("classDiagram\nclass A {\n<<b>>\n<<c <i>d</i>>>\n<<e<br>f>>\n+x<b>\n}\n<<i>> B")
+            .join("\n");
+    for text in ["<<b>>", "<<c d>>", " <<e ", " f>> ", "<<i>>", "| +x"] {
         assert!(drawn.contains(text), "{text}:\n{drawn}");
     }
     assert!(!drawn.contains("+x<"), "{drawn}");
