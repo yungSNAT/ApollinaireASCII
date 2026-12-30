@@ -6,7 +6,7 @@
 
 use std::borrow::Cow;
 
-use super::decode;
+use super::{decode, decode_name};
 use crate::{Frame, Result};
 
 const MAX_NESTING: usize = 64;
@@ -112,13 +112,14 @@ pub(super) fn tree_view_fitted(source: &str, max_width: Option<usize>) -> Result
             }
             started = true;
             let (name, description) = annotated(number, trimmed)?;
-            let mut label = decode(number, name.trim())?;
+            // Mermaid draws tags as text here.
+            let mut label = decode_name(number, name.trim())?;
             if label.is_empty() {
                 return Err(format!("Line {number}: empty treeView label"));
             }
             if !description.is_empty() {
                 label.push_str("  ");
-                label.push_str(&decode(number, description)?);
+                label.push_str(&decode_name(number, description)?);
             }
             tree.push(
                 indent,

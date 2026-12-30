@@ -65,8 +65,8 @@ pub(in super::super) fn decode_text(number: usize, raw: &str) -> Result<String> 
 /// The text of `raw`, with each line break as a new line.
 pub(in super::super) fn decode_text_span(number: usize, raw: &str, source: &str) -> Result<String> {
     let mut lines = Vec::new();
-    for line in split_breaks(number, raw)? {
-        lines.push(decode_span(number, line, source)?);
+    for line in split_breaks(number, raw, false)? {
+        lines.push(decode_span(number, &line, source)?);
     }
     if lines.len() > 1 {
         lines.iter_mut().for_each(|line| *line = line.trim().into());

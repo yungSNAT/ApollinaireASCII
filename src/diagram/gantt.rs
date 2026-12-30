@@ -6,7 +6,7 @@
 mod dates;
 mod draw;
 
-use super::{decode, entity_length};
+use super::{decode, decode_span, entity_length};
 use crate::{Frame, MAX_HEIGHT, MAX_INPUT_BYTES, MAX_WIDTH, Result};
 use dates::{
     DAY, HOUR, Length, MAX_SPAN, MINUTE, SECOND, WEEKDAYS, add_months, format_axis, names_date,
@@ -399,6 +399,21 @@ fn single_leading_space(after: &str) -> bool {
     after.starts_with(' ') && !after[1..].starts_with(' ')
 }
 
+/// `text` with each `</br>` as a `<br>`, which Mermaid 13 reads it as in a section's title alone.
+fn closing_breaks(text: &str) -> String {
+    let mut parts = text.split("</");
+    let mut read = parts.next().unwrap_or_default().to_owned();
+    for part in parts {
+        let name = part.get(..2).unwrap_or_default();
+        let rest = part.get(2..).unwrap_or_default().trim_start();
+        let rest = rest.strip_prefix('/').unwrap_or(rest);
+        let breaks = name.eq_ignore_ascii_case("br") && rest.starts_with('>');
+        read.push_str(if breaks { "<" } else { "</" });
+        read.push_str(part);
+    }
+    read
+}
+
 /// Whether `text`, the trimmed rest of a line after a token (`single_space` if exactly 1 space
 /// came before it) with its directives deleted, is nothing Mermaid reads: the lexer skips a `%`
 /// comment, but reads `%%{` without a single preceding space as an open directive.
@@ -625,7 +640,8 @@ impl Reader {
                         "Line {number}: a Gantt chart has at most {MAX_TASKS} sections"
                     ));
                 }
-                self.sections.push(decode(number, rest)?);
+                let text = closing_breaks(rest);
+                self.sections.push(decode_span(number, &text, rest)?);
             }
             "weekday" if day.is_some() => {}
             // The axis is drawn once, at the foot.

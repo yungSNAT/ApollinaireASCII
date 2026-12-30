@@ -181,7 +181,7 @@ impl WrappedDiagram {
 ///   activation bar.
 /// - `autonumber` numbers the messages after it, counting those before it, from any start and by
 ///   any step it gives. `autonumber off` stops.
-/// - The text of a participant, message or note breaks at `<br>`, `<br/>`, `<br />` or `</br>`;
+/// - The text of a participant, message or note breaks at `<br>`, `<br/>` or `<br />`;
 ///   in a block's text, which takes 1 line, the break is a space.
 /// - Text may hold entity codes: `#59;` (any decimal code for a printable ASCII character)
 ///   and HTML names such as `#quot;`, `#amp;` or `#nbsp;` (a space), as in

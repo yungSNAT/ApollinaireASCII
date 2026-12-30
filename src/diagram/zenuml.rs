@@ -10,7 +10,7 @@ use super::characters::given_indices;
 use super::sequence::{
     Arrow, Diagram, Event, Lane, MAX_EVENTS, MAX_PARTICIPANTS, Place, draw_fitted,
 };
-use super::{decode_codes, parse_kind_lines, prepend_title, without_marks};
+use super::{decode_codes, parse_kind_lines, prepend_title, split_linked_breaks, without_marks};
 use crate::{Frame, Result};
 
 /// How deep blocks nest.
@@ -196,6 +196,7 @@ fn joined(text: &str) -> String {
 
 /// A block's kind, and its text if it has any.
 fn headed(kind: &str, text: &str) -> String {
+    let text = text.replace('\n', " ");
     format!("{kind} {text}").trim_end().to_owned()
 }
 
@@ -339,10 +340,25 @@ impl<'a> Reader<'a> {
         })
     }
 
-    /// Text as it is drawn. ZenUML shows a `<br>` and a code such as `#35;` as they are written.
+    /// Text as it is drawn, with a new line for each line break. ZenUML shows a code such as `#35;`
+    /// as it is written.
     fn shown(&self, text: &str) -> Result<String> {
-        decode_codes(&joined(text), &['&'])
-            .map_err(|error| self.fault(self.at.saturating_sub(1), &error))
+        self.drawn(text, false, &mut false)
+    }
+
+    /// Text [`shown`](Self::shown), without its Markdown marks where `marks` says it has some.
+    /// `link` is whether an `<a>` is open.
+    fn drawn(&self, text: &str, marks: bool, link: &mut bool) -> Result<String> {
+        let at = self.at.saturating_sub(1);
+        let lines = split_linked_breaks(self.line(at), &joined(text), marks, link)?;
+        let lines = lines.iter().map(|line| {
+            let unmarked = marks.then(|| without_marks(line, false));
+            decode_codes(unmarked.as_ref().unwrap_or(line).trim(), &['&'])
+        });
+        let lines: Vec<_> = lines
+            .collect::<Result<_>>()
+            .map_err(|error| self.fault(at, &error))?;
+        Ok(lines.join("\n"))
     }
 
     /// The participant called `name`, added after the others when it is new.
@@ -535,9 +551,10 @@ impl<'a> Reader<'a> {
         if comments.is_empty() {
             return Ok(());
         }
+        let mut link = false;
         let lines: Result<Vec<String>> = comments
             .iter()
-            .map(|comment| self.shown(&without_marks(comment, false)))
+            .map(|comment| self.drawn(comment, true, &mut link))
             .collect();
         self.step(Step::Note(Over::Next, lines?.join("\n")))
     }
@@ -926,7 +943,7 @@ impl<'a> Reader<'a> {
         let open = self.peek();
         self.at = open.end;
         let id = self.groups.len();
-        let name = self.shown(&name)?;
+        let name = self.shown(&name)?.replace('\n', " ");
         self.groups.push(name);
         loop {
             self.skip();
@@ -962,7 +979,7 @@ impl<'a> Reader<'a> {
                     self.at = token.end;
                     let text = self.word(token);
                     let text = self.shown(&text[2..text.len() - 2])?;
-                    stereotype = Some(format!("<<{text}>>"));
+                    stereotype = Some(format!("<<{}>>", text.replace('\n', " ")));
                 }
                 _ => break,
             }

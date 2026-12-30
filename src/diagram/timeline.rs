@@ -5,7 +5,7 @@
 //! [`timeline`].
 
 use super::graph::wrap_lines;
-use super::{check_dropped, decode_unchecked};
+use super::{check_dropped, decode_unchecked, split_breaks};
 use crate::{Frame, MAX_HEIGHT, MAX_INPUT_BYTES, Result};
 
 /// Width of a timeline drawn without `--max-width`; longer text wraps.
@@ -299,30 +299,10 @@ fn entity(text: &str) -> bool {
     name > 0 && text.as_bytes().get(1 + name) == Some(&b';')
 }
 
-/// Held `text` as it is drawn, with a new line for each `<br>`, `<br/>` or `<br />` (in any case).
+/// Held `text` as it is drawn, with a new line for each line break.
 fn read(number: usize, text: &str) -> Result<String> {
-    let mut lines = String::with_capacity(text.len());
-    let (mut start, mut from) = (0, 0);
-    while let Some(at) = text[from..].find('<').map(|at| at + from) {
-        from = at + 1;
-        if !text
-            .get(at + 1..at + 3)
-            .is_some_and(|name| name.eq_ignore_ascii_case("br"))
-        {
-            continue;
-        }
-        let tail = text[at + 3..].trim_start_matches([' ', '\t']);
-        let tail = tail.strip_prefix('/').unwrap_or(tail);
-        if tail.starts_with('>') {
-            lines.push_str(&text[start..at]);
-            lines.push('\n');
-            start = text.len() - tail.len() + 1;
-            from = start;
-        }
-    }
-    lines.push_str(&text[start..]);
     check_dropped(number, text, text)?;
-    decode_unchecked(number, &lines)
+    decode_unchecked(number, &split_breaks(number, text, false)?.join("\n"))
 }
 
 fn too_tall() -> String {

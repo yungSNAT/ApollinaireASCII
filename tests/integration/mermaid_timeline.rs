@@ -171,7 +171,7 @@ fn timeline_refuses_text_too_tall_to_draw_before_wrapping_it() {
     let breaks = format!("timeline\n2002 : a{}", "<br>".repeat(1 << 18));
     assert_eq!(
         timeline(&breaks).unwrap_err(),
-        "The timeline needs more than 256 rows; a drawing has at most 256"
+        "Line 2: the text needs more than 256 rows"
     );
     let events = format!("timeline\n2002{}", " : e".repeat(300));
     assert_eq!(

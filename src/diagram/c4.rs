@@ -193,8 +193,8 @@ impl<'a> Args<'a> {
         if text.trim().is_empty() {
             return Ok(Vec::new());
         }
-        split_breaks(self.number, text)?
-            .into_iter()
+        split_breaks(self.number, text, false)?
+            .iter()
             .map(|line| decode_span(self.number, line.trim(), source))
             .collect()
     }

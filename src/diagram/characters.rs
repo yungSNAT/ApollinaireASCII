@@ -20,6 +20,9 @@ use std::{
 pub(super) const HELD: char = '\u{1e}';
 /// Stands where [`super::without_marks`] took a mark out. It is no character of the text.
 pub(super) const SEAM: char = '\u{7f}';
+/// Stands where [`super::split_breaks`] took an HTML tag out. It is drawn as nothing, though names
+/// with and without a tag are not the same.
+pub(super) const TAG: char = '\u{1f}';
 const DIGITS: u32 = 5;
 const ZERO: u32 = 0x0e;
 
@@ -115,7 +118,8 @@ thread_local! {
     static GREEK: Cell<bool> = const { Cell::new(false) };
 }
 
-/// The diagram being read names things by their text, so no 2 of its texts may be drawn alike.
+/// The diagram being read names things by their text, so no 2 of its texts may be drawn alike,
+/// unless only HTML tags tell them apart.
 pub(super) fn named_by_text() {
     NAMES.set(Some(HashMap::new()));
 }
@@ -220,9 +224,9 @@ pub(super) fn is_held(c: char) -> bool {
     matches!(c, '\u{0e}'..=HELD)
 }
 
-/// Held text as it was given.
+/// Held text as it was given, with `<...>` for a tag.
 pub(super) fn restored(held: &str) -> String {
-    given(held).collect()
+    given(&held.replace(TAG, "<...>")).collect()
 }
 
 /// Whether held text ends in a letter or digit, so a `'` after it is an apostrophe.
@@ -328,7 +332,9 @@ pub(super) fn alike(first: &str, second: &str, text: &str) -> String {
 /// Held text from a diagram as it is drawn.
 pub(super) fn drawn(held: &str) -> Result<String> {
     let text = plain(held).ok_or("this text has nothing to draw in ASCII")?;
-    let held = &held.replace(SEAM, "");
+    // The space beside a tag may be drawn or not.
+    let words = held.replace([SEAM, TAG], "");
+    let held = &words.split_whitespace().collect::<Vec<_>>().join(" ");
     let other = NAMES.with_borrow_mut(|names| {
         let first = names.as_mut()?.entry(text.clone()).or_insert(held.clone());
         (first != held).then(|| first.clone())
@@ -342,7 +348,7 @@ pub(super) fn drawn(held: &str) -> Result<String> {
 /// Held text as it is drawn, or `None` when that leaves nothing of it.
 pub(super) fn plain(held: &str) -> Option<String> {
     let mut text = String::with_capacity(held.len());
-    // Whether a picture was the last thing read, after a space or at the start.
+    // Whether a picture or tag was the last thing read, after a space or at the start.
     let mut gap = false;
     let greek_text = GREEK.get() || latin::is_greek_text(letters(given(held)));
     let mut before = None;
@@ -350,7 +356,7 @@ pub(super) fn plain(held: &str) -> Option<String> {
     while let Some(c) = chars.next() {
         if c == ' ' && gap {
             // A picture goes with the space after it, or else the one before it.
-        } else if c.is_ascii() {
+        } else if c.is_ascii() && c != TAG {
             text.push(c);
             gap = false;
         } else if latin::is_spelt(c) {
@@ -366,13 +372,17 @@ pub(super) fn plain(held: &str) -> Option<String> {
     if gap {
         text.truncate(text.trim_end().len());
     }
-    (!text.is_empty() || held.is_empty()).then_some(text)
+    // Mermaid draws no text for one that holds only tags.
+    (!text.is_empty() || given(held).all(|c| matches!(c, TAG | ' '))).then_some(text)
 }
 
 /// Text that no parser reads, such as a title in front matter, as it is drawn.
 pub(super) fn ascii(text: &str) -> Option<String> {
+    plain(&hold_all(text)?)
+}
+
+/// Text with each character outside ASCII held, or `None` when 1 cannot be.
+pub(super) fn hold_all(text: &str) -> Option<String> {
     let mut held = String::with_capacity(text.len());
-    text.chars()
-        .all(|c| hold(&mut held, c))
-        .then(|| plain(&held))?
+    text.chars().all(|c| hold(&mut held, c)).then_some(held)
 }

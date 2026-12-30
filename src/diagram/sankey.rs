@@ -6,7 +6,7 @@
 
 use std::collections::{BTreeMap, VecDeque};
 
-use super::{decode_span, number_text};
+use super::{Name, number_text};
 use crate::{Frame, Result};
 
 const DEFAULT_WIDTH: usize = 80;
@@ -41,9 +41,9 @@ pub(super) fn sankey_fitted(source: &str, max_width: Option<usize>) -> Result<Fr
         |number, _indent, trimmed| {
             let [(raw_src, src_span), (raw_dst, dst_span), (raw_val, _)] =
                 parse_csv_row(number, trimmed)?;
-            let src = decode_span(number, raw_src.trim(), src_span)?;
-            let dst = decode_span(number, raw_dst.trim(), dst_span)?;
-            if src.is_empty() || dst.is_empty() {
+            let src = Name::read(number, raw_src.trim(), src_span)?;
+            let dst = Name::read(number, raw_dst.trim(), dst_span)?;
+            if src.text.is_empty() || dst.text.is_empty() {
                 return Err(format!("Line {number}: sankey node name cannot be empty"));
             }
             if src == dst {
@@ -63,8 +63,8 @@ pub(super) fn sankey_fitted(source: &str, max_width: Option<usize>) -> Result<Fr
 }
 
 struct Link {
-    src: String,
-    dst: String,
+    src: Name,
+    dst: Name,
     value: f64,
 }
 
@@ -143,15 +143,15 @@ fn parse_value(number: usize, raw: &str) -> Result<f64> {
     Ok(v)
 }
 
-fn compute_stages<'a>(links: &'a [Link]) -> Result<(Vec<String>, Vec<usize>, Vec<f64>)> {
+fn compute_stages(links: &[Link]) -> Result<(Vec<&Name>, Vec<usize>, Vec<f64>)> {
     let mut names = Vec::new();
-    let mut index: BTreeMap<&'a str, usize> = BTreeMap::new();
-    let mut register = |name: &'a str| -> usize {
+    let mut index: BTreeMap<&Name, usize> = BTreeMap::new();
+    let mut register = |name| -> usize {
         if let Some(&id) = index.get(name) {
             id
         } else {
             let id = names.len();
-            names.push(name.to_owned());
+            names.push(name);
             index.insert(name, id);
             id
         }
@@ -200,14 +200,14 @@ fn compute_stages<'a>(links: &'a [Link]) -> Result<(Vec<String>, Vec<usize>, Vec
     Ok((names, stages, totals))
 }
 
-struct StageData {
-    names: Vec<String>,
+struct StageData<'a> {
+    names: Vec<&'a Name>,
     stages: Vec<usize>,
     totals: Vec<f64>,
 }
 
 struct SankeyLayout<'a> {
-    node_id: BTreeMap<&'a str, usize>,
+    node_id: BTreeMap<&'a Name, usize>,
     by_stage: Vec<Vec<&'a Link>>,
     src_labels: Vec<String>,
     fmt: LinkFmt,
@@ -215,20 +215,20 @@ struct SankeyLayout<'a> {
 
 fn prepare_sankey_layout<'a>(
     links: &'a [Link],
-    data: &'a StageData,
+    data: &StageData<'a>,
     width: usize,
 ) -> SankeyLayout<'a> {
-    let node_id: BTreeMap<&str, usize> = data
+    let node_id: BTreeMap<&Name, usize> = data
         .names
         .iter()
         .enumerate()
-        .map(|(i, name)| (name.as_str(), i))
+        .map(|(i, name)| (*name, i))
         .collect();
     let max_val = links.iter().map(|l| l.value).fold(0.0f64, f64::max);
     let max_stage = data.stages.iter().copied().max().unwrap_or(0);
     let mut by_stage: Vec<Vec<&Link>> = vec![Vec::new(); max_stage];
     for link in links {
-        by_stage[data.stages[node_id[link.src.as_str()]]].push(link);
+        by_stage[data.stages[node_id[&link.src]]].push(link);
     }
     let src_labels: Vec<String> = data
         .names
@@ -238,7 +238,7 @@ fn prepare_sankey_layout<'a>(
         .collect();
     let src_col = links
         .iter()
-        .map(|l| src_labels[node_id[l.src.as_str()]].len())
+        .map(|l| src_labels[node_id[&l.src]].len())
         .max()
         .unwrap_or(1)
         .min(width / 3);
@@ -286,7 +286,7 @@ fn draw(links: &[Link], max_width: Option<usize>) -> Result<Frame> {
             width,
         );
         for link in stage_links {
-            let label = &layout.src_labels[layout.node_id[link.src.as_str()]];
+            let label = &layout.src_labels[layout.node_id[&link.src]];
             push_sankey_link(&mut lines, label, link, layout.fmt);
         }
     }
@@ -329,7 +329,7 @@ fn push_sankey_link(lines: &mut Vec<String>, label: &str, link: &Link, fmt: Link
         let prefix = format!("{last_src:<w$} {flow}", w = fmt.src_col);
         super::push_wrapped(lines, &prefix, fmt.width);
         let room = fmt.width - 2;
-        for part in super::graph::wrap_lines(&link.dst, room) {
+        for part in super::graph::wrap_lines(&link.dst.text, room) {
             lines.push(format!("  {part}"));
         }
     }

@@ -21,14 +21,14 @@ use std::collections::{HashMap, HashSet};
 /// - A node is a name of ASCII letters, digits and `_'+!?#`, which a `-`, `.`, `/` or `&` may
 ///   join (`load-balancer`), optionally with its text in a shape:
 ///   `[..]`, `(..)`, `{..}`, `((..))`, `(((..)))`, `([..])`, `[[..]]`, `[(..)]`, `{{..}}`,
-///   `>..]`, `[/../]` and the like. Text may be double-quoted and breaks at `<br>`, `<br/>`,
-///   `<br />` or `</br>`. Every shape is drawn as the same box, a decision included; a node's
+///   `>..]`, `[/../]` and the like. Text may be double-quoted and breaks at `<br>`, `<br/>`
+///   or `<br />`. Every shape is drawn as the same box, a decision included; a node's
 ///   text defaults to its name, and a later shape replaces it. A written `\n` breaks a line
 ///   too, as in Mermaid, and so does a new line inside any text, a link's or a subgraph's
 ///   title's too. Unquoted text that goes on over lines may hold no bracket, `|` or `"`. A
 ///   Markdown string, ``"`text`"``, is drawn as Mermaid 13.0.0 draws it: without the marks round
 ///   bold and italic words, a list with a `*` before each item, or a `-` in a list inside it. One
-///   holding a link or a tag but `<br>` is refused. Text may go on
+///   holding a link is refused. Text may go on
 ///   after its closing quote, past any empty `""`, so `["say \"hi\""]` is `say \hi\`.
 /// - Links: `-->`, `--o`, `--x`, `---`, `<-->`, `o--o`, `x--x`, dotted `-.->` and `-.-`, thick
 ///   `==>` and `===`, drawn alike; each extra `-`, `.` or `=` asks for one more rank. A dotted
@@ -717,7 +717,7 @@ impl Parser {
         if c.rest().starts_with("@{") {
             let data = metadata(c)?;
             if let Some(label) = data.label {
-                self.labels[index] = vec![label];
+                self.labels[index] = label;
                 self.texts.insert(index);
             } else if let Some(picture) = data.picture
                 && !self.texts.contains(&index)
@@ -947,7 +947,7 @@ const TEXTLESS_SHAPES: &[&str] = &[
 /// What the metadata of a node says.
 #[derive(Default)]
 struct Metadata {
-    label: Option<String>,
+    label: Option<Vec<String>>,
     /// The name of its icon or image.
     picture: Option<String>,
     /// Whether its shape shows no text, when it names a shape.
@@ -1043,7 +1043,7 @@ fn metadata(c: &mut Cursor) -> Result<Metadata> {
         return Ok(data);
     };
     let lower = label.to_ascii_lowercase();
-    if label.contains(['*', '_', '`', '~', '\\', '<', '>', '&', '@'])
+    if label.contains(['*', '_', '`', '~', '\\', '&', '@'])
         || lower.contains("://")
         || lower.contains("www.")
         || markup(label).is_some()
@@ -1071,7 +1071,7 @@ fn metadata(c: &mut Cursor) -> Result<Metadata> {
             "has a label holding a decimal code that names no character",
         ));
     }
-    data.label = Some(super::decode_unchecked(c.number, label)?);
+    data.label = Some(super::text_lines(c.number, label)?);
     Ok(data)
 }
 
@@ -1104,6 +1104,15 @@ fn drawn(start: Spot, text: &str) -> Result<Vec<String>> {
     if let Some(why) = markup(text) {
         return Err(start.error(why));
     }
+    let text = with_breaks(start, text)?;
+    super::split_breaks(start.number, &text, false)?
+        .iter()
+        .map(|line| super::decode_unchecked(start.number, line.trim()))
+        .collect()
+}
+
+/// `text` with a `<br>` for each new line, or refused where a new line is within one.
+fn with_breaks(start: Spot, text: &str) -> Result<String> {
     let splits_tag = |line: &str| {
         let tag = line.rsplit_once('<').map(|(_, tag)| tag);
         let tag = tag.map(|tag| tag.strip_prefix('/').unwrap_or(tag));
@@ -1117,11 +1126,7 @@ fn drawn(start: Spot, text: &str) -> Result<Vec<String>> {
     if lines.any(splits_tag) {
         return Err(start.error("a <br> in this text goes on over 2 lines"));
     }
-    let text = text.replace('\n', "<br>");
-    super::split_breaks(start.number, &text)?
-        .into_iter()
-        .map(|line| super::decode_unchecked(start.number, line.trim()))
-        .collect()
+    Ok(text.replace('\n', "<br>"))
 }
 
 /// The entries of a flow mapping's text, split at each `,` outside quotes.
@@ -1203,47 +1208,22 @@ fn unmarked(start: Spot, text: String) -> Result<String> {
     }
 }
 
-/// The HTML tags Mermaid 13 draws as other than text.
-const TAGS: [&str; 13] = [
-    "a", "b", "br", "del", "em", "i", "ins", "s", "strike", "strong", "sub", "sup", "u",
-];
-
 /// The text Mermaid 13 draws for a Markdown string, given from after its first backtick.
 fn markdown(start: Spot, text: &str) -> Result<String> {
     let text = text.strip_suffix('`').map(str::trim);
     let text = text
         .filter(|text| !text.is_empty() && !text.contains('`'))
         .ok_or_else(|| start.error("a Markdown string is text between 2 backticks"))?;
-    // Every tag ends at a `>`.
-    let tags = &text[..text.rfind('>').map_or(0, |end| end + 1)];
-    let tag = |(at, _): (usize, &str)| {
-        let text = &tags[at + 1..];
-        let tag = text.strip_prefix('/').unwrap_or(text);
-        let end = tag.find(|c: char| !c.is_ascii_alphabetic());
-        let (name, rest) = tag.split_at(end.unwrap_or(0));
-        let end = rest.find(['<', '>', '\n']).unwrap_or(0);
-        let (inner, end) = rest.split_at(end);
-        // A quoted value of a link may hold any of these.
-        let link = name.eq_ignore_ascii_case("a") && rest.starts_with([' ', '\t']);
-        let closed = end.starts_with('>') || link;
-        let breaks = name.eq_ignore_ascii_case("br") && matches!(inner.trim_start(), "" | "/");
-        closed
-            && (inner.starts_with(char::is_whitespace) || matches!(inner, "" | "/"))
-            && !(breaks && !text.starts_with('/'))
-            && TAGS.iter().any(|tag| name.eq_ignore_ascii_case(tag))
-    };
     let link = text
         .split_once('[')
         .is_some_and(|(_, text)| text.contains("]("));
-    if link || tags.match_indices('<').any(tag) {
-        return Err(
-            start.error("a Markdown string is read only without ]( and any HTML tag but <br>")
-        );
+    if link {
+        return Err(start.error("a Markdown string is read only without ]("));
     }
-    let text = text.replace('\n', "<br>");
+    let text = with_breaks(start, text)?;
     let mut lines = Vec::new();
     let mut outer = usize::MAX;
-    for line in super::split_breaks(start.number, &text)? {
+    for line in super::split_breaks(start.number, &text, true)? {
         let row = line.trim();
         if row.is_empty() {
             continue;

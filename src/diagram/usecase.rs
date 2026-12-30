@@ -171,23 +171,23 @@ fn node_label(number: usize, text: &str) -> Result<Vec<String>> {
     let inner = super::unquoted(text);
     let markdown = inner.strip_prefix('`').and_then(|s| s.strip_suffix('`'));
     let mut lines = Vec::new();
+    let mut link = false;
     for row in markdown.unwrap_or(inner).trim_matches('\n').split('\n') {
-        for line in super::split_breaks(number, row)? {
+        super::check_dropped(number, row, row)?;
+        // Mermaid reads its own codes before the tags and marks here, and HTML's after them.
+        let row = super::hold_codes(row, &['#']);
+        let row = row.map_err(|error| format!("Line {number}: {error}"))?;
+        for line in super::split_linked_breaks(number, &row, markdown.is_some(), &mut link)? {
             let line = line.trim();
-            super::check_dropped(number, line, line)?;
-            let held = super::hold_codes(line, &['#', '&']);
-            let held = held.map_err(|error| format!("Line {number}: {error}"))?;
-            // Mermaid reads the codes before the marks here.
             lines.push(match markdown {
-                Some(_) => super::without_marks(&held, false),
-                None => held,
+                Some(_) => super::without_marks(line, false),
+                None => line.to_owned(),
             });
         }
     }
     super::keep_shown(&mut lines);
-    let lines = lines
-        .iter()
-        .map(|line| super::characters::name(number, line));
+    let lines = lines.iter().map(|line| super::decode_codes(line, &['&']));
+    let lines = lines.map(|line| line.map_err(|error| format!("Line {number}: {error}")));
     lines.collect()
 }
 

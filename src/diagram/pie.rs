@@ -3,8 +3,8 @@
 
 //! Mermaid pie charts (`pie`) drawn as one proportional bar per slice; see [`pie`].
 
-use super::decode;
 use super::graph::{too_tall, wrap_lines_checked};
+use super::{Name, decode};
 use crate::{Frame, MAX_HEIGHT, MAX_INPUT_BYTES, MAX_WIDTH, Result};
 
 /// Columns of a bar standing for the whole pie.
@@ -66,7 +66,7 @@ pub(super) fn pie_fitted(source: &str, max_width: Option<usize>) -> Result<Frame
 }
 
 struct Slice {
-    label: String,
+    label: Name,
     value: f64,
     /// The value as Mermaid shows it with `showData`.
     shown: String,
@@ -159,7 +159,7 @@ impl Reader {
     fn slice(&mut self, number: usize, stmt: &str) -> Result<()> {
         let (label, rest) = quoted(number, stmt)?;
         let span = &stmt[..stmt.len() - rest.len()];
-        let label = super::decode_span(number, &label, span)?;
+        let label = Name::read(number, &label, span)?;
         let value = rest
             .trim_start()
             .strip_prefix(':')
@@ -260,7 +260,7 @@ fn draw(reader: &Reader, max_width: Option<usize>) -> Result<Frame> {
             if reader.show_data {
                 format!("{} [{}]", s.label, s.shown)
             } else {
-                s.label.clone()
+                s.label.to_string()
             }
         })
         .collect();

@@ -8,6 +8,7 @@
 mod common;
 mod element_support;
 mod mermaid_support;
+mod mermaid_tags;
 #[path = "../common/tdf.rs"]
 mod tdf_fixture;
 

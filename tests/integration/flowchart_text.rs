@@ -128,27 +128,10 @@ fn markdown_strings_that_mermaid_draws_as_more_than_text_are_refused() {
             "{text}"
         );
     }
-    for text in [
-        "[a](b)",
-        "<b>x</b>",
-        "x</i>",
-        "<SUB >x",
-        "x<br class=x>",
-        "x <br / >",
-        "x</br>",
-        "<a href='x'>",
-        "<a title='x<y' href='z'>t",
-    ] {
-        assert_eq!(
-            refused(&format!("A[\"`{text}`\"]")),
-            "Line 2: a Markdown string is read only without ]( and any HTML tag but <br>",
-            "{text}"
-        );
-    }
-    for tag in "a b del em i ins s strike strong sub sup u".split(' ') {
-        let error = refused(&format!("A[\"`x <{tag}>y</{tag}>`\"]"));
-        assert!(error.contains("any HTML tag but <br>"), "{tag}: {error}");
-    }
+    assert_eq!(
+        refused("A[\"`[a](b)`\"]"),
+        "Line 2: a Markdown string is read only without ]("
+    );
     assert_eq!(
         refused("A[\"`x\"]"),
         "Line 2: a Markdown string is text between 2 backticks"

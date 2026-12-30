@@ -223,9 +223,9 @@ fn is_node_id(s: &str) -> bool {
 /// but for 1 where there is no other.
 pub(super) fn split_label_lines(number: usize, text: &str) -> Result<Vec<String>> {
     let text = unquoted(text);
-    let lines = split_breaks(number, text)?;
+    let lines = split_breaks(number, text, false)?;
     let lines = lines
-        .into_iter()
+        .iter()
         .map(|line| decode_span(number, line.trim(), text));
     let mut lines = lines.collect::<Result<Vec<_>>>()?;
     lines.retain(|line| !line.trim().is_empty());

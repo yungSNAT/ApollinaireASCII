@@ -728,7 +728,7 @@ fn text_breaks_at_br_tags() {
   A->>B: Hello,<br>how are you?
   Note over A,B: A typical<BR />interaction
   loop Every<br/>day
-    B->>B: rest</br>well
+    B->>B: rest<br/>well
   end";
     assert_eq!(
         drawn(source),
@@ -759,11 +759,11 @@ fn text_breaks_at_br_tags() {
     // An entity code for `<` keeps the tag as text.
     let kept = drawn("sequenceDiagram\n  A->>B: a#lt;br>b");
     assert!(kept.contains("a<br>b"), "{kept}");
-    // ZenUML shows the tag.
+    // ZenUML breaks its messages alone.
     let zenuml = mermaid("zenuml\n  A->B: a<br>b\n  if(c<br>d) {\n    A->B: e\n  }").unwrap();
     let zenuml = zenuml.text();
     assert!(
-        zenuml.contains("a<br>b") && zenuml.contains("[alt c<br>d]"),
+        zenuml.contains("|  b   |") && zenuml.contains("[alt c d]"),
         "{zenuml}"
     );
     // A width limit wraps each line on its own.

@@ -10,7 +10,7 @@ use super::graph::{
     BoxNode, Edge, EndMark, Flow, Graph, MAX_NODES, count_entry, count_link, layout_fitted,
 };
 use super::lane_syntax::find_data_end;
-use super::{characters, clean_quoted, decode, strip_inline_comment};
+use super::{characters, check_dropped, clean_quoted, decode_entities, strip_inline_comment};
 use crate::{Frame, Result};
 
 /// Draw a Mermaid Event Modeling diagram (`eventmodeling`) in printable ASCII.
@@ -124,7 +124,7 @@ fn extract_inline_data(number: usize, tail: &str) -> Result<(String, Option<Stri
         let end = tail[at + 1..]
             .rfind(quote)
             .ok_or_else(|| format!("Line {number}: unclosed inline data"))?;
-        let text = decode(number, tail[at + 1..][..end].trim())?;
+        let text = data_text(number, tail[at + 1..][..end].trim())?;
         let outside = format!(
             "{} {}",
             without_type(&tail[..at]).trim(),
@@ -138,9 +138,15 @@ fn extract_inline_data(number: usize, tail: &str) -> Result<(String, Option<Stri
     let before = without_type(before);
     let end = find_data_end(rest, &mut 1)
         .ok_or_else(|| format!("Line {number}: unclosed inline data"))?;
-    let summary = decode(number, rest[..end].trim())?;
+    let summary = data_text(number, rest[..end].trim())?;
     let outside = format!("{} {}", before.trim(), rest[end + 1..].trim());
     Ok((outside, (!summary.is_empty()).then_some(summary)))
+}
+
+/// A line of data as it is drawn. Mermaid shows HTML in it as it is written.
+fn data_text(number: usize, text: &str) -> Result<String> {
+    check_dropped(number, text, text)?;
+    decode_entities(text).map_err(|error| format!("Line {number}: {error}"))
 }
 
 fn extract_data_ref(tail: &str) -> (String, Option<String>) {
@@ -342,7 +348,7 @@ impl Reader {
             Some(end) => &stmt[..end],
             None => stmt,
         };
-        self.add_field(number, decode(number, field.trim())?)?;
+        self.add_field(number, data_text(number, field.trim())?)?;
         if self.brace_depth == 0 {
             self.active_data = None;
         }

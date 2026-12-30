@@ -6,7 +6,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use super::{clean_quoted, parse_title, split_unquoted, strip_inline_comment};
+use super::{Name, clean_name, clean_quoted, parse_title, split_unquoted, strip_inline_comment};
 use crate::{Frame, Result};
 
 const PLOT_W: usize = 48;
@@ -98,7 +98,7 @@ struct Node {
     evolve_to: Option<(f64, Option<String>)>,
     pipeline: Option<(f64, f64)>,
     /// The component whose pipeline this is in.
-    within: Option<String>,
+    within: Option<Name>,
     /// Whether it is as visible as that component.
     level: bool,
 }
@@ -119,9 +119,9 @@ struct Stage {
 }
 
 struct Link {
-    from: String,
+    from: Name,
     arrow: &'static str,
-    to: String,
+    to: Name,
     label: Option<String>,
 }
 
@@ -130,12 +130,12 @@ struct Reader {
     stages: Vec<Stage>,
     nodes: Vec<Node>,
     remarks: Vec<Remark>,
-    index: HashMap<String, usize>,
+    index: HashMap<Name, usize>,
     links: Vec<Link>,
     /// The line and component of each pipeline block open here.
-    pipelines: Vec<(usize, String)>,
+    pipelines: Vec<(usize, Name)>,
     /// The line of each `evolve`, its component, and where that goes and is called there.
-    evolves: Vec<(usize, String, (f64, Option<String>))>,
+    evolves: Vec<(usize, Name, (f64, Option<String>))>,
 }
 
 impl Reader {
@@ -157,7 +157,7 @@ impl Reader {
         }
     }
 
-    fn statement(&mut self, number: usize, raw: &str, names: &HashSet<String>) -> Result<()> {
+    fn statement(&mut self, number: usize, raw: &str, names: &HashSet<Name>) -> Result<()> {
         let stmt = strip_inline_comment(raw);
         if stmt == "}" {
             return self
@@ -325,10 +325,12 @@ impl Reader {
                 .and_then(|(name, tail)| tail.strip_suffix(']').map(|range| (name, range)))
                 .ok_or_else(|| format!("Line {number}: expected a pipeline block or range"))?;
             let parent = component_name(number, name)?;
-            let &idx = self
-                .index
-                .get(&parent)
-                .ok_or_else(|| format!("Line {number}: unknown pipeline component {parent:?}"))?;
+            let &idx = self.index.get(&parent).ok_or_else(|| {
+                format!(
+                    "Line {number}: unknown pipeline component {:?}",
+                    parent.text
+                )
+            })?;
             let (start, end) = pair(number, range)?;
             self.nodes[idx].pipeline = Some((parse_unit(number, start)?, parse_unit(number, end)?));
         }
@@ -398,7 +400,7 @@ impl Reader {
             .ok_or_else(|| format!("Line {number}: expected `evolve <name> <evolution>`"))?;
         let target = parse_unit(number, right)?;
         let (name_part, rename) = match split_unquoted(left, "->") {
-            Some((from, to)) => (from, Some(component_name(number, to)?)),
+            Some((from, to)) => (from, Some(component_name(number, to)?.text)),
             None => (left, None),
         };
         let name = component_name(number, name_part)?;
@@ -407,9 +409,9 @@ impl Reader {
     }
 }
 
-fn component_name(number: usize, raw: &str) -> Result<String> {
-    let name = clean_quoted(number, raw)?;
-    if name.is_empty() {
+fn component_name(number: usize, raw: &str) -> Result<Name> {
+    let name = clean_name(number, raw)?;
+    if name.text.is_empty() {
         return Err(format!("Line {number}: component name cannot be empty"));
     }
     Ok(name)
@@ -486,9 +488,9 @@ fn parse_link(number: usize, stmt: &str) -> Result<Option<Link>> {
         ("->", "->"),
     ] {
         if let Some((a, b)) = split_unquoted(body, op) {
-            let from = clean_quoted(number, a.trim())?;
-            let to = clean_quoted(number, b.trim())?;
-            if !from.is_empty() && !to.is_empty() {
+            let from = clean_name(number, a.trim())?;
+            let to = clean_name(number, b.trim())?;
+            if !from.text.is_empty() && !to.text.is_empty() {
                 return Ok(Some(Link {
                     from,
                     arrow,
@@ -503,10 +505,10 @@ fn parse_link(number: usize, stmt: &str) -> Result<Option<Link>> {
             .into_iter()
             .find_map(|(end, arrow)| Some((arrow, rest.split_once(end)?)))
     {
-        let from = clean_quoted(number, a.trim())?;
-        let to = clean_quoted(number, b.trim())?;
+        let from = clean_name(number, a.trim())?;
+        let to = clean_name(number, b.trim())?;
         let label = clean_quoted(number, lbl.trim())?;
-        if !from.is_empty() && !to.is_empty() {
+        if !from.text.is_empty() && !to.text.is_empty() {
             return Ok(Some(Link {
                 from,
                 arrow,
@@ -575,13 +577,13 @@ fn build_plot(r: &Reader, inner_w: usize) -> (Vec<Vec<char>>, Vec<String>) {
             legend.push(format!("  Pipeline {mark}: {start:.2} to {end:.2}"));
         }
     }
-    let mut pipelines: Vec<(&str, Vec<String>)> = Vec::new();
+    let mut pipelines: Vec<(&Name, Vec<String>)> = Vec::new();
     for (idx, node) in r.nodes.iter().enumerate() {
         let Some(parent) = &node.within else {
             continue;
         };
         let child = format!("{} {}", marker(idx), node.name);
-        match pipelines.iter_mut().find(|(name, _)| name == parent) {
+        match pipelines.iter_mut().find(|(name, _)| *name == parent) {
             Some((_, children)) => children.push(child),
             None => pipelines.push((parent, vec![child])),
         }
