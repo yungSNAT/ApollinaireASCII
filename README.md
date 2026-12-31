@@ -252,7 +252,7 @@ The zero-Node Claude Code plugin in [`editors/claude-code/`](editors/claude-code
 
 ```sh
 cargo build --locked --release --target wasm32-unknown-unknown --no-default-features --features web
-cargo install --locked wasm-bindgen-cli --version 0.2.130
+cargo install --locked wasm-bindgen-cli --version 0.2.132
 wasm-bindgen target/wasm32-unknown-unknown/release/apollinaire_ascii.wasm --target web --out-dir web/pkg --out-name apollinaire_ascii
 ```
 

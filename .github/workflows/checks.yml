@@ -705,14 +705,14 @@ jobs:
           package-manager-cache: false
       - name: Install wasm-bindgen and wasm-opt
         run: |
-          curl --proto '=https' --tlsv1.2 -fsSLo wasm-bindgen.tar.gz https://github.com/wasm-bindgen/wasm-bindgen/releases/download/0.2.130/wasm-bindgen-0.2.130-x86_64-unknown-linux-musl.tar.gz
+          curl --proto '=https' --tlsv1.2 -fsSLo wasm-bindgen.tar.gz https://github.com/wasm-bindgen/wasm-bindgen/releases/download/0.2.132/wasm-bindgen-0.2.132-x86_64-unknown-linux-musl.tar.gz
           curl --proto '=https' --tlsv1.2 -fsSLo binaryen.tar.gz https://github.com/WebAssembly/binaryen/releases/download/version_133/binaryen-version_133-x86_64-linux.tar.gz
           sha256sum -c <<'EOF'
-          9687f3bb551b9f66f37ed32a40d7913a00f7962db653054e56857bc306c3227f  wasm-bindgen.tar.gz
+          b541dbefbab6f8aa68dd86bc0f52a3877bd5ef042bc851639616536ead9bc630  wasm-bindgen.tar.gz
           2dc9c7813f5375db93d96ead4b78222fcc3e2677bbb832297af4797782a37489  binaryen.tar.gz
           EOF
           mkdir -p "$HOME/.local/bin"
-          tar -xzf wasm-bindgen.tar.gz -C "$HOME/.local/bin" --strip-components=1 wasm-bindgen-0.2.130-x86_64-unknown-linux-musl/wasm-bindgen wasm-bindgen-0.2.130-x86_64-unknown-linux-musl/wasm-bindgen-test-runner
+          tar -xzf wasm-bindgen.tar.gz -C "$HOME/.local/bin" --strip-components=1 wasm-bindgen-0.2.132-x86_64-unknown-linux-musl/wasm-bindgen wasm-bindgen-0.2.132-x86_64-unknown-linux-musl/wasm-bindgen-test-runner
           tar -xzf binaryen.tar.gz -C "$HOME/.local/bin" --strip-components=2 binaryen-version_133/bin/wasm-opt
           rm wasm-bindgen.tar.gz binaryen.tar.gz
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
