@@ -1429,47 +1429,41 @@ fn unquoted_angle(text: &str) -> Option<usize> {
     })
 }
 
-/// Bytes at the start of `after` (beginning with `<`, `` ` `` or `\`) kept as text in [`without_tags`].
-fn kept_span(after: &str) -> usize {
-    match after.split_at(1) {
-        ("`", code) => code
-            .find('`')
-            .filter(|end| *end > 0)
-            .map_or(1, |end| end + 2),
-        ("\\", mark) if mark.starts_with(['<', '`', '\\']) => 2,
-        _ => 1,
-    }
-}
-
 enum TagPart<'a> {
     Text(&'a str),
     Tag(usize, &'a str),
 }
 
-/// Walk `text` left-to-right, passing each HTML tag dropped by [`without_tags`] and every
+/// Walk `rest` left-to-right, passing each HTML tag dropped by [`without_tags`] and every
 /// intervening text slice to `visit`.
 fn visit_tags<'a, E>(
-    text: &'a str,
+    mut rest: &'a str,
     marks: bool,
     mut link: Option<&mut bool>,
     mut visit: impl FnMut(TagPart<'a>) -> std::result::Result<(), E>,
 ) -> std::result::Result<(), E> {
-    let mut at = 0;
-    while let Some(rel) = text[at..].find(|c| c == '<' || marks && matches!(c, '`' | '\\')) {
-        let start = at + rel;
-        visit(TagPart::Text(&text[at..start]))?;
-        let after = &text[start..];
+    let total = rest.len();
+    while let Some(rel) = rest.find(|c| c == '<' || marks && matches!(c, '`' | '\\')) {
+        let (before, after) = rest.split_at(rel);
+        visit(TagPart::Text(before))?;
         if let Some(next) = after_tag(after, link.as_deref_mut()) {
-            let end = text.len() - next.len();
-            visit(TagPart::Tag(start, &text[start..end]))?;
-            at = end;
+            let start = total - after.len();
+            visit(TagPart::Tag(start, &after[..after.len() - next.len()]))?;
+            rest = next;
             continue;
         }
-        let end = start + kept_span(after);
-        visit(TagPart::Text(&text[start..end]))?;
-        at = end;
+        let (kept, next) = match after.split_at(1) {
+            ("`", code) => match code.find('`').filter(|end| *end > 0) {
+                Some(end) => after.split_at(end + 2),
+                None => after.split_at(1),
+            },
+            ("\\", mark) if mark.starts_with(['<', '`', '\\']) => after.split_at(2),
+            pair => pair,
+        };
+        visit(TagPart::Text(kept))?;
+        rest = next;
     }
-    visit(TagPart::Text(&text[at..]))
+    visit(TagPart::Text(rest))
 }
 
 /// Like [`hold_codes`], leaving HTML tags that [`without_tags`] drops untouched.
@@ -2244,14 +2238,25 @@ mod streaming_and_chart_tests {
         let _ = characters::held("Caf\u{e9}", |_| Err::<(), String>("boom".into()));
         assert_eq!(characters::source_len("ab"), 2);
 
-        let tagged = "x<b style='color:#fff;'>;</b>";
-        // `;` inside the tag (`offset = 21`) and closing `>` (`offset = 23`) are skipped;
-        // `;` right after `>` (`offset = 24`) and leading `x` (`offset = 0`) are not.
+        // `held` encodes up to and including `MAX_INPUT_BYTES` and skips encoding only above it.
+        let mut at_limit = "a".repeat(crate::MAX_INPUT_BYTES - 2);
+        at_limit.push('\u{e9}');
+        assert_eq!(at_limit.len(), crate::MAX_INPUT_BYTES);
+        let encoded_len = characters::held(&at_limit, |s| Ok(s.len())).unwrap();
+        assert!(encoded_len > crate::MAX_INPUT_BYTES);
+        at_limit.push('a');
+        let skipped_len = characters::held(&at_limit, |s| Ok(s.len())).unwrap();
+        assert_eq!(skipped_len, crate::MAX_INPUT_BYTES + 1);
+
+        let tagged = "xx<b style='color:#fff;'>;</b>";
+        // `;` inside the tag (`offset = 22`) and closing `>` (`offset = 24`) are skipped;
+        // `;` right after `>` (`offset = 25`) and leading `xx` (`0..=1`) are not.
         assert!(!in_dropped_tag(tagged, 0, false, false));
-        assert!(in_dropped_tag(tagged, 1, false, false));
-        assert!(in_dropped_tag(tagged, 21, false, false));
-        assert!(in_dropped_tag(tagged, 23, false, false));
-        assert!(!in_dropped_tag(tagged, 24, false, false));
+        assert!(!in_dropped_tag(tagged, 1, false, false));
+        assert!(in_dropped_tag(tagged, 2, false, false));
+        assert!(in_dropped_tag(tagged, 22, false, false));
+        assert!(in_dropped_tag(tagged, 24, false, false));
+        assert!(!in_dropped_tag(tagged, 25, false, false));
         assert!(in_dropped_tag("<a style='color:#fff;'>", 20, false, false));
         assert!(!in_dropped_tag("<a style='color:#fff;'>", 20, false, true));
     }

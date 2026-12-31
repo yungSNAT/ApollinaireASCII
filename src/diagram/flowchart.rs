@@ -1552,6 +1552,10 @@ mod tests {
         assert_eq!(LINK_ID_STEPS.get(), 5);
         assert!(parse("graph LR\nA @--> B").is_err());
 
+        // A later link id on the same line rescans past an earlier cached delimiter.
+        let (same_line, _) = parse("graph LR\nA --> B e2@--> C").unwrap();
+        assert_eq!(same_line.links.len(), 2);
+
         // Link id on a line reached after `until` and `skip_breaks` resets the cached delimiter.
         let multi = "graph LR\nX --> A[\"aaaaaaaaaa\n\"] edge1@--> B -->\nC edge2@--> D;E-->F;G@{shape: rect}";
         let (graph, _) = parse(multi).unwrap();
