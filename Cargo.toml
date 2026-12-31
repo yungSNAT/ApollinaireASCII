@@ -68,18 +68,18 @@ winapi-util = { version = "0.1.11", optional = true }
 rayon = "1"
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-wasm-bindgen = { version = "=0.2.130", optional = true }
-wasm-bindgen-futures = { version = "0.4.80", optional = true }
-js-sys = { version = "0.3.107", optional = true }
-web-sys = { version = "0.3.107", optional = true, features = ["Window", "Document", "Element", "HtmlElement", "HtmlInputElement", "HtmlTextAreaElement", "HtmlSelectElement", "HtmlCollection", "HtmlAnchorElement", "Event", "BeforeUnloadEvent", "EventTarget", "File", "FileList", "Blob", "BlobPropertyBag", "Url", "Navigator", "Clipboard", "MediaQueryList", "Performance", "VisibilityState", "AbortController", "AbortSignal", "AddEventListenerOptions", "DomException", "HtmlMediaElement", "HtmlProgressElement", "HtmlVideoElement", "ImageData", "MediaDevices", "MediaStream", "MediaStreamConstraints", "MediaStreamTrack", "OffscreenCanvas", "OffscreenCanvasRenderingContext2d", "PointerEvent", "MouseEvent", "KeyboardEvent", "ClipboardEvent", "DataTransfer", "DomRect", "DomRectReadOnly", "FocusOptions", "Crypto", "IdbFactory", "IdbOpenDbRequest", "IdbRequest", "IdbDatabase", "IdbObjectStore", "IdbTransaction", "IdbTransactionMode", "WebSocket", "MessageEvent", "CloseEvent"] }
+wasm-bindgen = { version = "=0.2.132", optional = true }
+wasm-bindgen-futures = { version = "0.4.82", optional = true }
+js-sys = { version = "0.3.109", optional = true }
+web-sys = { version = "0.3.109", optional = true, features = ["Window", "Document", "Element", "HtmlElement", "HtmlInputElement", "HtmlTextAreaElement", "HtmlSelectElement", "HtmlCollection", "HtmlAnchorElement", "Event", "BeforeUnloadEvent", "EventTarget", "File", "FileList", "Blob", "BlobPropertyBag", "Url", "Navigator", "Clipboard", "MediaQueryList", "Performance", "VisibilityState", "AbortController", "AbortSignal", "AddEventListenerOptions", "DomException", "HtmlMediaElement", "HtmlProgressElement", "HtmlVideoElement", "ImageData", "MediaDevices", "MediaStream", "MediaStreamConstraints", "MediaStreamTrack", "OffscreenCanvas", "OffscreenCanvasRenderingContext2d", "PointerEvent", "MouseEvent", "KeyboardEvent", "ClipboardEvent", "DataTransfer", "DomRect", "DomRectReadOnly", "FocusOptions", "Crypto", "IdbFactory", "IdbOpenDbRequest", "IdbRequest", "IdbDatabase", "IdbObjectStore", "IdbTransaction", "IdbTransactionMode", "WebSocket", "MessageEvent", "CloseEvent"] }
 
 # tests/conpty.rs drives the terminal editor through a Windows pseudo console.
 [target.'cfg(windows)'.dev-dependencies]
 portable-pty = "0.9.0"
 
 [target.'cfg(target_arch = "wasm32")'.dev-dependencies]
-wasm-bindgen-test = "0.3.80"
-web-sys = { version = "0.3.107", features = ["PointerEventInit", "KeyboardEventInit", "ClipboardEventInit", "Selection", "DataTransferItemList", "DataTransferItem", "DomRectList", "EventInit", "Response", "CssStyleDeclaration", "HtmlCollection"] }
+wasm-bindgen-test = "0.3.82"
+web-sys = { version = "0.3.109", features = ["PointerEventInit", "KeyboardEventInit", "ClipboardEventInit", "Selection", "DataTransferItemList", "DataTransferItem", "DomRectList", "EventInit", "Response", "CssStyleDeclaration", "HtmlCollection"] }
 
 [lints.rust]
 unsafe_code = "forbid"

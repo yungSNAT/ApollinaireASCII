@@ -1,5 +1,5 @@
 ApollinaireASCII dependency notices
-Locked dependencies checked 22 December 2026. Includes native and browser dependencies.
+Locked dependencies checked 31 December 2026. Includes native and browser dependencies.
 
 # MIT License
 
@@ -13332,7 +13332,7 @@ DEALINGS IN THE SOFTWARE.
 
 
 ============================================================
-js-sys 0.3.107
+js-sys 0.3.109
 Licence: MIT OR Apache-2.0
 
 --- LICENSE-APACHE ---
@@ -28808,7 +28808,7 @@ DEALINGS IN THE SOFTWARE.
 
 
 ============================================================
-wasm-bindgen 0.2.130
+wasm-bindgen 0.2.132
 Licence: MIT OR Apache-2.0
 
 --- LICENSE-APACHE ---
@@ -29043,7 +29043,7 @@ DEALINGS IN THE SOFTWARE.
 
 
 ============================================================
-wasm-bindgen-futures 0.4.80
+wasm-bindgen-futures 0.4.82
 Licence: MIT OR Apache-2.0
 
 --- LICENSE-APACHE ---
@@ -29278,7 +29278,7 @@ DEALINGS IN THE SOFTWARE.
 
 
 ============================================================
-wasm-bindgen-macro 0.2.130
+wasm-bindgen-macro 0.2.132
 Licence: MIT OR Apache-2.0
 
 --- LICENSE-APACHE ---
@@ -29513,7 +29513,7 @@ DEALINGS IN THE SOFTWARE.
 
 
 ============================================================
-wasm-bindgen-macro-support 0.2.130
+wasm-bindgen-macro-support 0.2.132
 Licence: MIT OR Apache-2.0
 
 --- LICENSE-APACHE ---
@@ -29748,7 +29748,7 @@ DEALINGS IN THE SOFTWARE.
 
 
 ============================================================
-wasm-bindgen-shared 0.2.130
+wasm-bindgen-shared 0.2.132
 Licence: MIT OR Apache-2.0
 
 --- LICENSE-APACHE ---
@@ -29983,7 +29983,7 @@ DEALINGS IN THE SOFTWARE.
 
 
 ============================================================
-wasm-bindgen-test 0.3.80
+wasm-bindgen-test 0.3.82
 Licence: MIT OR Apache-2.0
 
 --- LICENSE-APACHE ---
@@ -30218,7 +30218,7 @@ DEALINGS IN THE SOFTWARE.
 
 
 ============================================================
-wasm-bindgen-test-macro 0.3.80
+wasm-bindgen-test-macro 0.3.82
 Licence: MIT OR Apache-2.0
 
 --- LICENSE-APACHE ---
@@ -30453,7 +30453,7 @@ DEALINGS IN THE SOFTWARE.
 
 
 ============================================================
-wasm-bindgen-test-shared 0.2.130
+wasm-bindgen-test-shared 0.2.132
 Licence: MIT OR Apache-2.0
 
 --- LICENSE-APACHE ---
@@ -30688,7 +30688,7 @@ DEALINGS IN THE SOFTWARE.
 
 
 ============================================================
-web-sys 0.3.107
+web-sys 0.3.109
 Licence: MIT OR Apache-2.0
 
 --- LICENSE-APACHE ---
