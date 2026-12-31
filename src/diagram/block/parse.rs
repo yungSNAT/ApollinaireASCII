@@ -4,7 +4,7 @@
 //! Node, shape, block-arrow and link token parsers for Mermaid block diagrams.
 
 use super::super::grid::{Cursor, EndMark, Stroke, decode_text, decode_text_span};
-use super::super::unmarked_lines;
+use super::super::{check_dropped_tags, unmarked_lines};
 use crate::{MAX_WIDTH, Result};
 
 pub(super) struct ParsedNode {
@@ -143,7 +143,11 @@ fn read_quoted_label(cur: &mut Cursor<'_>) -> Result<String> {
     let raw = &cur.src[start..start + end];
     cur.at = start + end + 1;
     match raw.strip_prefix('`').and_then(|raw| raw.strip_suffix('`')) {
-        Some(text) => decode_text_span(number, &unmarked_lines(number, text)?, text),
+        Some(text) => {
+            check_dropped_tags(number, text, text, true, false)?;
+            let lines = unmarked_lines(number, text)?;
+            decode_text_span(number, &lines, &lines)
+        }
         None => decode_text(number, raw),
     }
 }

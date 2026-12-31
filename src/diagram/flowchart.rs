@@ -8,7 +8,7 @@ use super::graph::{
     BoxNode, Edge, EndMark, Flow, Graph, Groups, MAX_DEPTH, MAX_LINKS, MAX_NODES, Nesting,
     direction_statement, layout_grouped, parse_direction,
 };
-use crate::{Frame, MAX_INPUT_BYTES, Result};
+use crate::{Frame, Result};
 use std::collections::{HashMap, HashSet};
 
 /// Lay out a Mermaid flowchart as boxes and arrows in printable ASCII.
@@ -99,7 +99,7 @@ use std::collections::{HashMap, HashSet};
 /// # Ok::<(), String>(())
 /// ```
 pub fn flowchart(source: &str) -> Result<Frame> {
-    super::with_front_title(source, flowchart_fitted)
+    super::with_literal_link_front_title(source, flowchart_fitted)
 }
 
 pub(super) fn flowchart_fitted(source: &str, max_width: Option<usize>) -> Result<Frame> {
@@ -108,9 +108,7 @@ pub(super) fn flowchart_fitted(source: &str, max_width: Option<usize>) -> Result
 
 /// Draw a flowchart, or a swimlane diagram, which is one whose subgraphs are its lanes.
 pub(super) fn fitted(source: &str, max_width: Option<usize>, kind: &'static str) -> Result<Frame> {
-    if source.len() > MAX_INPUT_BYTES {
-        return Err(format!("The {kind} exceeds the 16 MiB input limit"));
-    }
+    super::check_input_size(source, kind)?;
     let (mut graph, groups) = parse(source)?;
     graph.kind = kind;
     layout_grouped(&graph, &groups, max_width)
@@ -126,6 +124,8 @@ struct Cursor<'a, 'l> {
     number: usize,
     /// The line's `;`s that [`dropped`] finds, found once a line.
     dropped: Vec<usize>,
+    /// Next delimiter ending a link id, cached so [`Self::link_id`] scans each line once.
+    link_delim: Option<usize>,
     /// The lines after this one, for text that goes on over them.
     lines: Lines<'a, 'l>,
 }
@@ -170,6 +170,31 @@ impl<'a> Cursor<'a, '_> {
         }
         found
     }
+    fn set_line(&mut self, number: usize, line: &'a str, at: usize) {
+        (self.number, self.line, self.at) = (number, line, at);
+        self.dropped = dropped(line);
+        self.link_delim = None;
+    }
+    /// The id at the cursor if it gives a link, as in `e1@-->`, scanning each line once.
+    fn link_id(&mut self) -> Option<&str> {
+        let delim = match self.link_delim {
+            Some(delim) if delim >= self.at => delim,
+            _ => {
+                let rest = self.rest();
+                let offset = rest
+                    .find(|c: char| {
+                        #[cfg(test)]
+                        tests::LINK_ID_STEPS.set(tests::LINK_ID_STEPS.get() + 1);
+                        c.is_whitespace() || "@\"[](){}|;".contains(c)
+                    })
+                    .unwrap_or(rest.len());
+                let delim = self.at + offset;
+                self.link_delim = Some(delim);
+                delim
+            }
+        };
+        (delim > self.at && self.line[delim..].starts_with('@')).then(|| &self.line[self.at..delim])
+    }
     /// Move to the next text, on this line or a later one. With none left, stay on this line.
     fn skip_breaks(&mut self) -> Result<()> {
         self.skip_spaces();
@@ -179,8 +204,7 @@ impl<'a> Cursor<'a, '_> {
             let (number, line) = next?;
             let text = line.trim_start();
             if !text.is_empty() && !text.starts_with("%%") {
-                (self.number, self.line, self.at) = (number, line, line.len() - text.len());
-                self.dropped = dropped(line);
+                self.set_line(number, line, line.len() - text.len());
             }
         }
         Ok(())
@@ -226,20 +250,34 @@ impl<'a> Cursor<'a, '_> {
         what: &str,
         start: Spot,
     ) -> Result<String> {
+        self.until_with(end, what, start, false)
+    }
+    fn until_with(
+        &mut self,
+        end: impl Fn(&str) -> Option<usize>,
+        what: &str,
+        start: Spot,
+        marks: bool,
+    ) -> Result<String> {
         let mut text = String::new();
         let mut rewritten = None;
+        let mut link = false;
         loop {
             let rest = self.rest();
             let found = end(rest);
             text.push_str(&rest[..found.unwrap_or(rest.len())]);
             let from = self.at;
             self.at = found.map_or(self.line.len(), |end| from + end);
-            if self.dropped.iter().any(|at| (from..self.at).contains(at)) {
+            let seg = &self.line[from..self.at];
+            if self.dropped.iter().any(|&at| {
+                (from..self.at).contains(&at) && !super::in_dropped_tag(seg, at - from, marks, link)
+            }) {
                 rewritten = rewritten.or(Some(self.number));
             }
             if found.is_some() {
                 break;
             }
+            super::advance_link(seg, marks, &mut link);
             let Some(next) = self.lines.next() else {
                 return Err(start.fault(what, "is not closed"));
             };
@@ -251,8 +289,7 @@ impl<'a> Cursor<'a, '_> {
                 ));
             }
             text.push('\n');
-            (self.number, self.line, self.at) = (number, line, 0);
-            self.dropped = dropped(line);
+            self.set_line(number, line, 0);
         }
         match rewritten {
             Some(number) => Err(format!(
@@ -367,6 +404,7 @@ impl Reader {
             at: 0,
             number,
             dropped: dropped(line),
+            link_delim: None,
             lines,
         };
         self.parser.line(&mut cursor, &mut self.accessibility)
@@ -508,19 +546,22 @@ impl Parser {
         c.skip_spaces();
         let start = c.spot(c.at);
         let (id, name) = if c.eat("\"") {
-            let text = c.until(|rest| rest.find('"'), "the subgraph's title", start)?;
+            let marks = c.eat("`");
+            let text = c.until_with(|rest| rest.find('"'), "the subgraph's title", start, marks)?;
             c.at += 1;
             // Mermaid's id for a title keeps the marks of its Markdown.
-            let id = text
-                .strip_prefix('`')
-                .and_then(|text| text.strip_suffix('`'));
-            let mut id = id.unwrap_or(&text).to_string();
+            let mut id = if marks {
+                text.strip_suffix('`').unwrap_or(&text).to_string()
+            } else {
+                text.clone()
+            };
             // Mermaid counts a space after the title as in it.
             if matches!(c.peek(), Some(b' ' | b'\t')) {
                 id.push(' ');
                 c.skip_spaces();
             }
-            (id, unmarked(start, text)?)
+            let name = if marks { markdown(start, &text)? } else { text };
+            (id, name)
         } else {
             let end = c.rest().find(['[', ';']).unwrap_or(c.rest().len());
             let name = c.rest()[..end].to_string();
@@ -602,9 +643,10 @@ impl Parser {
                 Some(b';') => return Ok(()),
                 _ => {}
             }
-            if let Some(id) = link_id(c.rest()) {
+            if let Some(id) = c.link_id() {
+                let len = id.len();
                 self.link_ids.insert(id.to_owned());
-                c.at += id.len() + 1;
+                c.at += len + 1;
             }
             let start = c.spot(c.at);
             let link = link(c)?;
@@ -1033,7 +1075,12 @@ fn metadata(c: &mut Cursor) -> Result<Metadata> {
         }
     }
     c.at = start + end + 1;
-    if !c.dropped.is_empty() {
+    if c.dropped.iter().any(|&at| {
+        !label.is_some_and(|lbl| {
+            at.checked_sub(lbl.as_ptr().addr() - c.line.as_ptr().addr())
+                .is_some_and(|off| super::in_dropped_tag(lbl, off, false, false))
+        })
+    }) {
         return Err(fault(
             c,
             "is on a line holding style or classDef before a #",
@@ -1195,53 +1242,21 @@ pub(super) fn scalar(value: &str) -> std::result::Result<&str, String> {
 /// Double-quoted text, read from after its opening quote to after its closing one. A Markdown
 /// string is the text Mermaid draws for it.
 fn quoted(c: &mut Cursor, what: &str, start: Spot) -> Result<String> {
-    let text = c.until(|rest| rest.find('"'), what, start)?;
+    let marks = c.eat("`");
+    let text = c.until_with(|rest| rest.find('"'), what, start, marks)?;
     c.at += 1;
-    unmarked(start, text)
-}
-
-/// `text` from between double quotes, or what Mermaid draws for it where it is a Markdown string.
-fn unmarked(start: Spot, text: String) -> Result<String> {
-    match text.strip_prefix('`') {
-        Some(text) => markdown(start, text),
-        None => Ok(text),
+    if marks {
+        markdown(start, &text)
+    } else {
+        Ok(text)
     }
 }
 
 /// The text Mermaid 13 draws for a Markdown string, given from after its first backtick.
 fn markdown(start: Spot, text: &str) -> Result<String> {
-    let text = text.strip_suffix('`').map(str::trim);
-    let text = text
-        .filter(|text| !text.is_empty() && !text.contains('`'))
-        .ok_or_else(|| start.error("a Markdown string is text between 2 backticks"))?;
-    let link = text
-        .split_once('[')
-        .is_some_and(|(_, text)| text.contains("]("));
-    if link {
-        return Err(start.error("a Markdown string is read only without ]("));
-    }
+    let text = super::markdown_strip(start.number, text)?;
     let text = with_breaks(start, text)?;
-    let mut lines = Vec::new();
-    let mut outer = usize::MAX;
-    for line in super::split_breaks(start.number, &text, true)? {
-        let row = line.trim();
-        if row.is_empty() {
-            continue;
-        }
-        let indent = line.len() - line.trim_start().len();
-        let item = row.strip_prefix("- ").or_else(|| row.strip_prefix("* "));
-        let mark = match item {
-            None => "",
-            Some(_) if indent > outer => "- ",
-            Some(_) => {
-                outer = indent;
-                "* "
-            }
-        };
-        let row = super::without_marks(item.unwrap_or(row).trim_start(), true);
-        lines.push(format!("{mark}{row}"));
-    }
-    Ok(lines.join("\n"))
+    Ok(super::markdown_body(start.number, &text)?.join("\n"))
 }
 
 /// Reads a label at `c` (after optional spaces) up to one of `closes`, dropping surrounding double
@@ -1320,12 +1335,6 @@ fn text(c: &mut Cursor, closes: &[&str], open: usize) -> Result<Vec<String>> {
         return Err(start.error("text holds a tab"));
     }
     drawn(start, &found)
-}
-
-/// The id `text` gives a link, as in `e1@-->`.
-fn link_id(text: &str) -> Option<&str> {
-    let end = text.find(|c: char| c.is_whitespace() || "@\"[](){}|".contains(c))?;
-    (end > 0 && text[end..].starts_with('@')).then(|| &text[..end])
 }
 
 /// The mark at the end of a link, consumed.
@@ -1519,6 +1528,34 @@ mod tests {
     thread_local! {
         pub(super) static DROPPED_CALLS: Cell<usize> = const { Cell::new(0) };
         pub(super) static SCAN_STEPS: Cell<usize> = const { Cell::new(0) };
+        pub(super) static LINK_ID_STEPS: Cell<usize> = const { Cell::new(0) };
+    }
+
+    #[test]
+    fn link_id_scans_each_line_once() {
+        // Long chain with no spaces or link ids must scan the line once, not per link.
+        let chain = format!("graph LR\nA{}", "-->B-->A".repeat(1_000));
+        LINK_ID_STEPS.set(0);
+        parse(&chain).unwrap();
+        let steps = LINK_ID_STEPS.get();
+        let len = chain.len();
+        assert!(steps <= len, "{steps} steps for {len} bytes");
+
+        // Continuation line starting at column 0 still detects a link id.
+        let (cont, _) = parse("graph TD\nA\n--id@--> B").unwrap();
+        assert_eq!(cont.links.len(), 1);
+        assert!(cont.links[0].text.is_empty(), "{:?}", cont.links[0].text);
+
+        // Cache hit when cursor reaches the cached delimiter (`delim == self.at`) scans once.
+        LINK_ID_STEPS.set(0);
+        assert!(parse("graph LR\nA-->B|x|").is_err());
+        assert_eq!(LINK_ID_STEPS.get(), 5);
+        assert!(parse("graph LR\nA @--> B").is_err());
+
+        // Link id on a line reached after `until` and `skip_breaks` resets the cached delimiter.
+        let multi = "graph LR\nX --> A[\"aaaaaaaaaa\n\"] edge1@--> B -->\nC edge2@--> D;E-->F;G@{shape: rect}";
+        let (graph, _) = parse(multi).unwrap();
+        assert_eq!(graph.links.len(), 5);
     }
 
     #[test]

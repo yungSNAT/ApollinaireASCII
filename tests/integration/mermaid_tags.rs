@@ -31,7 +31,9 @@ fn every_type_leaves_out_the_tags_mermaid_does() {
         let with = |text: &str| draw(&source.replace('$', text));
         for tag in ["b", "/i", "BR class=x", "/br", "a href=u"] {
             let tagged = format!("p <{tag}>q r");
-            if ["gitgraph", "treeview"].contains(&name) {
+            if ["gitgraph", "treeview"].contains(&name)
+                || (name == "eventmodeling" && tag == "a href=u")
+            {
                 let text = with(&tagged).join("\n");
                 assert!(text.contains(&tagged), "{name}:\n{text}");
             } else {
@@ -298,4 +300,191 @@ fn event_data_is_drawn_as_it_is_written() {
 fn node_data_may_hold_tags() {
     let drawn = draw("graph LR\nA@{ shape: rect, label: \"<b>a</b><br/>b <x>\" }");
     assert_eq!(drawn[1..3], ["|   a   |", "| b <x> |"]);
+}
+
+#[test]
+fn front_matter_titles_decode_html_entities() {
+    let source = "---\ntitle: \"a &lt; b &gt; c &amp; d &quot;e&quot; &mdash; &copy; &bogus; #lt; #35;\"\n---\npie\n\"x\" : 1";
+    assert_eq!(
+        draw(source)[0],
+        "a < b > c & d \"e\" - (c) &bogus; #lt; #35;"
+    );
+    // Tags are stripped before decoding HTML entities so `&lt;b&gt;` draws literally.
+    let entity_tag =
+        "---\ntitle: \"&lt;b&gt;x&lt;/b&gt; <b>y</b> &am<b></b>p;\"\n---\npie\n\"x\" : 1";
+    assert_eq!(draw(entity_tag)[0], "<b>x</b> y &amp;");
+}
+
+#[test]
+fn style_tags_inside_dropped_tags_are_not_refused_as_dropped_semicolons() {
+    for source in [
+        "graph LR\nA[\"<b style='color:#fff;'>hi</b>\"]",
+        "graph LR\nA[\"prefix text <b style='color:#fff;'>hi</b>\"]",
+        "graph LR\nA[\"`<b style='color:#fff;'>hi</b>`\"]",
+        "graph LR\nA@{ label: \"<b style=color:#fff;>hi</b>\" }",
+        "graph LR\nA[\"<a>x\"] --> B@{ label: \"<a style=color:#fff;>hi</a>\" }",
+        "block-beta\n  a[\"`<b style='color:#35;'>hi</b>`\"]",
+        "pie\n\"<b style='color:#fff;'>hi</b>\" : 1",
+        "mindmap\n  A[<b style='color:#fff;'>hi</b>]",
+        "timeline\n  2026 : <b style='color:#fff;'>hi</b>",
+        "timeline\n  2026 : prefix text <b style='color:#fff;'>hi</b>",
+        "requirementDiagram\n  requirement a {\n    text: \"<b style='color:#fff;'>hi</b>\"\n  }",
+        "usecase-beta\n  actor A(\"<b style='color:#fff;'>hi</b>\")",
+        "agentflow TB\n  a[\"<b style='color:#fff;'>hi</b>\"]",
+        "agentflow TB\n  a[\"`<b style='color:#fff;'>hi</b>`\"]",
+    ] {
+        let drawn = draw(source).join("\n");
+        assert!(
+            drawn.contains("hi") && !drawn.contains("style"),
+            "{source}:\n{drawn}"
+        );
+    }
+    // Two pie slices differing only by stripped style tags remain distinct, matching Mermaid 13.0.0.
+    let pie_two =
+        draw("pie\n\"<b style='color:#fff;'>hi</b>\" : 1\n\"<b style='color:#000;'>hi</b>\" : 1")
+            .join("\n");
+    assert_eq!(pie_two.matches("50%").count(), 2, "{pie_two}");
+    // Dropped semicolons outside stripped tags, inside kept tags or inside Markdown escapes stay refused.
+    for refused in [
+        "graph LR\nA[\"<b style='color:#fff;'>a;b</b>\"]",
+        "graph LR\nA[\"<b style='color:#fff;'>hi</b>\"]; B[ok]",
+        "graph LR\nA[\"<x style='color:#fff;'>hi</x>\"]",
+        "graph LR\nA[\"`\\<b style='color:#fff;'>hi</b>`\"]",
+        "graph LR\nA[\"<a href=u>\n<a style='color:#35;'>hi</a></a>\"]",
+        "block-beta\n  a[\"`\\<b style='color:#35;'>hi</b>`\"]",
+        "block-beta\n  a[\"`p `<b style='color:#35;'>hi</b>` q`\"]",
+        "stateDiagram-v2\n  note right of s1\n    <a href=u>open\n    <a style='color:#35;'>hi</a></a>\n  end note\n  s1 --> s2",
+        "agentflow TB\n  a[\"`\\<b style='color:#fff;'>hi</b>`\"]",
+        "pie\n\"<b style='color:#fff;'>a;b</b>\" : 1",
+        "pie\n\"<x style='color:#fff;'>hi</x>\" : 1",
+        "pie\n\"<a href=u><a style='color:#fff;'>hi</a></a>\" : 1",
+        "mindmap\n  A[`<b style='color:#fff;'>hi</b>`]",
+        "mindmap\n  A[\\<b style='color:#fff;'>hi</b>]",
+        "treeView-beta\n  \"<b style='color:#fff;'>hi</b>\"",
+    ] {
+        assert!(
+            mermaid(refused)
+                .unwrap_err()
+                .contains("style or classDef rewrite drops"),
+            "{refused}"
+        );
+    }
+    // Metadata non-label fields stay refused for dropped semicolons even inside tag-shaped text.
+    for refused in [
+        "graph LR\nA@{ icon: \"<b style=color:#fff;>hi</b>\" }",
+        "graph LR\nA@{ label: \"ok\", icon: \"<b style=color:#fff;>hi</b>\" }",
+        "graph LR\nA@{ icon: \"<b style=color:#fff;>hi</b>\", label: \"ok\" }",
+    ] {
+        assert!(
+            mermaid(refused)
+                .unwrap_err()
+                .contains("is on a line holding style or classDef before a #"),
+            "{refused}"
+        );
+    }
+    // Non-tag-stripping contexts still refuse `#fff;` inside literal tags.
+    for refused in [
+        "eventmodeling\n  tf 01 ui A { <b style='color:#fff;'>hi</b> }",
+        "gitGraph\n  commit id: \"<b style='color:#fff;'>hi</b>\"",
+        "usecase-beta\n  actor A(\"`p `<b x='#fff;'>hi</b>` q`\")",
+        "usecase-beta\n  actor A(\"`\\<b x='#fff;'>hi</b>`\")",
+        "usecase-beta\n  actor A(\"`p <a href=u>q\n<a x='#fff;'>r</a></a>`\")",
+    ] {
+        assert!(
+            mermaid(refused)
+                .unwrap_err()
+                .contains("#fff; is not an entity"),
+            "{refused}"
+        );
+    }
+    // Plain non-Markdown labels treat backticks as text so tags inside backticks still drop.
+    assert!(
+        draw("pie\n\"`<b style='color:#fff;'>hi</b>`\" : 1")
+            .join("\n")
+            .contains("`hi`")
+    );
+}
+
+#[test]
+fn front_matter_titles_keep_links_in_the_types_mermaid_shows_them() {
+    let front = "---\ntitle: \"p <a href=u>q</a> <b>r</b> &lt; x\"\n---\n";
+    type DirectRender = fn(&str) -> apollinaire_ascii::Result<apollinaire_ascii::Frame>;
+    let keep_cases: &[(&str, DirectRender)] = &[
+        (
+            "flowchart TD\nA --> B",
+            apollinaire_ascii::diagram::flowchart,
+        ),
+        (
+            "stateDiagram-v2\ns1 --> s2",
+            apollinaire_ascii::diagram::state_diagram,
+        ),
+        (
+            "classDiagram\nA --> B",
+            apollinaire_ascii::diagram::class_diagram,
+        ),
+        (
+            "erDiagram\nA ||--o{ B : has",
+            apollinaire_ascii::diagram::er_diagram,
+        ),
+        ("gitGraph\ncommit", apollinaire_ascii::diagram::git_graph),
+        ("mindmap\n  root", apollinaire_ascii::diagram::mindmap),
+        (
+            "requirementDiagram\nrequirement a {\nid: 1\n}",
+            apollinaire_ascii::diagram::requirement_diagram,
+        ),
+        (
+            "usecase-beta\nPay(\"A\")",
+            apollinaire_ascii::diagram::usecase,
+        ),
+        (
+            "eventmodeling\ntf 01 ui Cart",
+            apollinaire_ascii::diagram::eventmodeling,
+        ),
+        (
+            "swimlane-beta LR\nsubgraph Store\nShip\nend",
+            apollinaire_ascii::diagram::swimlane,
+        ),
+        ("agentflow TB\na[A]", apollinaire_ascii::diagram::agentflow),
+    ];
+    for (body, direct) in keep_cases {
+        let source = format!("{front}{body}");
+        assert_eq!(draw(&source)[0], "p <a href=u>q</a> r < x", "{body}");
+        assert_eq!(
+            rows(direct(&source).unwrap())[0],
+            "p <a href=u>q</a> r < x",
+            "direct: {body}"
+        );
+    }
+    let strip_cases: &[(&str, Option<DirectRender>)] = &[
+        (
+            "sequenceDiagram\nA->>B: hi",
+            Some(apollinaire_ascii::diagram::sequence),
+        ),
+        (
+            "gantt\ndateFormat YYYY-MM-DD\nt :2026-01-01, 9d",
+            Some(apollinaire_ascii::diagram::gantt),
+        ),
+        ("pie\n\"a\" : 3", Some(apollinaire_ascii::diagram::pie)),
+        (
+            "timeline\n2026 : x",
+            Some(apollinaire_ascii::diagram::timeline),
+        ),
+        ("x%% comment\ntimeline\n2026 : x", None),
+        ("timeline#note\n2026 : x", None),
+        (
+            "journey\na: 5: Me",
+            Some(apollinaire_ascii::diagram::journey),
+        ),
+    ];
+    for &(body, direct) in strip_cases {
+        let source = format!("{front}{body}");
+        assert_eq!(draw(&source)[0], "p q r < x", "{body}");
+        if let Some(direct) = direct {
+            assert_eq!(
+                rows(direct(&source).unwrap())[0],
+                "p q r < x",
+                "direct: {body}"
+            );
+        }
+    }
 }

@@ -5,8 +5,8 @@
 //! [`timeline`].
 
 use super::graph::wrap_lines;
-use super::{check_dropped, decode_unchecked, split_breaks};
-use crate::{Frame, MAX_HEIGHT, MAX_INPUT_BYTES, Result};
+use super::{check_dropped_tags, decode_unchecked, split_breaks};
+use crate::{Frame, MAX_HEIGHT, Result};
 
 /// Width of a timeline drawn without `--max-width`; longer text wraps.
 const DEFAULT_WIDTH: usize = 80;
@@ -45,9 +45,7 @@ pub fn timeline(source: &str) -> Result<Frame> {
 }
 
 pub(super) fn timeline_fitted(source: &str, max_width: Option<usize>) -> Result<Frame> {
-    if source.len() > MAX_INPUT_BYTES {
-        return Err("The timeline exceeds the 16 MiB input limit".into());
-    }
+    super::check_input_size(source, "timeline")?;
     let mut reader = Reader::default();
     super::mermaid_lines(source, |number, line| reader.line(number, line))?;
     if !reader.started {
@@ -301,7 +299,7 @@ fn entity(text: &str) -> bool {
 
 /// Held `text` as it is drawn, with a new line for each line break.
 fn read(number: usize, text: &str) -> Result<String> {
-    check_dropped(number, text, text)?;
+    check_dropped_tags(number, text, text, false, false)?;
     decode_unchecked(number, &split_breaks(number, text, false)?.join("\n"))
 }
 

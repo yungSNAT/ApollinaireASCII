@@ -251,3 +251,32 @@ fn a_dotted_link_may_leave_out_its_first_dash() {
         assert_eq!(refused(body), format!("Line 2: {error}"), "{body}");
     }
 }
+
+#[test]
+fn input_limit_counts_source_bytes_not_held_characters() {
+    // 6 MiB of 2-byte Cyrillic expands to ~18 MiB of held codes, yet is well under 16 MiB raw.
+    let cyrillic_6mib = "\u{0430}".repeat(3 * 1024 * 1024);
+    let under = format!("graph LR\naccDescr {{\n{cyrillic_6mib}\n}}\nA --> B\n");
+    assert!(under.len() < apollinaire_ascii::MAX_INPUT_BYTES);
+    assert_eq!(rows(flowchart(&under).unwrap()), draw("A --> B"));
+
+    // Exact 16 MiB containing non-ASCII still encodes and renders cleanly.
+    let prefix = "graph LR\nA[Caf\u{e9}]\n";
+    let exact = format!(
+        "{prefix}{}",
+        " ".repeat(apollinaire_ascii::MAX_INPUT_BYTES - prefix.len())
+    );
+    assert_eq!(exact.len(), apollinaire_ascii::MAX_INPUT_BYTES);
+    assert_eq!(rows(flowchart(&exact).unwrap()), draw("A[Cafe]"));
+
+    // Just over 16 MiB raw is refused as oversized even when containing unencodable scripts.
+    let over = format!(
+        "graph LR\nA[\"{}\"]\n",
+        "\u{4e2d}".repeat(apollinaire_ascii::MAX_INPUT_BYTES / 3 + 10)
+    );
+    assert!(over.len() > apollinaire_ascii::MAX_INPUT_BYTES);
+    assert_eq!(
+        flowchart(&over).unwrap_err(),
+        "The flowchart exceeds the 16 MiB input limit"
+    );
+}

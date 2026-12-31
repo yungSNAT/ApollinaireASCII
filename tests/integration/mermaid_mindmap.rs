@@ -220,3 +220,30 @@ fn mindmap_draws_an_exploding_node_with_no_id_by_its_text() {
         "root    \n`-- boom"
     );
 }
+
+#[test]
+fn mindmap_skips_comment_lines_inside_multiline_node_text() {
+    for source in [
+        "mindmap\n  root[\"line1\n  %% comment\n  line2\"]",
+        "mindmap\n  root[\"line1\n  %% \" comment\n  line2\"]",
+        "mindmap\n  root[line1\n  %% comment\n  line2]",
+        "mindmap\n  root[line1\n  %% ] comment\n  line2]",
+        "mindmap\n  root[\"`**line1**\n  %% **comment**\n  *line2*`\"]",
+    ] {
+        assert_eq!(
+            rows(mindmap(source).unwrap()),
+            ["line1", "line2"],
+            "{source}"
+        );
+    }
+    // Inline %% is literal text, not a comment, matching Mermaid 13.0.0.
+    assert_eq!(
+        rows(mindmap("mindmap\n  root[line1 %% inline\n  line2]").unwrap()),
+        ["line1 %% inline", "line2"]
+    );
+    // A closing bracket on a comment line does not close the shape.
+    assert_eq!(
+        mindmap("mindmap\n  root[line1\n  %% comment ]").unwrap_err(),
+        "Line 2: the node's shape is not closed"
+    );
+}

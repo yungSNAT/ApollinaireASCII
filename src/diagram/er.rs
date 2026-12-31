@@ -9,7 +9,7 @@ use super::graph::{
     count_entry, direction_statement, layout_grouped,
 };
 use super::{Accessibility, characters, keyword, split_statements, text_lines, timeline};
-use crate::{Frame, MAX_INPUT_BYTES, Result};
+use crate::{Frame, Result};
 use std::collections::{HashMap, HashSet};
 
 /// How many of an entity a relationship joins, as drawn at its start and at its end.
@@ -82,13 +82,11 @@ const LINES: &[(&str, bool)] = &[
 /// # Ok::<(), String>(())
 /// ```
 pub fn er_diagram(source: &str) -> Result<Frame> {
-    super::with_front_title(source, er_diagram_fitted)
+    super::with_literal_link_front_title(source, er_diagram_fitted)
 }
 
 pub(super) fn er_diagram_fitted(source: &str, max_width: Option<usize>) -> Result<Frame> {
-    if source.len() > MAX_INPUT_BYTES {
-        return Err("The ER diagram exceeds the 16 MiB input limit".into());
-    }
+    super::check_input_size(source, "ER diagram")?;
     let mut reader = Reader::default();
     super::mermaid_lines(source, |number, line| reader.line(number, line))?;
     let (graph, groups) = reader.finish()?;

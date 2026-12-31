@@ -5,7 +5,7 @@
 
 use super::grid::{Cursor, EndMark, MermaidScanner, Stroke};
 use super::{mermaid_lines, split_statements};
-use crate::{Frame, MAX_INPUT_BYTES, MAX_WIDTH, Result};
+use crate::{Frame, MAX_WIDTH, Result};
 use std::collections::HashMap;
 
 mod layout;
@@ -34,9 +34,7 @@ pub fn block(source: &str) -> Result<Frame> {
 }
 
 pub(super) fn block_fitted(source: &str, max_width: Option<usize>) -> Result<Frame> {
-    if source.len() > MAX_INPUT_BYTES {
-        return Err("The block diagram exceeds the 16 MiB input limit".into());
-    }
+    super::check_input_size(source, "block diagram")?;
     let doc = parse(source)?;
     layout::render_fitted(&doc, max_width)
 }

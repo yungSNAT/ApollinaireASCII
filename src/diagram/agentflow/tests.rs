@@ -223,3 +223,44 @@ fn rejects_invalid_agentflow_inputs_and_limits() {
     }
     assert!(agentflow(&links).unwrap_err().contains("links"));
 }
+
+#[test]
+fn agentflow_markdown_strings_lose_their_marks_and_keep_unquoted_backticks() {
+    let src = concat!(
+        "agentflow TB\n",
+        "  flow f[\"`**Flow** *name*`\"]\n",
+        "    a[\"`**bold** and *italic*`\"]\n",
+        "    b[\"`- one\\n  - two\\n- three`\"]\n",
+        "    c[\"`\\*lit\\* \\#35; <b>hi</b> \\<b>y`\"]\n",
+        "    d@{ label: \"`**meta** *lbl*`\" }\n",
+        "    e@{ label: '`*single*`' }\n",
+        "    u[`*notmd*`]\n",
+        "    a -->|\"`**pipe**`\"| b -- \"`_inline_`\" --> c\n",
+        "  end\n",
+    );
+    let text = agentflow(src).unwrap().text();
+    for expected in [
+        "[Flow name]",
+        "| bold and italic |",
+        "|    * one    |",
+        "|    - two    |",
+        "|   * three   |",
+        "*lit* &#35; hi <b>y",
+        "|  meta lbl   |",
+        "|   single    |",
+        "|  `*notmd*`  |",
+        "pipe",
+        "inline",
+    ] {
+        assert!(text.contains(expected), "missing {expected:?} in:\n{text}");
+    }
+    assert!(!text.contains("**bold**"), "{text}");
+    assert!(!text.contains("`**"), "{text}");
+    for bad in [
+        "agentflow\n  a[\"` `\"]",
+        "agentflow\n  a[\"`x `y` z`\"]",
+        "agentflow\n  a[\"`[txt](url)`\"]",
+    ] {
+        assert!(agentflow(bad).is_err(), "{bad:?}");
+    }
+}

@@ -279,10 +279,10 @@ impl Budget {
     /// );
     /// ```
     pub fn check(&self, source: &str) -> Result<()> {
-        if source.len() > self.max_bytes {
+        let bytes = characters::source_len(source);
+        if bytes > self.max_bytes {
             return Err(format!(
-                "The diagram is {} bytes, over the budget of {} bytes",
-                source.len(),
+                "The diagram is {bytes} bytes, over the budget of {} bytes",
                 self.max_bytes
             ));
         }
@@ -421,9 +421,62 @@ fn unmarked_lines(number: usize, text: &str) -> Result<String> {
     Ok(lines.join("<br>"))
 }
 
+/// Refuse `source` when its byte length before holding non-ASCII characters exceeds 16 MiB.
+pub(super) fn check_input_size(source: &str, kind: &str) -> Result<()> {
+    if characters::source_len(source) > crate::MAX_INPUT_BYTES {
+        return Err(format!("The {kind} exceeds the 16 MiB input limit"));
+    }
+    Ok(())
+}
+
+/// Validate a Markdown string given from after its first backtick, returning its trimmed body.
+pub(super) fn markdown_strip(number: usize, text: &str) -> Result<&str> {
+    let text = text
+        .strip_suffix('`')
+        .map(str::trim)
+        .filter(|text| !text.is_empty() && !text.contains('`'))
+        .ok_or_else(|| format!("Line {number}: a Markdown string is text between 2 backticks"))?;
+    let link = text
+        .split_once('[')
+        .is_some_and(|(_, text)| text.contains("]("));
+    if link {
+        return Err(format!(
+            "Line {number}: a Markdown string is read only without ]("
+        ));
+    }
+    Ok(text)
+}
+
+/// The lines Mermaid 13 draws for a validated Markdown body, with list marks and emphasis stripped.
+pub(super) fn markdown_body(number: usize, text: &str) -> Result<Vec<String>> {
+    let mut lines = Vec::new();
+    let mut outer = usize::MAX;
+    for line in split_breaks(number, text, true)? {
+        let row = line.trim();
+        if row.is_empty() {
+            continue;
+        }
+        let indent = line.len() - line.trim_start().len();
+        let item = row.strip_prefix("- ").or_else(|| row.strip_prefix("* "));
+        let mark = match item {
+            None => "",
+            Some(_) if indent > outer => "- ",
+            Some(_) => {
+                outer = indent;
+                "* "
+            }
+        };
+        let row = without_marks(item.unwrap_or(row).trim_start(), true);
+        lines.push(format!("{mark}{row}"));
+    }
+    Ok(lines)
+}
+
 /// Markdown on 1 line as Mermaid 13 draws it. It reads the marks before the codes.
 fn decode_marked(number: usize, text: &str) -> Result<String> {
-    decode_span(number, &unmarked_lines(number, text)?, text)
+    check_dropped_tags(number, text, text, true, false)?;
+    let lines = unmarked_lines(number, text)?;
+    decode_span(number, &lines, &lines)
 }
 
 /// Trim a statement and strip any trailing `%%` comment outside quotes.
@@ -486,14 +539,46 @@ pub(super) fn prepend_title(
     lines_to_frame(lines, max_width, kind)
 }
 
+/// Whether a diagram's front matter title strips `<a>` tags or renders them as text.
+#[derive(Clone, Copy)]
+enum TitleLinks {
+    Strip,
+    Keep,
+}
+
+fn title_links_for(family: &str) -> TitleLinks {
+    if matches!(
+        family,
+        "flowchart"
+            | "state"
+            | "class"
+            | "er"
+            | "gitgraph"
+            | "mindmap"
+            | "requirement"
+            | "usecase"
+            | "eventmodeling"
+            | "swimlane"
+            | "agentflow"
+    ) {
+        TitleLinks::Keep
+    } else {
+        TitleLinks::Strip
+    }
+}
+
 /// The title `text` in front matter as it is drawn, with a new line for each line break.
-fn front_title_text(number: usize, text: &str) -> Result<String> {
+fn front_title_text(number: usize, text: &str, links: TitleLinks) -> Result<String> {
     let held = characters::hold_all(text).unwrap_or_default();
-    let lines = split_breaks(number, &held, false)?;
-    let lines = lines
-        .iter()
-        .map(|line| characters::plain(line).unwrap_or_default());
-    Ok(lines.collect::<Vec<_>>().join("\n"))
+    let mut link = false;
+    let link_state = matches!(links, TitleLinks::Strip).then_some(&mut link);
+    let lines = split_breaks_with(number, &held, false, link_state)?;
+    let mut out = Vec::with_capacity(lines.len());
+    for line in &lines {
+        let decoded = hold_codes(line, &['&'])?;
+        out.push(characters::plain(&decoded).unwrap_or_default());
+    }
+    Ok(out.join("\n"))
 }
 
 pub(super) fn lines_to_frame(
@@ -583,9 +668,7 @@ fn parse_kind_text(
     expand_tabs: bool,
     mut on_body: impl FnMut(usize, usize, &str) -> Result<()>,
 ) -> Result<()> {
-    if source.len() > crate::MAX_INPUT_BYTES {
-        return Err(format!("The {kind} exceeds the 16 MiB input limit"));
-    }
+    check_input_size(source, kind)?;
     let mut started = false;
     let mut in_block = false;
     let mut block_line = 0;
@@ -742,6 +825,14 @@ pub fn mermaid_families() -> impl Iterator<Item = (&'static str, &'static [&'sta
 const KINDS: &str = "a Mermaid diagram starts with flowchart, graph, sequenceDiagram, stateDiagram-v2, classDiagram, erDiagram, gantt, pie, gitGraph, timeline, journey, mindmap, block, architecture-beta, quadrantChart, xychart-beta, kanban, treemap-beta, packet-beta, treeView-beta, sankey-beta, info, radar-beta, requirementDiagram, ishikawa-beta, venn-beta, cynefin-beta, wardley-beta, C4Context, usecase-beta, eventmodeling, swimlane-beta, agentflow, railroad-beta or zenuml";
 
 pub(super) fn with_front_title(source: &str, render: Render) -> Result<crate::Frame> {
+    with_front_title_links(source, render, TitleLinks::Strip)
+}
+
+pub(super) fn with_literal_link_front_title(source: &str, render: Render) -> Result<crate::Frame> {
+    with_front_title_links(source, render, TitleLinks::Keep)
+}
+
+fn with_front_title_links(source: &str, render: Render, links: TitleLinks) -> Result<crate::Frame> {
     characters::held(source, |source| {
         let frame = render(source, None)?;
         let mut front_title = None;
@@ -749,7 +840,7 @@ pub(super) fn with_front_title(source: &str, render: Render) -> Result<crate::Fr
             source,
             |number, path, value| {
                 if path == ["title"] {
-                    front_title = Some(front_title_text(number, value));
+                    front_title = Some(front_title_text(number, value, links));
                 }
                 Ok(())
             },
@@ -777,7 +868,7 @@ fn mermaid_held(source: &str, max_width: Option<usize>) -> Result<crate::Frame> 
         source,
         |number, path, value| {
             if path == ["title"] {
-                front_title = Some(front_title_text(number, value)?);
+                front_title = Some((number, value));
             }
             Ok(())
         },
@@ -804,20 +895,32 @@ fn mermaid_held(source: &str, max_width: Option<usize>) -> Result<crate::Frame> 
     let Some((number, line)) = first else {
         return Err(format!("The text is empty: {KINDS}"));
     };
-    let frame = if timeline::comment(line) && after_comment.and_then(timeline::header).is_some() {
-        timeline::timeline_fitted(source, max_width)?
-    } else {
-        let word = line.split([' ', '\t', ';']).next().unwrap_or_default();
-        if let Some((_, _, render)) = FAMILIES.iter().find(|(_, words, _)| words.contains(&word)) {
-            render(source, max_width)?
-        } else if timeline::header(line).is_some() {
-            timeline::timeline_fitted(source, max_width)?
-        } else if word.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') {
-            return Err(format!("Line {number}: {KINDS}"));
+    let (frame, title_links) =
+        if timeline::comment(line) && after_comment.and_then(timeline::header).is_some() {
+            (
+                timeline::timeline_fitted(source, max_width)?,
+                TitleLinks::Strip,
+            )
         } else {
-            flowchart::flowchart_fitted(source, max_width)?
-        }
-    };
+            let word = line.split([' ', '\t', ';']).next().unwrap_or_default();
+            if let Some(&(name, _, render)) =
+                FAMILIES.iter().find(|(_, words, _)| words.contains(&word))
+            {
+                (render(source, max_width)?, title_links_for(name))
+            } else if timeline::header(line).is_some() {
+                (
+                    timeline::timeline_fitted(source, max_width)?,
+                    TitleLinks::Strip,
+                )
+            } else if word.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') {
+                return Err(format!("Line {number}: {KINDS}"));
+            } else {
+                return flowchart::flowchart_fitted(source, max_width);
+            }
+        };
+    let front_title = front_title
+        .map(|(number, value)| front_title_text(number, value, title_links))
+        .transpose()?;
     prepend_title(frame, front_title.as_deref(), max_width, "diagram")
 }
 
@@ -884,22 +987,19 @@ fn keyword<'a>(text: &'a str, word: &str) -> Option<&'a str> {
     first.eq_ignore_ascii_case(word).then(|| rest.trim())
 }
 
-/// The HTML character names for printable ASCII characters, which Mermaid text may write as
-/// `#name;`; the no-break space is drawn as a plain space.
+/// The HTML character names Mermaid 13.0.0 decodes whose characters have an ASCII form here;
+/// the no-break space is drawn as a plain space.
 const ENTITIES: &[(&str, char)] = &[
     ("excl", '!'),
     ("quot", '"'),
-    ("QUOT", '"'),
     ("num", '#'),
     ("dollar", '$'),
     ("percnt", '%'),
     ("amp", '&'),
-    ("AMP", '&'),
     ("apos", '\''),
     ("lpar", '('),
     ("rpar", ')'),
     ("ast", '*'),
-    ("midast", '*'),
     ("plus", '+'),
     ("comma", ','),
     ("period", '.'),
@@ -907,31 +1007,24 @@ const ENTITIES: &[(&str, char)] = &[
     ("colon", ':'),
     ("semi", ';'),
     ("lt", '<'),
-    ("LT", '<'),
     ("equals", '='),
     ("gt", '>'),
-    ("GT", '>'),
     ("quest", '?'),
     ("commat", '@'),
     ("lsqb", '['),
-    ("lbrack", '['),
     ("bsol", '\\'),
     ("rsqb", ']'),
-    ("rbrack", ']'),
-    ("Hat", '^'),
     ("lowbar", '_'),
-    ("UnderBar", '_'),
     ("grave", '`'),
-    ("DiacriticalGrave", '`'),
     ("lcub", '{'),
-    ("lbrace", '{'),
     ("verbar", '|'),
     ("vert", '|'),
-    ("VerticalLine", '|'),
     ("rcub", '}'),
-    ("rbrace", '}'),
     ("nbsp", ' '),
-    ("NonBreakingSpace", ' '),
+    ("shy", '\u{ad}'),
+    ("sect", '§'),
+    ("pound", '£'),
+    ("euro", '€'),
     ("ndash", '\u{2013}'),
     ("mdash", '\u{2014}'),
     ("lsquo", '\u{2018}'),
@@ -948,6 +1041,8 @@ const ENTITIES: &[(&str, char)] = &[
     ("rarr", '→'),
     ("darr", '↓'),
     ("harr", '↔'),
+    ("rArr", '⇒'),
+    ("hArr", '⇔'),
     ("times", '×'),
     ("divide", '÷'),
     ("plusmn", '±'),
@@ -959,7 +1054,6 @@ const ENTITIES: &[(&str, char)] = &[
     ("reg", '®'),
     ("trade", '™'),
     ("check", '✓'),
-    ("cross", '✗'),
 ];
 
 /// The length of the entity code such as `#59;` or `#quot;` at the start of `text`, if one is.
@@ -1002,7 +1096,7 @@ fn decode(number: usize, text: &str) -> Result<String> {
 
 /// `text` as 1 line of a drawing: its codes as their characters, and a space for each line break.
 pub(super) fn decode_span(number: usize, text: &str, source: &str) -> Result<String> {
-    check_dropped(number, text, source)?;
+    check_dropped_tags(number, text, source, false, false)?;
     let lines = split_breaks(number, text, false)?;
     if let [line] = &lines[..] {
         return decode_unchecked(number, line);
@@ -1034,9 +1128,14 @@ struct Name {
 impl Name {
     /// The name `text`, from `source`.
     fn read(number: usize, text: &str, source: &str) -> Result<Self> {
+        let drawn_text = decode_span(number, text, source)?;
+        let held = hold_codes_outside_tags(text, &['#', '&'], false, false)
+            .map_err(|error| format!("Line {number}: {error}"))?;
+        let written =
+            characters::drawn(&held).map_err(|error| format!("Line {number}: {error}"))?;
         Ok(Self {
-            text: decode_span(number, text, source)?,
-            written: decode_unchecked(number, text)?,
+            text: drawn_text,
+            written,
         })
     }
 }
@@ -1055,6 +1154,27 @@ fn decode_name(number: usize, text: &str) -> Result<String> {
 
 /// Refuse text from `source` that has lost a `;` to a `style` or `classDef` rewrite.
 fn check_dropped(number: usize, text: &str, source: &str) -> Result<()> {
+    check_dropped_with(number, text, source, None)
+}
+
+/// Like [`check_dropped`], skipping any `;` inside an HTML tag that [`without_tags`] drops.
+/// `link` is whether an `<a>` is already open before `source`.
+pub(super) fn check_dropped_tags(
+    number: usize,
+    text: &str,
+    source: &str,
+    marks: bool,
+    link: bool,
+) -> Result<()> {
+    check_dropped_with(number, text, source, Some((marks, link)))
+}
+
+fn check_dropped_with(
+    number: usize,
+    text: &str,
+    source: &str,
+    skip_tags: Option<(bool, bool)>,
+) -> Result<()> {
     let dropped = CURRENT_LINE.with_borrow(|current| {
         current.as_ref().is_some_and(|ctx| {
             ctx.number == number
@@ -1065,10 +1185,12 @@ fn check_dropped(number: usize, text: &str, source: &str) -> Result<()> {
                     .is_some_and(|base| {
                         ctx.raw.len().checked_sub(base).is_some_and(|rem| {
                             source.len() <= rem
-                                && ctx
-                                    .dropped()
-                                    .iter()
-                                    .any(|at| (base..base + source.len()).contains(at))
+                                && ctx.dropped().iter().any(|&at| {
+                                    (base..base + source.len()).contains(&at)
+                                        && !skip_tags.is_some_and(|(marks, link)| {
+                                            in_dropped_tag(source, at - base, marks, link)
+                                        })
+                                })
                         })
                     })
         })
@@ -1249,7 +1371,7 @@ fn text_lines(number: usize, text: &str) -> Result<Vec<String>> {
 /// The [`text_lines`] of a line of text that goes on over several. `link` is whether an `<a>` is
 /// open.
 fn linked_text_lines(number: usize, text: &str, link: &mut bool) -> Result<Vec<String>> {
-    check_dropped(number, text, text)?;
+    check_dropped_tags(number, text, text, false, *link)?;
     split_linked_breaks(number, text, false, link)?
         .iter()
         .map(|line| decode_unchecked(number, line.trim()))
@@ -1263,8 +1385,8 @@ const TAGS: [&str; 12] = [
 ];
 
 /// What follows the HTML tag at the start of `text` if Mermaid 13 draws nothing for it. `link` is
-/// whether an `<a>` is open before it: only then is an `</a>` such a tag, and only else an `<a>`.
-fn after_tag<'a>(text: &'a str, link: &mut bool) -> Option<&'a str> {
+/// whether `<a>` tags are stripped (and whether one is open before it): when `None`, `<a>` stays text.
+fn after_tag<'a>(text: &'a str, link: Option<&mut bool>) -> Option<&'a str> {
     let tag = text.strip_prefix('<')?;
     let name = tag.strip_prefix('/').unwrap_or(tag);
     let closes = name.len() < tag.len();
@@ -1275,16 +1397,22 @@ fn after_tag<'a>(text: &'a str, link: &mut bool) -> Option<&'a str> {
         let inner = &rest[..end];
         let whole = matches!(inner, "" | "/") || inner.starts_with(char::is_whitespace);
         (known && whole).then_some(end)?
-    } else if closes != *link {
-        return None;
-    } else if closes {
-        rest.len() - rest.trim_start().len()
     } else {
-        let end = unquoted_angle(rest)?;
-        (end == 0 || rest.starts_with(char::is_whitespace)).then_some(end)?
+        let open = *link.as_deref()?;
+        if closes != open {
+            return None;
+        }
+        if closes {
+            rest.len() - rest.trim_start().len()
+        } else {
+            let end = unquoted_angle(rest)?;
+            (end == 0 || rest.starts_with(char::is_whitespace)).then_some(end)?
+        }
     };
     let after = rest[end..].strip_prefix('>')?;
-    *link ^= name.eq_ignore_ascii_case("a");
+    if let Some(open) = link {
+        *open ^= name.eq_ignore_ascii_case("a");
+    }
     Some(after)
 }
 
@@ -1301,33 +1429,94 @@ fn unquoted_angle(text: &str) -> Option<usize> {
     })
 }
 
-/// A line of Mermaid text with a [`characters::TAG`] for each HTML tag it draws nothing for. The
-/// `<` of any other is kept from starting one later. `marks` is whether the text is Markdown, where
-/// a tag in code or after a `\` is text. `link` is whether an `<a>` is open.
-fn without_tags(line: &str, marks: bool, link: &mut bool) -> String {
-    let mut plain = String::with_capacity(line.len());
-    let mut rest = line;
-    while let Some(at) = rest.find(|c| c == '<' || marks && matches!(c, '`' | '\\')) {
-        let (before, after) = rest.split_at(at);
-        plain.push_str(before);
-        if let Some(next) = after_tag(after, link) {
-            plain.push(characters::TAG);
-            rest = next;
+/// Bytes at the start of `after` (beginning with `<`, `` ` `` or `\`) kept as text in [`without_tags`].
+fn kept_span(after: &str) -> usize {
+    match after.split_at(1) {
+        ("`", code) => code
+            .find('`')
+            .filter(|end| *end > 0)
+            .map_or(1, |end| end + 2),
+        ("\\", mark) if mark.starts_with(['<', '`', '\\']) => 2,
+        _ => 1,
+    }
+}
+
+enum TagPart<'a> {
+    Text(&'a str),
+    Tag(usize, &'a str),
+}
+
+/// Walk `text` left-to-right, passing each HTML tag dropped by [`without_tags`] and every
+/// intervening text slice to `visit`.
+fn visit_tags<'a, E>(
+    text: &'a str,
+    marks: bool,
+    mut link: Option<&mut bool>,
+    mut visit: impl FnMut(TagPart<'a>) -> std::result::Result<(), E>,
+) -> std::result::Result<(), E> {
+    let mut at = 0;
+    while let Some(rel) = text[at..].find(|c| c == '<' || marks && matches!(c, '`' | '\\')) {
+        let start = at + rel;
+        visit(TagPart::Text(&text[at..start]))?;
+        let after = &text[start..];
+        if let Some(next) = after_tag(after, link.as_deref_mut()) {
+            let end = text.len() - next.len();
+            visit(TagPart::Tag(start, &text[start..end]))?;
+            at = end;
             continue;
         }
-        let kept = match after.split_at(1) {
-            ("`", code) => code
-                .find('`')
-                .filter(|end| *end > 0)
-                .map_or(1, |end| end + 2),
-            ("\\", mark) if mark.starts_with(['<', '`', '\\']) => 2,
-            _ => 1,
-        };
-        let (kept, next) = after.split_at(kept);
-        plain.push_str(&kept.replace('<', "<\u{7f}"));
-        rest = next;
+        let end = start + kept_span(after);
+        visit(TagPart::Text(&text[start..end]))?;
+        at = end;
     }
-    plain.push_str(rest);
+    visit(TagPart::Text(&text[at..]))
+}
+
+/// Like [`hold_codes`], leaving HTML tags that [`without_tags`] drops untouched.
+pub(super) fn hold_codes_outside_tags(
+    text: &str,
+    marks: &[char],
+    md: bool,
+    mut link: bool,
+) -> Result<String> {
+    let mut out = String::with_capacity(text.len());
+    visit_tags::<String>(text, md, Some(&mut link), |part| {
+        match part {
+            TagPart::Text(chunk) => out.push_str(&hold_codes(chunk, marks)?),
+            TagPart::Tag(_, tag) => out.push_str(tag),
+        }
+        Ok(())
+    })?;
+    Ok(out)
+}
+
+/// Whether byte `offset` in `text` lies inside an HTML tag that [`without_tags`] drops.
+pub(super) fn in_dropped_tag(text: &str, offset: usize, marks: bool, mut link: bool) -> bool {
+    visit_tags(text, marks, Some(&mut link), |part| match part {
+        TagPart::Tag(start, tag) if (start..start + tag.len()).contains(&offset) => Err(()),
+        _ => Ok(()),
+    })
+    .is_err()
+}
+
+/// Advance the open-`<a>` state `link` across `text`.
+pub(super) fn advance_link(text: &str, marks: bool, link: &mut bool) {
+    let _ = visit_tags::<std::convert::Infallible>(text, marks, Some(link), |_| Ok(()));
+}
+
+/// A line of Mermaid text with a [`characters::TAG`] for each HTML tag it draws nothing for. The
+/// `<` of any other is kept from starting one later. `marks` is whether the text is Markdown, where
+/// a tag in code or after a `\` is text. `link` is whether `<a>` tags are stripped (and whether
+/// one is open).
+fn without_tags(line: &str, marks: bool, link: Option<&mut bool>) -> String {
+    let mut plain = String::with_capacity(line.len());
+    let _ = visit_tags::<std::convert::Infallible>(line, marks, link, |part| {
+        match part {
+            TagPart::Text(chunk) => plain.push_str(&chunk.replace('<', "<\u{7f}")),
+            TagPart::Tag(_, _) => plain.push(characters::TAG),
+        }
+        Ok(())
+    });
     plain
 }
 
@@ -1335,7 +1524,7 @@ fn without_tags(line: &str, marks: bool, link: &mut bool) -> String {
 /// and at each written `\n` outside `$$` maths, each [`without_tags`], refusing more than
 /// [`crate::MAX_HEIGHT`] breaks. `marks` is whether the text is Markdown.
 pub(super) fn split_breaks(number: usize, text: &str, marks: bool) -> Result<Vec<String>> {
-    split_linked_breaks(number, text, marks, &mut false)
+    split_breaks_with(number, text, marks, Some(&mut false))
 }
 
 /// [`split_breaks`] for a line of text that goes on over several. `link` is whether an `<a>` is
@@ -1345,6 +1534,15 @@ fn split_linked_breaks(
     text: &str,
     marks: bool,
     link: &mut bool,
+) -> Result<Vec<String>> {
+    split_breaks_with(number, text, marks, Some(link))
+}
+
+fn split_breaks_with(
+    number: usize,
+    text: &str,
+    marks: bool,
+    mut link: Option<&mut bool>,
 ) -> Result<Vec<String>> {
     let lower = text.to_ascii_lowercase();
     let mut lines = Vec::new();
@@ -1379,7 +1577,9 @@ fn split_linked_breaks(
     }
     lines.push(&text[at..]);
     let lines = lines.into_iter();
-    let mut lines = lines.map(|line| without_tags(line, marks, link)).collect();
+    let mut lines = lines
+        .map(|line| without_tags(line, marks, link.as_deref_mut()))
+        .collect();
     keep_shown(&mut lines);
     Ok(lines)
 }
@@ -2028,5 +2228,31 @@ mod streaming_and_chart_tests {
         .unwrap();
         // After `visit_line` drops `LineGuard`, `CURRENT_LINE` is cleared.
         assert_eq!(decode_span(2, line, line).unwrap(), "style x:;");
+    }
+
+    #[test]
+    fn source_len_resets_after_held_and_in_dropped_tag_handles_boundaries() {
+        assert_eq!(characters::source_len("abc"), 3);
+        let inside = characters::held("Caf\u{e9}", |encoded| {
+            assert!(encoded.len() > 5);
+            Ok(characters::source_len(encoded))
+        })
+        .unwrap();
+        assert_eq!(inside, 5);
+        assert_eq!(characters::source_len("abc"), 3);
+
+        let _ = characters::held("Caf\u{e9}", |_| Err::<(), String>("boom".into()));
+        assert_eq!(characters::source_len("ab"), 2);
+
+        let tagged = "x<b style='color:#fff;'>;</b>";
+        // `;` inside the tag (`offset = 21`) and closing `>` (`offset = 23`) are skipped;
+        // `;` right after `>` (`offset = 24`) and leading `x` (`offset = 0`) are not.
+        assert!(!in_dropped_tag(tagged, 0, false, false));
+        assert!(in_dropped_tag(tagged, 1, false, false));
+        assert!(in_dropped_tag(tagged, 21, false, false));
+        assert!(in_dropped_tag(tagged, 23, false, false));
+        assert!(!in_dropped_tag(tagged, 24, false, false));
+        assert!(in_dropped_tag("<a style='color:#fff;'>", 20, false, false));
+        assert!(!in_dropped_tag("<a style='color:#fff;'>", 20, false, true));
     }
 }

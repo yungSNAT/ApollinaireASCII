@@ -5,7 +5,7 @@
 
 use super::graph::{too_tall, wrap_lines_checked};
 use super::{Name, decode};
-use crate::{Frame, MAX_HEIGHT, MAX_INPUT_BYTES, MAX_WIDTH, Result};
+use crate::{Frame, MAX_HEIGHT, MAX_WIDTH, Result};
 
 /// Columns of a bar standing for the whole pie.
 const BAR: usize = 50;
@@ -45,9 +45,7 @@ pub fn pie(source: &str) -> Result<Frame> {
 
 pub(super) fn pie_fitted(source: &str, max_width: Option<usize>) -> Result<Frame> {
     super::characters::named_by_text();
-    if source.len() > MAX_INPUT_BYTES {
-        return Err("The pie chart exceeds the 16 MiB input limit".into());
-    }
+    super::check_input_size(source, "pie chart")?;
     let mut reader = Reader::default();
     super::mermaid_lines(source, |number, line| reader.line(number, line))?;
     if !reader.started {

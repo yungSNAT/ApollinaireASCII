@@ -6,7 +6,7 @@
 
 use super::{decode, decode_name};
 mod draw;
-use crate::{Frame, MAX_HEIGHT, MAX_INPUT_BYTES, MAX_WIDTH, Result};
+use crate::{Frame, MAX_HEIGHT, MAX_WIDTH, Result};
 use draw::draw;
 use serde_json::Value;
 use std::collections::HashMap;
@@ -57,7 +57,7 @@ const MAX_BRANCHES: usize = MAX_WIDTH / LANE;
 /// # Ok::<(), String>(())
 /// ```
 pub fn git_graph(source: &str) -> Result<Frame> {
-    super::with_front_title(source, git_graph_fitted)
+    super::with_literal_link_front_title(source, git_graph_fitted)
 }
 
 pub(super) fn git_graph_fitted(source: &str, max_width: Option<usize>) -> Result<Frame> {
@@ -66,9 +66,7 @@ pub(super) fn git_graph_fitted(source: &str, max_width: Option<usize>) -> Result
 }
 
 fn parse(source: &str) -> Result<Reader> {
-    if source.len() > MAX_INPUT_BYTES {
-        return Err("The Git graph exceeds the 16 MiB input limit".into());
-    }
+    super::check_input_size(source, "Git graph")?;
     let mut reader = Reader {
         branches: vec![Branch {
             name: "main".into(),

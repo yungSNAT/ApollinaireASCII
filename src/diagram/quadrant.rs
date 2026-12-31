@@ -4,7 +4,7 @@
 //! Mermaid quadrant charts (`quadrantChart`) rendered as a 2x2 ASCII plot with legend.
 
 use super::{Accessibility, after_kind, clean_quoted, number_text, split_unquoted, timeline};
-use crate::{Frame, MAX_INPUT_BYTES, Result};
+use crate::{Frame, Result};
 
 const DEFAULT_PLOT_W: usize = 41;
 const PLOT_H: usize = 13;
@@ -17,9 +17,7 @@ pub fn quadrant_chart(source: &str) -> Result<Frame> {
 }
 
 pub(super) fn quadrant_fitted(source: &str, max_width: Option<usize>) -> Result<Frame> {
-    if source.len() > MAX_INPUT_BYTES {
-        return Err("The quadrant chart exceeds the 16 MiB input limit".into());
-    }
+    super::check_input_size(source, "quadrant chart")?;
     let mut reader = Reader::default();
     super::mermaid_lines(source, |number, line| reader.line(number, line))?;
     if !reader.started {
@@ -344,7 +342,7 @@ quadrantChart
         assert!(frame.width() <= 40, "width={}", frame.width());
         assert_eq!(frame.text().matches('X').count(), 600);
 
-        assert!(quadrant_chart(&"a".repeat(MAX_INPUT_BYTES + 1)).is_err());
+        assert!(quadrant_chart(&"a".repeat(crate::MAX_INPUT_BYTES + 1)).is_err());
         assert!(quadrant_chart("").is_err());
         assert!(quadrant_chart("notQuadrant\n").is_err());
         assert!(quadrant_chart("quadrantChart\n  bogus").is_err());

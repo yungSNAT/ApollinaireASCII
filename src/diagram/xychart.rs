@@ -4,7 +4,7 @@
 //! Mermaid XY charts (`xychart-beta` / `xychart`) rendered as ASCII bar/line plots.
 
 use super::{clean_quoted, comma_list, number_text, split_statements, strip_inline_comment};
-use crate::{Frame, MAX_INPUT_BYTES, Result};
+use crate::{Frame, Result};
 
 const BAR_WIDTH: usize = 30;
 
@@ -14,9 +14,7 @@ pub fn xy_chart(source: &str) -> Result<Frame> {
 }
 
 pub(super) fn xychart_fitted(source: &str, max_width: Option<usize>) -> Result<Frame> {
-    if source.len() > MAX_INPUT_BYTES {
-        return Err("The XY chart exceeds the 16 MiB input limit".into());
-    }
+    super::check_input_size(source, "XY chart")?;
     let mut reader = Reader::default();
     super::mermaid_lines(source, |number, line| reader.line(number, line))?;
     if !reader.started {
@@ -479,7 +477,7 @@ xychart-beta
         let frame = xychart_fitted(&wide, Some(36)).unwrap();
         assert!(frame.width() <= 36, "width={}", frame.width());
 
-        assert!(xy_chart(&"a".repeat(MAX_INPUT_BYTES + 1)).is_err());
+        assert!(xy_chart(&"a".repeat(crate::MAX_INPUT_BYTES + 1)).is_err());
         assert!(xy_chart("").is_err());
         assert!(xy_chart("notXY\n").is_err());
         assert!(xy_chart("xychart-beta\n  bogus").is_err());
