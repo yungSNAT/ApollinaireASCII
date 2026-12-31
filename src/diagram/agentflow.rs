@@ -33,7 +33,7 @@ const MAX_NESTING: usize = 64;
 /// # Ok::<(), String>(())
 /// ```
 pub fn agentflow(source: &str) -> Result<Frame> {
-    super::with_front_title(source, agentflow_fitted)
+    super::with_literal_link_front_title(source, agentflow_fitted)
 }
 
 pub(super) fn agentflow_fitted(source: &str, max_width: Option<usize>) -> Result<Frame> {

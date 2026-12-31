@@ -5,8 +5,8 @@
 
 use super::graph::{BoxNode, Edge, EndMark, Flow, MAX_LINKS, count_link, parse_direction};
 use super::{
-    clean_quoted, decode_span, handle_block_or_acc, split_breaks, split_unquoted,
-    strip_inline_comment, unquoted,
+    check_dropped_tags, decode_span, decode_unchecked, handle_block_or_acc, keep_shown,
+    markdown_body, markdown_strip, split_breaks, split_unquoted, strip_inline_comment,
 };
 use crate::Result;
 
@@ -67,9 +67,7 @@ pub(super) fn parse_flow_header_lines(
     headers: &[&str],
     mut on_stmt: impl FnMut(usize, &str) -> Result<()>,
 ) -> Result<Flow> {
-    if source.len() > crate::MAX_INPUT_BYTES {
-        return Err(format!("The {kind} exceeds the 16 MiB input limit"));
-    }
+    super::check_input_size(source, kind)?;
     let (mut flow, mut started, mut in_block, mut block_line) = (Flow::Down, false, false, 0);
     super::mermaid_lines(source, |number, raw| {
         let trimmed = raw.trim();
@@ -177,7 +175,7 @@ pub(super) fn parse_node_expr(number: usize, raw: &str) -> Result<(String, Optio
             let id = clean[..pos].trim();
             if is_node_id(id) {
                 check_label(number, inner)?;
-                let lines = split_label_lines(number, inner.trim().trim_matches('`'))?;
+                let lines = split_label_lines(number, inner.trim())?;
                 return Ok((id.to_string(), Some(lines)));
             }
         }
@@ -222,18 +220,42 @@ fn is_node_id(s: &str) -> bool {
 /// The rows of a Mermaid label, quoted or not, split at its `<br>` tags. Empty rows are dropped,
 /// but for 1 where there is no other.
 pub(super) fn split_label_lines(number: usize, text: &str) -> Result<Vec<String>> {
-    let text = unquoted(text);
-    let lines = split_breaks(number, text, false)?;
-    let lines = lines
-        .iter()
-        .map(|line| decode_span(number, line.trim(), text));
-    let mut lines = lines.collect::<Result<Vec<_>>>()?;
+    let trimmed = text.trim();
+    let quoted = trimmed
+        .strip_prefix('"')
+        .and_then(|s| s.strip_suffix('"'))
+        .or_else(|| {
+            trimmed
+                .strip_prefix('\'')
+                .and_then(|s| s.strip_suffix('\''))
+        });
+    let mut lines = if let Some(md) = quoted.and_then(|s| s.strip_prefix('`')) {
+        check_dropped_tags(number, md, md, true, false)?;
+        let md = markdown_strip(number, md)?;
+        let mut lines = markdown_body(number, md)?;
+        keep_shown(&mut lines);
+        lines
+            .into_iter()
+            .map(|line| decode_unchecked(number, line.trim()))
+            .collect::<Result<Vec<_>>>()?
+    } else {
+        let text = quoted.unwrap_or(trimmed);
+        let lines = split_breaks(number, text, false)?;
+        lines
+            .iter()
+            .map(|line| decode_span(number, line.trim(), text))
+            .collect::<Result<Vec<_>>>()?
+    };
     lines.retain(|line| !line.trim().is_empty());
     Ok(if lines.is_empty() {
         vec![String::new()]
     } else {
         lines
     })
+}
+
+fn clean_edge_label(number: usize, raw: &str) -> Result<String> {
+    Ok(split_label_lines(number, raw)?.join(" "))
 }
 
 #[derive(Clone, Copy)]
@@ -300,7 +322,7 @@ fn split_edge_label<'a>(
             }
             for (end, arrow) in [(close, true), (plain, false)] {
                 if let Some(rest) = after.get(i..).and_then(|s| s.strip_prefix(end)) {
-                    let label = clean_quoted(number, &after[..i])?;
+                    let label = clean_edge_label(number, &after[..i])?;
                     return Ok((Some(label), rest.trim_start(), arrow));
                 }
             }
@@ -311,7 +333,11 @@ fn split_edge_label<'a>(
     if let Some(after_pipe) = after.trim_start().strip_prefix('|') {
         let (raw, tail) = split_unquoted(after_pipe, "|")
             .ok_or_else(|| format!("Line {number}: unclosed edge label"))?;
-        return Ok((Some(clean_quoted(number, raw)?), tail.trim_start(), arrow));
+        return Ok((
+            Some(clean_edge_label(number, raw)?),
+            tail.trim_start(),
+            arrow,
+        ));
     }
     Ok((None, after.trim_start(), arrow))
 }

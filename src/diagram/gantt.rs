@@ -7,7 +7,7 @@ mod dates;
 mod draw;
 
 use super::{decode, decode_span, entity_length};
-use crate::{Frame, MAX_HEIGHT, MAX_INPUT_BYTES, MAX_WIDTH, Result};
+use crate::{Frame, MAX_HEIGHT, MAX_WIDTH, Result};
 use dates::{
     DAY, HOUR, Length, MAX_SPAN, MINUTE, SECOND, WEEKDAYS, add_months, format_axis, names_date,
     parse_date, parse_length,
@@ -74,9 +74,7 @@ pub fn gantt(source: &str) -> Result<Frame> {
 }
 
 pub(super) fn gantt_fitted(source: &str, max_width: Option<usize>) -> Result<Frame> {
-    if source.len() > MAX_INPUT_BYTES {
-        return Err("The Gantt chart exceeds the 16 MiB input limit".into());
-    }
+    super::check_input_size(source, "Gantt chart")?;
     let mut reader = Reader {
         date_format: (0, "YYYY-MM-DD".into()),
         axis_format: (0, "%Y-%m-%d".into()),

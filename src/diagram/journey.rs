@@ -7,7 +7,7 @@
 use super::graph::wrap_lines;
 use super::timeline::accessibility;
 use super::{Name, after_kind, decode, entity_length, number_text, split_statements};
-use crate::{Frame, MAX_HEIGHT, MAX_INPUT_BYTES, MAX_WIDTH, Result};
+use crate::{Frame, MAX_HEIGHT, MAX_WIDTH, Result};
 
 /// Each task takes a row, so no more can be drawn.
 const MAX_TASKS: usize = MAX_HEIGHT;
@@ -43,9 +43,7 @@ pub fn journey(source: &str) -> Result<Frame> {
 }
 
 pub(super) fn journey_fitted(source: &str, max_width: Option<usize>) -> Result<Frame> {
-    if source.len() > MAX_INPUT_BYTES {
-        return Err("The user journey exceeds the 16 MiB input limit".into());
-    }
+    super::check_input_size(source, "user journey")?;
     let mut reader = Reader::default();
     super::mermaid_lines(source, |number, line| reader.line(number, line))?;
     if !reader.started {

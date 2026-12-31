@@ -5,7 +5,7 @@
 //! printable ASCII; see [`architecture`].
 
 use super::grid::{EndMark, Side};
-use crate::{Frame, MAX_INPUT_BYTES, Result};
+use crate::{Frame, Result};
 use std::collections::HashMap;
 
 mod layout;
@@ -33,9 +33,7 @@ pub fn architecture(source: &str) -> Result<Frame> {
 }
 
 pub(super) fn architecture_fitted(source: &str, max_width: Option<usize>) -> Result<Frame> {
-    if source.len() > MAX_INPUT_BYTES {
-        return Err("The architecture diagram exceeds the 16 MiB input limit".into());
-    }
+    super::check_input_size(source, "architecture diagram")?;
     // The parse copies and sorts every line before it reads any, so the lines are counted first.
     super::Budget::DEFAULT.check(source)?;
     let doc = parse::parse(source)?;

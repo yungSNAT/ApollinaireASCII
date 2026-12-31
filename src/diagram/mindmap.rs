@@ -4,8 +4,10 @@
 //! Mermaid mindmaps (`mindmap`) drawn as a tree from the root down; see [`mindmap`].
 
 use super::graph::wrap_lines;
-use super::{after_kind, branches, check_dropped, decode_unchecked, keep_shown, without_marks};
-use crate::{Frame, MAX_HEIGHT, MAX_INPUT_BYTES, MAX_WIDTH, Result};
+use super::{
+    after_kind, branches, check_dropped_tags, decode_unchecked, keep_shown, without_marks,
+};
+use crate::{Frame, MAX_HEIGHT, MAX_WIDTH, Result};
 
 /// Each node takes a row, so no more can be drawn.
 const MAX_NODES: usize = MAX_HEIGHT;
@@ -36,13 +38,11 @@ pub(super) const CLOSES: &[&str] = &["))", ")", "]", "}}", "(-", "-)", "((", "("
 /// # Ok::<(), String>(())
 /// ```
 pub fn mindmap(source: &str) -> Result<Frame> {
-    super::with_front_title(source, mindmap_fitted)
+    super::with_literal_link_front_title(source, mindmap_fitted)
 }
 
 pub(super) fn mindmap_fitted(source: &str, max_width: Option<usize>) -> Result<Frame> {
-    if source.len() > MAX_INPUT_BYTES {
-        return Err("The mindmap exceeds the 16 MiB input limit".into());
-    }
+    super::check_input_size(source, "mindmap")?;
     let mut reader = Reader::default();
     super::mermaid_lines(source, |number, line| reader.line(number, line))?;
     if !reader.started {
@@ -86,8 +86,13 @@ fn unclosed(number: usize) -> String {
 impl Reader {
     fn line(&mut self, number: usize, line: &str) -> Result<()> {
         if let Some(mut open) = self.open.take() {
+            let trimmed = line.trim();
+            if trimmed.starts_with("%%") {
+                self.open = Some(open);
+                return Ok(());
+            }
             open.text.push('\n');
-            open.text.push_str(line.trim());
+            open.text.push_str(trimmed);
             if line.contains(open.ends) {
                 return self.node(open.number, open.indent, &open.text);
             }
@@ -233,7 +238,7 @@ pub(super) fn label(number: usize, text: &str) -> Result<Vec<String>> {
     let mut lines = Vec::new();
     let mut link = false;
     for row in inner.split('\n') {
-        check_dropped(number, row, row)?;
+        check_dropped_tags(number, row, row, true, link)?;
         let texts = super::split_linked_breaks(number, row, true, &mut link)?;
         lines.extend(texts.iter().map(|text| without_marks(text, true)));
     }

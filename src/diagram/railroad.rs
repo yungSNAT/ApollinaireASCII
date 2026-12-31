@@ -7,7 +7,7 @@
 mod render;
 
 use super::{handle_block_or_acc, parse_title};
-use crate::{Frame, MAX_INPUT_BYTES, Result};
+use crate::{Frame, Result};
 
 const HEADERS: &[&str] = &[
     "railroad-beta",
@@ -37,9 +37,7 @@ pub fn railroad(source: &str) -> Result<Frame> {
 }
 
 pub(super) fn railroad_fitted(source: &str, max_width: Option<usize>) -> Result<Frame> {
-    if source.len() > MAX_INPUT_BYTES {
-        return Err("The railroad diagram exceeds the 16 MiB input limit".into());
-    }
+    super::check_input_size(source, "railroad diagram")?;
     let mut numbers = Vec::new();
     let (dialect, title, body) = collect_body(source, &mut numbers)?;
     let mut at = 0;

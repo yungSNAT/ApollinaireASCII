@@ -11,7 +11,7 @@ use super::graph::{
     layout_fitted,
 };
 use super::{decode_marked, split_statements, timeline, unquoted};
-use crate::{Frame, MAX_INPUT_BYTES, Result};
+use crate::{Frame, Result};
 
 const REQ_TYPES: &[(&str, &str)] = &[
     ("requirement", "requirement"),
@@ -53,17 +53,23 @@ const REL_TYPES: &[(&str, bool)] = &[
 /// # Ok::<(), String>(())
 /// ```
 pub fn requirement_diagram(source: &str) -> Result<Frame> {
-    super::with_front_title(source, requirement_fitted)
+    super::with_literal_link_front_title(source, requirement_fitted)
 }
 
 pub(super) fn requirement_fitted(source: &str, max_width: Option<usize>) -> Result<Frame> {
     super::characters::named_by_text();
-    if source.len() > MAX_INPUT_BYTES {
-        return Err("The requirement diagram exceeds the 16 MiB input limit".into());
-    }
+    super::check_input_size(source, "requirement diagram")?;
     let mut reader = Reader::default();
     super::mermaid_lines(source, |number, line| reader.line(number, line))?;
     layout_fitted(&reader.finish()?, max_width)
+}
+
+struct PendingRelation {
+    number: usize,
+    from: String,
+    to: String,
+    name: &'static str,
+    dotted: bool,
 }
 
 #[derive(Default)]
@@ -71,11 +77,12 @@ struct Reader {
     started: bool,
     in_acc_block: Option<usize>,
     flow: Option<Flow>,
-    ids: HashMap<String, usize>,
+    requirements: HashMap<String, usize>,
+    elements: HashMap<String, usize>,
     nodes: Vec<BoxNode>,
-    links: Vec<Edge>,
+    relations: Vec<PendingRelation>,
     entries: usize,
-    open_block: Option<(usize, usize)>,
+    open_block: Option<(Option<usize>, usize)>,
 }
 
 fn strip_class_suffix(text: &str) -> &str {
@@ -144,26 +151,32 @@ impl Reader {
         Ok(())
     }
 
-    fn ensure_node(
-        &mut self,
-        number: usize,
-        name: &str,
-        stereotype: Option<&str>,
-    ) -> Result<usize> {
-        let name = strip_class_suffix(name);
+    fn read_name(number: usize, raw_name: &str) -> Result<(&str, String)> {
+        let name = unquoted(strip_class_suffix(raw_name));
         // Mermaid tells names apart as they are written.
-        let name = unquoted(name);
         let shown = decode_marked(number, name)?;
         if shown.is_empty() {
             return Err(format!(
                 "Line {number}: requirement node name cannot be empty"
             ));
         }
-        if let Some(&id) = self.ids.get(name) {
-            if let Some(kind) = stereotype {
-                self.nodes[id].sections[0] = vec![format!("<<{kind}>>"), shown];
-            }
-            return Ok(id);
+        Ok((name, shown))
+    }
+
+    fn declare_block(
+        &mut self,
+        number: usize,
+        raw_name: &str,
+        kind: &str,
+    ) -> Result<Option<usize>> {
+        let (name, shown) = Self::read_name(number, raw_name)?;
+        let table = if kind == "element" {
+            &mut self.elements
+        } else {
+            &mut self.requirements
+        };
+        if table.contains_key(name) {
+            return Ok(None);
         }
         if self.nodes.len() == MAX_NODES {
             return Err(format!(
@@ -171,20 +184,16 @@ impl Reader {
             ));
         }
         let id = self.nodes.len();
-        self.ids.insert(name.to_owned(), id);
-        let header = match stereotype {
-            Some(kind) => vec![format!("<<{kind}>>"), shown],
-            None => vec![shown],
-        };
+        table.insert(name.to_owned(), id);
         self.nodes.push(BoxNode {
-            sections: vec![header],
+            sections: vec![vec![format!("<<{kind}>>"), shown]],
             self_loop: None,
             body: Vec::new(),
         });
-        Ok(id)
+        Ok(Some(id))
     }
 
-    fn add_field(&mut self, number: usize, node_id: usize, raw: &str) -> Result<()> {
+    fn add_field(&mut self, number: usize, node_id: Option<usize>, raw: &str) -> Result<()> {
         let Some((key, value)) = raw.split_once(':') else {
             return Err(format!(
                 "Line {number}: expected `field: value` inside requirement block"
@@ -206,6 +215,9 @@ impl Reader {
             }
         };
         let value = decode_marked(number, unquoted(value))?;
+        let Some(node_id) = node_id else {
+            return Ok(());
+        };
         count_entry(&mut self.entries, number, "a requirement diagram", "fields")?;
         let row = format!("{canonical}: {value}");
         if self.nodes[node_id].sections.len() == 1 {
@@ -235,7 +247,7 @@ impl Reader {
                 return Err(format!("Line {number}: unknown requirement type `{kw}`"));
             };
             let rest = head[kw.len()..].trim();
-            let id = self.ensure_node(number, rest, Some(kind))?;
+            let id = self.declare_block(number, rest, kind)?;
             let tail = tail.trim();
             if let Some(inner) = tail.strip_suffix('}') {
                 if !inner.trim().is_empty() {
@@ -284,32 +296,24 @@ impl Reader {
                 rel_raw.trim()
             ));
         };
-        let from = self.ensure_node(number, src_raw, None)?;
-        let to = self.ensure_node(number, dst_raw, None)?;
-        if from == to {
-            count_entry(&mut self.entries, number, "a requirement diagram", "fields")?;
-            self.nodes[from].add_self_loop(rel_name);
-            return Ok(true);
-        }
-        if self.links.len() == MAX_LINKS {
+        let from = Self::read_name(number, src_raw)?.0.to_owned();
+        let to = Self::read_name(number, dst_raw)?.0.to_owned();
+        if self.relations.len() == MAX_LINKS {
             return Err(format!(
                 "Line {number}: a requirement diagram has at most {MAX_LINKS} relationships"
             ));
         }
-        self.links.push(Edge {
+        self.relations.push(PendingRelation {
+            number,
             from,
             to,
-            text: vec![rel_name.to_owned()],
-            head: Some(EndMark::Arrow),
-            tail: None,
+            name: rel_name,
             dotted,
-            length: 1,
-            hidden: false,
         });
         Ok(true)
     }
 
-    fn finish(self) -> Result<Graph> {
+    fn finish(mut self) -> Result<Graph> {
         if !self.started {
             return Err("A requirement diagram starts with requirementDiagram".into());
         }
@@ -322,11 +326,39 @@ impl Reader {
         if self.nodes.is_empty() {
             return Err("A requirement diagram needs at least one requirement or element".into());
         }
+        let mut links = Vec::new();
+        for rel in self.relations {
+            let resolve = |name: &str| {
+                self.requirements
+                    .get(name)
+                    .or_else(|| self.elements.get(name))
+                    .copied()
+            };
+            let (Some(from), Some(to)) = (resolve(&rel.from), resolve(&rel.to)) else {
+                continue;
+            };
+            if from == to {
+                let line = rel.number;
+                count_entry(&mut self.entries, line, "a requirement diagram", "fields")?;
+                self.nodes[from].add_self_loop(rel.name);
+            } else {
+                links.push(Edge {
+                    from,
+                    to,
+                    text: vec![rel.name.to_owned()],
+                    head: Some(EndMark::Arrow),
+                    tail: None,
+                    dotted: rel.dotted,
+                    length: 1,
+                    hidden: false,
+                });
+            }
+        }
         Ok(Graph {
             kind: "requirement diagram",
             flow: self.flow.unwrap_or(Flow::Down),
             nodes: self.nodes,
-            links: self.links,
+            links,
         })
     }
 }
@@ -334,6 +366,7 @@ impl Reader {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::MAX_INPUT_BYTES;
     use crate::diagram::{mermaid, mermaid_with_max_width};
 
     #[test]
@@ -419,13 +452,85 @@ requirementDiagram
         assert!(rev_t.find("id: 2") < rev_t.find("id: 1"), "{rev_t}");
         assert!(!td_text.contains('.'), "{td_text}");
 
-        // Upgrading an implicitly declared node from a relationship preserves the node id.
-        let upgrade = requirement_diagram(
+        // Forward-declared relations resolve once declared; an undeclared endpoint draws no box.
+        let partial = requirement_diagram(
             "requirementDiagram\n  app - derives -> req\n  requirement req {\n    id: 2\n  }",
         )
         .unwrap();
-        let u = upgrade.text();
+        let u = partial.text();
         assert!(u.contains("<<requirement>>") && u.contains("id: 2"), "{u}");
+        assert!(!u.contains("app") && !u.contains("derives"), "{u}");
+
+        let forward = requirement_diagram(
+            "requirementDiagram\n  app - derives -> req\n  requirement req {\n    id: 2\n  }\n  element app {\n    type: svc\n  }",
+        )
+        .unwrap()
+        .text();
+        assert!(forward.contains("<<requirement>>"), "{forward}");
+        assert!(forward.contains("<<element>>"), "{forward}");
+        assert!(forward.contains("derives"), "{forward}");
+    }
+
+    #[test]
+    fn requirement_and_element_share_a_name_and_undeclared_targets_draw_no_box() {
+        // An element declared before a requirement with the same name keeps its own box,
+        // and relations to the shared name still resolve to the requirement first.
+        let shared = requirement_diagram(
+            "requirementDiagram\n  element a {\n    type: svc\n  }\n  requirement a {\n    id: 1\n    text: reqtext\n  }\n  requirement b {\n    id: 2\n  }\n  a - satisfies -> b\n  a - verifies -> a",
+        )
+        .unwrap()
+        .text();
+        assert_eq!(shared.matches("<<requirement>>").count(), 2, "{shared}");
+        assert_eq!(shared.matches("<<element>>").count(), 1, "{shared}");
+        assert!(
+            shared.contains("id: 1") && shared.contains("type: svc"),
+            "{shared}"
+        );
+        assert!(
+            shared.contains("satisfies") && shared.contains("verifies"),
+            "{shared}"
+        );
+        // `verifies` is attached to `requirement a`, not `element a`.
+        assert!(
+            shared.contains("| <<requirement>> |  | verifies"),
+            "{shared}"
+        );
+        assert!(!shared.contains("| <<element>> |  | verifies"), "{shared}");
+
+        // Duplicate declarations in the same list keep the first definition, as Mermaid 13.0.0 does.
+        let dup = requirement_diagram(
+            "requirementDiagram\n  requirement a {\n    id: 1\n    text: first\n  }\n  functionalRequirement a {\n    id: 2\n    text: second\n  }\n  element e {\n    type: t1\n  }\n  element e {\n    type: t2\n  }",
+        )
+        .unwrap()
+        .text();
+        assert!(
+            dup.contains("<<requirement>>") && dup.contains("first"),
+            "{dup}"
+        );
+        assert!(
+            !dup.contains("<<functionalRequirement>>") && !dup.contains("second"),
+            "{dup}"
+        );
+        assert!(
+            dup.contains("type: t1") && !dup.contains("type: t2"),
+            "{dup}"
+        );
+
+        // Relations whose source or target is never declared draw no extra box or link.
+        let ghost = requirement_diagram(
+            "requirementDiagram\n  requirement a {\n    id: 1\n  }\n  a - satisfies -> ghost_dst\n  ghost_src - traces -> a",
+        )
+        .unwrap()
+        .text();
+        assert_eq!(ghost.matches("<<requirement>>").count(), 1, "{ghost}");
+        assert!(
+            !ghost.contains("ghost_dst") && !ghost.contains("ghost_src"),
+            "{ghost}"
+        );
+        assert!(
+            !ghost.contains("satisfies") && !ghost.contains("traces"),
+            "{ghost}"
+        );
     }
 
     #[test]
@@ -459,6 +564,8 @@ requirementDiagram
             "requirementDiagram\n  requirement a {\n    bogus: 1\n  }",
             "requirementDiagram\n  bogusType a {}",
             "requirementDiagram\n  requirement \"\" {}",
+            "requirementDiagram\n  requirement r {}\n  \"\" - satisfies -> r",
+            "requirementDiagram\n  requirement r {}\n  r - satisfies -> \"\"",
             "requirementDiagram\n  requirement r {}\n  a - bogus -> b",
             "requirementDiagram\n  requirement r {}\n  a -> b",
             "requirementDiagram\n  requirement r {}\n  a <- b",

@@ -5,7 +5,7 @@
 //! arrows between them; see [`sequence`].
 
 use super::graph::{LayoutError, LayoutResult, check_max_width, check_text_height, wrap_lines};
-use crate::{Canvas, Frame, MAX_HEIGHT, MAX_INPUT_BYTES, MAX_WIDTH, Result};
+use crate::{Canvas, Frame, MAX_HEIGHT, MAX_WIDTH, Result};
 
 mod read;
 use read::Reader;
@@ -226,9 +226,7 @@ pub fn sequence(source: &str) -> Result<Frame> {
 }
 
 pub(super) fn sequence_fitted(source: &str, max_width: Option<usize>) -> Result<Frame> {
-    if source.len() > MAX_INPUT_BYTES {
-        return Err("The sequence diagram exceeds the 16 MiB input limit".into());
-    }
+    super::check_input_size(source, "sequence diagram")?;
     let mut reader = Reader::default();
     super::mermaid_lines(source, |number, line| reader.line(number, line))?;
     let title = reader.title.take();

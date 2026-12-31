@@ -11,7 +11,7 @@ use super::graph::{
 use super::{
     Accessibility, characters, keyword, names_target, split_statements, text_lines, timeline,
 };
-use crate::{Frame, MAX_INPUT_BYTES, Result};
+use crate::{Frame, Result};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 /// Draw a Mermaid state diagram (`stateDiagram-v2` or `stateDiagram`) as boxes and arrows in
@@ -51,13 +51,11 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 /// # Ok::<(), String>(())
 /// ```
 pub fn state_diagram(source: &str) -> Result<Frame> {
-    super::with_front_title(source, state_diagram_fitted)
+    super::with_literal_link_front_title(source, state_diagram_fitted)
 }
 
 pub(super) fn state_diagram_fitted(source: &str, max_width: Option<usize>) -> Result<Frame> {
-    if source.len() > MAX_INPUT_BYTES {
-        return Err("The state diagram exceeds the 16 MiB input limit".into());
-    }
+    super::check_input_size(source, "state diagram")?;
     let mut reader = Reader::default();
     super::mermaid_lines(source, |number, line| reader.line(number, line))?;
     let (graph, groups) = reader.finish()?;

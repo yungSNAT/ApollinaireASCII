@@ -21,7 +21,7 @@ use crate::{Frame, Result};
 /// # Ok::<(), String>(())
 /// ```
 pub fn swimlane(source: &str) -> Result<Frame> {
-    super::with_front_title(source, swimlane_fitted)
+    super::with_literal_link_front_title(source, swimlane_fitted)
 }
 
 pub(super) fn swimlane_fitted(source: &str, max_width: Option<usize>) -> Result<Frame> {

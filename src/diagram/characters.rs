@@ -116,6 +116,21 @@ thread_local! {
     static NAMES: RefCell<Option<HashMap<String, String>>> = const { RefCell::new(None) };
     /// Whether the diagram being read is in Greek, so its shortest words are no symbols.
     static GREEK: Cell<bool> = const { Cell::new(false) };
+    /// Byte length of the original input passed to [`held`] before non-ASCII expansion.
+    static SOURCE_BYTES: Cell<Option<usize>> = const { Cell::new(None) };
+}
+
+struct SourceLen(Option<usize>);
+
+impl Drop for SourceLen {
+    fn drop(&mut self) {
+        SOURCE_BYTES.set(self.0);
+    }
+}
+
+/// Byte length of `source` before [`encode`] expanded non-ASCII characters into held codes.
+pub(super) fn source_len(source: &str) -> usize {
+    SOURCE_BYTES.get().unwrap_or(source.len())
 }
 
 /// The diagram being read names things by their text, so no 2 of its texts may be drawn alike,
@@ -250,6 +265,10 @@ pub(super) fn syntax<'a>(raw: &'a str, text: &'a str) -> &'a str {
 /// Draw Mermaid text with the characters outside ASCII held.
 pub(super) fn held<T>(source: &str, draw: impl FnOnce(&str) -> Result<T>) -> Result<T> {
     NAMES.set(None);
+    let _len = SourceLen(SOURCE_BYTES.replace(Some(source.len())));
+    if source.len() > crate::MAX_INPUT_BYTES {
+        return draw(source);
+    }
     let source = super::treeview::unboxed(source);
     GREEK.set(is_greek(&source)?);
     draw(&encode(&source)?).map_err(|error| restored(&error))

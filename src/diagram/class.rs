@@ -12,7 +12,7 @@ use super::graph::{
 use super::{
     Accessibility, case_sensitive_accessibility, decode, names_target, split_statements, text_lines,
 };
-use crate::{Frame, MAX_INPUT_BYTES, Result};
+use crate::{Frame, Result};
 use std::collections::HashMap;
 
 /// The marks that start and end a relationship's line, longest first so a shorter one never
@@ -66,13 +66,11 @@ struct Relation<'a> {
 /// # Ok::<(), String>(())
 /// ```
 pub fn class_diagram(source: &str) -> Result<Frame> {
-    super::with_front_title(source, class_diagram_fitted)
+    super::with_literal_link_front_title(source, class_diagram_fitted)
 }
 
 pub(super) fn class_diagram_fitted(source: &str, max_width: Option<usize>) -> Result<Frame> {
-    if source.len() > MAX_INPUT_BYTES {
-        return Err("The class diagram exceeds the 16 MiB input limit".into());
-    }
+    super::check_input_size(source, "class diagram")?;
     let mut reader = Reader::default();
     super::mermaid_lines(source, |number, line| reader.line(number, line))?;
     let (graph, groups) = reader.finish()?;

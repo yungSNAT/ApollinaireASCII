@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 use super::*;
+use crate::MAX_INPUT_BYTES;
 use crate::diagram::{mermaid, mermaid_with_max_width};
 
 #[test]

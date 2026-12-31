@@ -24,7 +24,7 @@ use crate::{Frame, Result};
 /// # Ok::<(), String>(())
 /// ```
 pub fn usecase(source: &str) -> Result<Frame> {
-    super::with_front_title(source, usecase_fitted)
+    super::with_literal_link_front_title(source, usecase_fitted)
 }
 
 pub(super) fn usecase_fitted(source: &str, max_width: Option<usize>) -> Result<Frame> {
@@ -173,9 +173,9 @@ fn node_label(number: usize, text: &str) -> Result<Vec<String>> {
     let mut lines = Vec::new();
     let mut link = false;
     for row in markdown.unwrap_or(inner).trim_matches('\n').split('\n') {
-        super::check_dropped(number, row, row)?;
+        super::check_dropped_tags(number, row, row, markdown.is_some(), link)?;
         // Mermaid reads its own codes before the tags and marks here, and HTML's after them.
-        let row = super::hold_codes(row, &['#']);
+        let row = super::hold_codes_outside_tags(row, &['#'], markdown.is_some(), link);
         let row = row.map_err(|error| format!("Line {number}: {error}"))?;
         for line in super::split_linked_breaks(number, &row, markdown.is_some(), &mut link)? {
             let line = line.trim();

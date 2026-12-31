@@ -787,19 +787,51 @@ fn flowchart_text_reads_mermaid_entity_codes() {
         chart("graph LR\nA[a#59;b] -->|#quot;q#quot;| B[#35;1]; B -- #lt;#62; --> C"),
         "+-----+     +----+    +---+\n| a;b +-\"q\">| #1 +-<>>| C |\n+-----+     +----+    +---+"
     );
-    // Every HTML name for a printable ASCII character, and decimal codes with leading zeros.
-    let names = "#excl;#num;#dollar;#percnt;#amp;#AMP;#apos;#lpar;#rpar;#ast;#midast;#plus;\
-        #comma;#period;#sol;#colon;#semi;#lt;#LT;#equals;#gt;#GT;#quest;#commat;#lsqb;\
-        #lbrack;#bsol;#rsqb;#rbrack;#Hat;#lowbar;#UnderBar;#grave;#DiacriticalGrave;#lcub;\
-        #lbrace;#verbar;#vert;#VerticalLine;#rcub;#rbrace;#nbsp;#NonBreakingSpace;#065;#0126;";
+    // Every HTML name Mermaid 13.0.0 decodes for printable ASCII, and decimal codes with leading zeros.
+    let names = "#excl;#num;#dollar;#percnt;#amp;#apos;#lpar;#rpar;#ast;#plus;\
+        #comma;#period;#sol;#colon;#semi;#lt;#equals;#gt;#quest;#commat;#lsqb;\
+        #bsol;#rsqb;#lowbar;#grave;#lcub;#verbar;#vert;#rcub;#nbsp;#065;#0126;";
     assert_eq!(
         chart(&format!("graph TD\nA[\"{names}\"] --> B")),
-        chart("graph TD\nA[\"!#$%&&'()**+,./:;<<=>>?@[[\\]]^__``{{|||}}  A~\"] --> B")
+        chart("graph TD\nA[\"!#$%&'()*+,./:;<=>?@[\\]_`{||} A~\"] --> B")
     );
     assert_eq!(
-        chart("graph TD\nA[#quot;#QUOT;] --> B"),
-        chart("graph TD\nA[xy] --> B").replace("xy", "\"\"")
+        chart("graph TD\nA[#quot;] --> B"),
+        chart("graph TD\nA[x] --> B").replace('x', "\"")
     );
+    // Additional Mermaid 13.0.0 named entities with ASCII forms.
+    assert_eq!(
+        chart("graph TD\nA[\"a#shy;b #sect;1 #pound;2 #euro;3 c #rArr; d #hArr; e\"] --> B"),
+        chart("graph TD\nA[\"ab sec.1 GBP2 EUR3 c => d <=> e\"] --> B")
+    );
+    // Names Mermaid 13.0.0 leaves literal are refused as `#name;` and kept literal as `&name;`.
+    for alias in [
+        "QUOT",
+        "AMP",
+        "midast",
+        "LT",
+        "GT",
+        "lbrack",
+        "rbrack",
+        "Hat",
+        "UnderBar",
+        "DiacriticalGrave",
+        "lbrace",
+        "VerticalLine",
+        "rbrace",
+        "NonBreakingSpace",
+        "cross",
+    ] {
+        assert_eq!(
+            flowchart(&format!("graph TD\nA[#{alias};] --> B")).unwrap_err(),
+            format!("Line 2: #{alias}; is not an entity for a printable ASCII character"),
+            "#{alias};"
+        );
+        assert!(
+            chart(&format!("graph TD\nA[\"&{alias};\"] --> B")).contains(&format!("&{alias};")),
+            "&{alias};"
+        );
+    }
     // A `#` that starts no code stays as written.
     for kept in ["#;", "# 59;", "C#", "Issue #1", "#xyz"] {
         assert_eq!(
