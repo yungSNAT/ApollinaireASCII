@@ -52,6 +52,8 @@ Line feeds separate rows when saved as text. The browser displays artwork in a `
 
 ## What it does
 
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-yungsnat-apollinaireascii-221b0c41/badge.svg)](https://www.tensorblock.co/mcp/servers/github-yungsnat-apollinaireascii-221b0c41)
+
 | Area | Included |
 | --- | --- |
 | Static art | 161 original pieces in 7 categories (animals, nature, objects, characters, borders and dividers, emoticons, banners), searchable by name or tag; blank canvases, character editing, borders in 4 styles, with an optional title above a rule, or 8 box designs, with design files in the format of the boxes program, crops, flips, clipped composition and speech bubbles above any art or a cowsay `.cow` file's art, never run as Perl (`apollinaire say`) |
