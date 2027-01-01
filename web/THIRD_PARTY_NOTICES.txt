@@ -1,5 +1,5 @@
 ApollinaireASCII dependency notices
-Locked dependencies checked 31 December 2026. Includes native and browser dependencies.
+Locked dependencies checked 1 January 2027. Includes native and browser dependencies.
 
 # MIT License
 
@@ -18878,7 +18878,7 @@ DEALINGS IN THE SOFTWARE.
 
 
 ============================================================
-pxfm 0.2.2
+pxfm 0.2.3
 Licence: BSD-3-Clause OR Apache-2.0
 
 --- LICENSE-APACHE.md ---
@@ -26072,7 +26072,7 @@ DEALINGS IN THE SOFTWARE.
 
 
 ============================================================
-thiserror 2.0.21
+thiserror 2.0.24
 Licence: MIT OR Apache-2.0
 
 --- LICENSE-APACHE ---
@@ -26277,6 +26277,7 @@ CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
 OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
+
 
 ============================================================
 thiserror-impl 1.0.69
@@ -26487,7 +26488,7 @@ DEALINGS IN THE SOFTWARE.
 
 
 ============================================================
-thiserror-impl 2.0.21
+thiserror-impl 2.0.24
 Licence: MIT OR Apache-2.0
 
 --- LICENSE-APACHE ---
@@ -26692,6 +26693,7 @@ CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
 OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
+
 
 ============================================================
 tokio 1.55.0
@@ -35046,7 +35048,7 @@ DEALINGS IN THE SOFTWARE.
 
 
 ============================================================
-zune-core 0.5.5
+zune-core 0.5.6
 Licence: MIT OR Apache-2.0 OR Zlib
 
 --- LICENSE-APACHE ---
@@ -35298,7 +35300,7 @@ freely, subject to the following restrictions:
 
 
 ============================================================
-zune-jpeg 0.5.17
+zune-jpeg 0.5.19
 Licence: MIT OR Apache-2.0 OR Zlib
 
 --- LICENSE-APACHE ---
