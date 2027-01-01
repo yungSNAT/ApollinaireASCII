@@ -25,7 +25,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  RUSTUP_TOOLCHAIN: '1.99.1'
+  RUSTUP_TOOLCHAIN: '1.101.0'
   CARGO_TERM_COLOR: never
   WIN_SKIP_EXCLUDE: src/claude_hook/safe_io_win.rs
   WIN_SKIP_REGEX: '^src/claude_hook/safe_io\.rs:.*(replace | in )strip_prefix_win_ci( |$)'
@@ -70,7 +70,7 @@ jobs:
           fi
       - name: Install the Rust toolchain
         if: steps.diff.outputs.run == 'true'
-        run: rustup toolchain install 1.99.1 --profile minimal
+        run: rustup toolchain install 1.101.0 --profile minimal
       - uses: taiki-e/install-action@22bcfa50df7492e061fabef284e558f934ac863e # v2.91.9
         if: steps.diff.outputs.run == 'true'
         with:
@@ -151,7 +151,7 @@ jobs:
           git diff "$BASE" "$HEAD_SHA" -- 'src/*.rs' ':(exclude)src/web.rs' ':(exclude)src/web/*' \
             > "$RUNNER_TEMP/pr.diff"
       - name: Install the Rust toolchain
-        run: rustup toolchain install 1.99.1 --profile minimal
+        run: rustup toolchain install 1.101.0 --profile minimal
       # The CLI tests parse the completions in each shell, render the manual page
       # with man and convert videos with ffmpeg.
       - name: Install zsh, fish, man and ffmpeg
