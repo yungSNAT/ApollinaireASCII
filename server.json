@@ -1,0 +1,12 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.yungSNAT/apollinaire-ascii",
+  "title": "ApollinaireASCII",
+  "description": "Render supplied text, images and diagrams as ASCII art with a local stdio server.",
+  "websiteUrl": "https://github.com/yungSNAT/ApollinaireASCII/blob/master/docs/CLI.md",
+  "repository": {
+    "url": "https://github.com/yungSNAT/ApollinaireASCII",
+    "source": "github"
+  },
+  "version": "0.18.0"
+}
